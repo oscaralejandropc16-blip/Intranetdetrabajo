@@ -1,7 +1,60 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import fs from 'node:fs'
+import path from 'node:path'
+import { execSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { handleDbHttpRequest, executeFileGet, executeFilePost, verifySessionToken } from './server/neonHandler.mjs'
+
+function resolveBuildVersion() {
+  const buildTs = Date.now()
+  let shortSha = String(process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || '').trim().slice(0, 8)
+  if (!shortSha) {
+    try {
+      shortSha = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+        .toString()
+        .trim()
+        .slice(0, 8)
+    } catch {
+      shortSha = ''
+    }
+  }
+  return {
+    version: shortSha ? `${shortSha}-${buildTs}` : String(buildTs),
+    builtAt: new Date(buildTs).toISOString(),
+  }
+}
+
+function kantVersionPlugin(version: string, builtAt: string): Plugin {
+  const payload = `${JSON.stringify({ version, builtAt }, null, 2)}\n`
+  let rootDir = process.cwd()
+  let publicDir = 'public'
+  let isBuildCommand = false
+
+  return {
+    name: 'kant-version-manifest',
+    configResolved(config) {
+      rootDir = config.root
+      publicDir = config.publicDir || path.resolve(config.root, 'public')
+      isBuildCommand = config.command === 'build'
+    },
+    buildStart() {
+      if (!isBuildCommand) return
+      const targetDir = path.isAbsolute(publicDir) ? publicDir : path.resolve(rootDir, publicDir)
+      const versionFile = path.join(targetDir, 'version.json')
+      fs.mkdirSync(targetDir, { recursive: true })
+      fs.writeFileSync(versionFile, payload, 'utf8')
+    },
+    configureServer(server) {
+      server.middlewares.use('/version.json', (_req, res) => {
+        res.statusCode = 200
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        res.setHeader('Cache-Control', 'no-cache')
+        res.end(payload)
+      })
+    },
+  }
+}
 
 function readJsonBody(req: any): Promise<any> {
   return new Promise((resolve) => {
@@ -119,9 +172,13 @@ function neonDevApiPlugin(dbUrl: string): Plugin {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const dbUrl = env.DATABASE_URL || process.env.DATABASE_URL || ''
+  const buildInfo = resolveBuildVersion()
 
   return {
-    plugins: [react(), neonDevApiPlugin(dbUrl)],
+    define: {
+      __APP_VERSION__: JSON.stringify(buildInfo.version),
+    },
+    plugins: [react(), kantVersionPlugin(buildInfo.version, buildInfo.builtAt), neonDevApiPlugin(dbUrl)],
     build: {
       target: ['es2020', 'safari14'],
       cssTarget: ['es2020', 'safari14'],

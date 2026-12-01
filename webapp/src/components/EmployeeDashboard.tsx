@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import api, { uploadPdfInChunks, uploadEvidenceFile, submitToServer, dataUrlToFile } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { Calendar as CalendarIcon, Activity, MessageSquare, FileDigit, Clock, CheckCircle2, AlertCircle, History, Lock, Scale, MapPin, Receipt, RefreshCw, FolderSearch, X, Wallet, Megaphone, Brush, Calculator, CheckSquare } from 'lucide-react';
@@ -217,9 +217,8 @@ export default function EmployeeDashboard() {
     };
 
     // Autoguardado (Local y Nube)
-    useEffect(() => {
-        // Protección multi-dispositivo: No autoguardar ni sobrescribir en la nube mientras descargamos el borrador o si la jornada ya concluyó
-        if (loadingDraft || reportSubmitted) return;
+    const flushLocalDraftToStorage = useCallback(() => {
+        if (loadingDraft || reportSubmitted) return null;
 
         const userName = (localStorage.getItem('rd_user_name') || 'unknown').toLowerCase().trim();
         if (actuaciones.length > 0) {
@@ -254,6 +253,23 @@ export default function EmployeeDashboard() {
         } catch (e) {
             console.warn('LocalStorage quota warning:', e);
         }
+        return localDraft;
+    }, [clockIn, ubicacionEntrada, actuaciones, ingresos, programaciones, attachedFiles, loadingDraft, reportSubmitted, draftComment, draftSupervisor]);
+
+    const flushDraftRef = useRef(flushLocalDraftToStorage);
+    flushDraftRef.current = flushLocalDraftToStorage;
+
+    useEffect(() => {
+        const onFlushDraft = () => {
+            flushDraftRef.current();
+        };
+        window.addEventListener('rd_flush_pending_draft', onFlushDraft);
+        return () => window.removeEventListener('rd_flush_pending_draft', onFlushDraft);
+    }, []);
+
+    useEffect(() => {
+        const localDraft = flushLocalDraftToStorage();
+        if (!localDraft) return;
 
         // Guardar en la nube con debounce de 800 milisegundos
         const handler = setTimeout(async () => {
@@ -277,7 +293,7 @@ export default function EmployeeDashboard() {
         }, 800);
 
         return () => clearTimeout(handler);
-    }, [clockIn, ubicacionEntrada, actuaciones, ingresos, programaciones, attachedFiles, loadingDraft, reportSubmitted, draftComment, draftSupervisor]);
+    }, [flushLocalDraftToStorage, actuaciones, ingresos, programaciones, draftComment, draftSupervisor]);
 
     const refreshTasksAndNotifications = async (
         preloadedHistory?: any[],
@@ -1414,6 +1430,8 @@ export default function EmployeeDashboard() {
         return 'actuaciones';
     });
 
+    const empViewMountedRef = useRef(false);
+
     useEffect(() => {
         sessionStorage.setItem('rd_emp_subtab_libro', subTabLibro);
     }, [subTabLibro]);
@@ -1425,6 +1443,14 @@ export default function EmployeeDashboard() {
             setSubTabLibro('historial');
         }
     }, [activeTab]);
+
+    useEffect(() => {
+        if (!empViewMountedRef.current) {
+            empViewMountedRef.current = true;
+            return;
+        }
+        window.dispatchEvent(new CustomEvent('rd_view_changed'));
+    }, [activeTab, subTabLibro]);
 
     const unreadFeedbacks = notifications.filter(n => !n.read);
     const unreadCount = unreadFeedbacks.length;

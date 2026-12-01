@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Search, Filter, AlertCircle, FileText, CheckCircle2, MessageSquare, X, Clock, Calendar as CalendarIcon, CheckCircle, Activity, MapPin, BookOpen, History, Send, Download, ChevronDown, ChevronUp, Zap, Loader2, Trash2, ShieldCheck, Lock, Paperclip, File, Scale, RotateCcw, ChevronLeft, ChevronRight, Receipt, FolderSearch, Wallet, Cpu, Eye, Briefcase, CheckSquare } from 'lucide-react';
 import { format, subDays } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -628,6 +628,8 @@ export default function AdminDashboard() {
     };
   }, []);
 
+  const adminViewMountedRef = useRef(false);
+
   useEffect(() => {
     sessionStorage.setItem('rd_admin_active_view', activeView);
   }, [activeView]);
@@ -635,6 +637,14 @@ export default function AdminDashboard() {
   useEffect(() => {
     sessionStorage.setItem('rd_admin_boss_sub_tab', bossSubTab);
   }, [bossSubTab]);
+
+  useEffect(() => {
+    if (!adminViewMountedRef.current) {
+      adminViewMountedRef.current = true;
+      return;
+    }
+    window.dispatchEvent(new CustomEvent('rd_view_changed'));
+  }, [activeView, bossSubTab]);
 
   // Claves scoped por jefe para aislar borradores de Luis y Victor
   const currentBossName = (localStorage.getItem('rd_user_name') || '').toLowerCase().trim();
@@ -713,41 +723,42 @@ export default function AdminDashboard() {
   });
   const [submittingJefe, setSubmittingJefe] = useState(false);
 
-  useEffect(() => {
-    if (bossKey) {
-      localStorage.setItem(bossActuacionesKey, JSON.stringify(actuacionesJefe));
-    }
-    localStorage.setItem('rd_jefe_actuaciones', JSON.stringify(actuacionesJefe));
-  }, [actuacionesJefe, bossActuacionesKey, bossKey]);
-
-  useEffect(() => {
-    if (bossKey) {
-      localStorage.setItem(bossIngresosKey, JSON.stringify(ingresosJefe));
-    }
-    localStorage.setItem('rd_jefe_ingresos', JSON.stringify(ingresosJefe));
-  }, [ingresosJefe, bossIngresosKey, bossKey]);
-
-  useEffect(() => {
-    if (bossKey) {
-      localStorage.setItem(bossProgramacionKey, JSON.stringify(programacionesJefe));
-    }
-    localStorage.setItem('rd_jefe_programacion', JSON.stringify(programacionesJefe));
-  }, [programacionesJefe, bossProgramacionKey, bossKey]);
-
-  useEffect(() => {
-    const serialized = attachedFilesJefe.map(f => ({
-      name: f.name || f.file?.name,
-      type: f.type || f.file?.type,
-      size: f.size || f.file?.size,
-      url: f.url || '',
-      dataUrl: f.url ? '' : (f.dataUrl || ''),
-      note: f.note || '',
-      uploaded_at: f.uploaded_at || new Date().toISOString()
-    }));
+  const flushBossDraftsToStorage = useCallback(() => {
     try {
+      if (bossKey) {
+        localStorage.setItem(bossActuacionesKey, JSON.stringify(actuacionesJefe));
+        localStorage.setItem(bossIngresosKey, JSON.stringify(ingresosJefe));
+        localStorage.setItem(bossProgramacionKey, JSON.stringify(programacionesJefe));
+      }
+      localStorage.setItem('rd_jefe_actuaciones', JSON.stringify(actuacionesJefe));
+      localStorage.setItem('rd_jefe_ingresos', JSON.stringify(ingresosJefe));
+      localStorage.setItem('rd_jefe_programacion', JSON.stringify(programacionesJefe));
+
+      const serialized = attachedFilesJefe.map(f => ({
+        name: f.name || f.file?.name,
+        type: f.type || f.file?.type,
+        size: f.size || f.file?.size,
+        url: f.url || '',
+        dataUrl: f.url ? '' : (f.dataUrl || ''),
+        note: f.note || '',
+        uploaded_at: f.uploaded_at || new Date().toISOString()
+      }));
       localStorage.setItem('rd_jefe_attachedFiles', JSON.stringify(serialized));
     } catch (e) {}
-  }, [attachedFilesJefe]);
+  }, [actuacionesJefe, ingresosJefe, programacionesJefe, attachedFilesJefe, bossActuacionesKey, bossIngresosKey, bossProgramacionKey, bossKey]);
+
+  const flushBossDraftsRef = useRef(flushBossDraftsToStorage);
+  flushBossDraftsRef.current = flushBossDraftsToStorage;
+
+  useEffect(() => {
+    const onFlush = () => flushBossDraftsRef.current();
+    window.addEventListener('rd_flush_pending_draft', onFlush);
+    return () => window.removeEventListener('rd_flush_pending_draft', onFlush);
+  }, []);
+
+  useEffect(() => {
+    flushBossDraftsToStorage();
+  }, [flushBossDraftsToStorage]);
 
   // Sincronizar y cargar borrador del servidor para el Jefe (sin pisar datos locales guardados)
   useEffect(() => {

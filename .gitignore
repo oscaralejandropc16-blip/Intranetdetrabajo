@@ -3,3 +3,4 @@ node_modules/
 .gemini/
 Reporte_Horas_*.pdf
 Reporte_Horas_*.png
+webapp/public/version.json

@@ -1,5 +1,5 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import React, { useState, useEffect } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import EmployeeDashboard from './components/EmployeeDashboard';
 import AdminDashboard from './components/AdminDashboard';
 import Login from './components/Login';
@@ -11,9 +11,43 @@ import {
   type FestiveThemeId 
 } from './lib/themeManager';
 import { submitToServer } from './lib/api';
-import { Lock, CheckCircle2, AlertCircle, KeyRound, Shield, Briefcase, Cpu, LogOut } from 'lucide-react';
+import { Lock, CheckCircle2, AlertCircle, KeyRound, Shield, Briefcase, Cpu, LogOut, RefreshCw } from 'lucide-react';
 import { checkIsSistemas, checkIsJefatura } from './lib/supabaseAdapter';
 export { checkIsSistemas, checkIsJefatura };
+
+const CURRENT_APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? String(__APP_VERSION__) : '';
+const INACTIVITY_VERSION_CHECK_MS = 10 * 60 * 1000;
+const VIEW_SWITCH_CHECK_COOLDOWN_MS = 2 * 60 * 1000;
+
+function flushPendingDrafts() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent('rd_flush_pending_draft'));
+  } catch {}
+}
+
+function isUserActivelyTyping(): boolean {
+  if (typeof document === 'undefined') return false;
+  const el = document.activeElement as HTMLElement | null;
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
+
+function RouteVersionWatcher({ onViewChange }: { onViewChange: () => void }) {
+  const location = useLocation();
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      return;
+    }
+    onViewChange();
+  }, [location.pathname, location.search, location.hash, onViewChange]);
+
+  return null;
+}
 
 function App() {
   const [authToken, setAuthToken] = useState<string | null>(() => {
@@ -152,16 +186,123 @@ function App() {
     }
   };
 
+  const [newVersionAvailable, setNewVersionAvailable] = useState<string | null>(null);
+  const [reloadingForUpdate, setReloadingForUpdate] = useState(false);
+  const lastInteractionAtRef = useRef<number>(Date.now());
+  const lastVersionCheckAtRef = useRef<number>(Date.now());
+  const versionCheckInFlightRef = useRef<boolean>(false);
+  const detectedVersionRef = useRef<string | null>(null);
+  const isAuthenticatedRef = useRef<boolean>(Boolean(authToken));
+  isAuthenticatedRef.current = Boolean(authToken);
+
+  const handleReloadForUpdate = useCallback(() => {
+    setReloadingForUpdate(true);
+    flushPendingDrafts();
+    setTimeout(() => {
+      window.location.reload();
+    }, 60);
+  }, []);
+
+  const checkForAppUpdate = useCallback(async () => {
+    if (!CURRENT_APP_VERSION || detectedVersionRef.current || versionCheckInFlightRef.current) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+
+    versionCheckInFlightRef.current = true;
+    lastVersionCheckAtRef.current = Date.now();
+    try {
+      const res = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json') && !contentType.includes('text/json')) return;
+      const data = await res.json();
+      const serverVersion = typeof data?.version === 'string' ? data.version.trim() : '';
+      if (serverVersion && serverVersion !== CURRENT_APP_VERSION) {
+        detectedVersionRef.current = serverVersion;
+        flushPendingDrafts();
+        if (!isAuthenticatedRef.current && !isUserActivelyTyping()) {
+          window.location.reload();
+          return;
+        }
+        setNewVersionAvailable(serverVersion);
+      }
+    } catch {
+      // Silencioso en fallos temporales de red
+    } finally {
+      versionCheckInFlightRef.current = false;
+    }
+  }, []);
+
+  const notifyViewChanged = useCallback(() => {
+    const now = Date.now();
+    const wasInactive = now - lastInteractionAtRef.current >= INACTIVITY_VERSION_CHECK_MS;
+    lastInteractionAtRef.current = now;
+    if (wasInactive || now - lastVersionCheckAtRef.current >= VIEW_SWITCH_CHECK_COOLDOWN_MS) {
+      void checkForAppUpdate();
+    }
+  }, [checkForAppUpdate]);
+
+  useEffect(() => {
+    const onUserInteraction = () => {
+      const now = Date.now();
+      const wasInactive = now - lastInteractionAtRef.current >= INACTIVITY_VERSION_CHECK_MS;
+      lastInteractionAtRef.current = now;
+      if (wasInactive && now - lastVersionCheckAtRef.current >= 60 * 1000) {
+        void checkForAppUpdate();
+      }
+    };
+    const onViewChanged = () => {
+      notifyViewChanged();
+    };
+
+    window.addEventListener('click', onUserInteraction, true);
+    window.addEventListener('keydown', onUserInteraction, true);
+    window.addEventListener('rd_view_changed', onViewChanged);
+    return () => {
+      window.removeEventListener('click', onUserInteraction, true);
+      window.removeEventListener('keydown', onUserInteraction, true);
+      window.removeEventListener('rd_view_changed', onViewChanged);
+    };
+  }, [checkForAppUpdate, notifyViewChanged]);
+
   useEffect(() => {
     const onExpired = () => handleLogout();
     window.addEventListener('rd_session_expired', onExpired);
     return () => window.removeEventListener('rd_session_expired', onExpired);
   }, []);
 
+  const updateBanner = newVersionAvailable ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-md z-[120] bg-[#172554] text-white border border-sky-400/40 rounded-2xl shadow-2xl shadow-blue-950/40 p-3.5 sm:p-4 flex items-center justify-between gap-3"
+    >
+      <div className="min-w-0">
+        <p className="text-xs sm:text-sm font-extrabold text-white tracking-tight">
+          Nueva versión de KANT disponible
+        </p>
+        <p className="text-[11px] sm:text-xs text-blue-100 leading-snug mt-0.5">
+          Tus borradores locales están guardados. Actualiza en 1 clic.
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={handleReloadForUpdate}
+        disabled={reloadingForUpdate}
+        className="shrink-0 inline-flex items-center gap-1.5 bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold text-xs px-3.5 py-2 rounded-xl transition-colors shadow-sm cursor-pointer disabled:opacity-60"
+      >
+        <RefreshCw className={`w-3.5 h-3.5 ${reloadingForUpdate ? 'animate-spin' : ''}`} />
+        {reloadingForUpdate ? 'Actualizando...' : 'Actualizar'}
+      </button>
+    </div>
+  ) : null;
+
   if (!authToken) {
     return (
       <Router>
+        <RouteVersionWatcher onViewChange={notifyViewChanged} />
         <Login setAuthToken={setAuthToken} />
+        {updateBanner}
       </Router>
     );
   }
@@ -185,6 +326,7 @@ function App() {
 
   return (
     <Router>
+      <RouteVersionWatcher onViewChange={notifyViewChanged} />
       <div className={`min-h-screen bg-kant-canvas flex flex-col font-sans transition-colors duration-500 ${themeConfig.themeClass}`}>
         {/* ═══ Navbar Corporativo Azul Zafiro ═══ */}
         <nav className="sticky top-0 z-50 bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white border-b border-blue-400/25 shadow-lg shadow-blue-950/20">
@@ -350,6 +492,7 @@ function App() {
           )}
         </Modal>
       </div>
+      {updateBanner}
     </Router>
   );
 }
