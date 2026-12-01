@@ -24,7 +24,7 @@ import autoTable from 'jspdf-autotable';
 import { WhatsAppStyleChat, checkIsFromBoss } from './chat/WhatsAppStyleChat';
 import LiveChatModule, { playNotificationSound } from './chat/LiveChatModule';
 import AttendanceReportModal from './common/AttendanceReportModal';
-import { normalizeSupervisorName, formatTime12h, checkIsSistemas, sortHistoryDesc } from '../lib/supabaseAdapter';
+import { normalizeSupervisorName, formatTime12h, checkIsSistemas, sortHistoryDesc, supabaseBootstrapAdmin } from '../lib/supabaseAdapter';
 import { cleanLocationForPdf } from '../lib/locationUtils';
 import { AppShell, type NavGroup } from './ui/AppShell';
 
@@ -370,34 +370,56 @@ export default function AdminDashboard() {
   // Notificación de Pago de Nómina para Óscar (recibir y ver cuando le paguen)
   const [paymentNotif, setPaymentNotif] = useState<any | null>(null);
 
+  const applyCloudPaymentNotifs = useCallback((cloudNotifs: any[] | null | undefined) => {
+    const curUser = (localStorage.getItem('rd_user_name') || '').toLowerCase().trim();
+    if (!checkIsSistemas(curUser)) return;
+    try {
+      const notifsRaw = localStorage.getItem('rd_local_employee_notifications');
+      if (notifsRaw) {
+        const list = JSON.parse(notifsRaw);
+        if (Array.isArray(list)) {
+          const myPayment = list.find((item: any) => {
+            if (!item || item.type !== 'pago') return false;
+            const target = (item.target_user || '').toLowerCase().trim();
+            const isMine = !target || target.includes('oscar') || curUser.includes(target) || target.includes(curUser);
+            const isRead = item.read || localStorage.getItem(`rd_notif_read_${item.id}`) === 'true';
+            return isMine && !isRead;
+          });
+          if (myPayment) {
+            setPaymentNotif(myPayment);
+            return;
+          }
+        }
+      }
+    } catch (e) {}
+
+    if (Array.isArray(cloudNotifs)) {
+      for (const inv of cloudNotifs) {
+        if (inv.contenido) {
+          try {
+            const parsed = typeof inv.contenido === 'string' ? JSON.parse(inv.contenido) : inv.contenido;
+            if (parsed && parsed.id && parsed.type === 'pago') {
+              const target = (parsed.target_user || '').toLowerCase().trim();
+              const isMine = !target || target.includes('oscar') || curUser.includes(target) || target.includes(curUser);
+              const isRead = parsed.read || localStorage.getItem(`rd_notif_read_${parsed.id}`) === 'true';
+              if (isMine && !isRead) {
+                setPaymentNotif(parsed);
+                return;
+              }
+            }
+          } catch (e) {}
+        }
+      }
+    }
+    setPaymentNotif(null);
+  }, []);
+
   const checkPaymentNotification = useCallback(async () => {
     if (typeof document !== 'undefined' && document.hidden) return;
     try {
       const curUser = (localStorage.getItem('rd_user_name') || '').toLowerCase().trim();
       if (!checkIsSistemas(curUser)) return;
 
-      // 1. Memoria local
-      try {
-        const notifsRaw = localStorage.getItem('rd_local_employee_notifications');
-        if (notifsRaw) {
-          const list = JSON.parse(notifsRaw);
-          if (Array.isArray(list)) {
-            const myPayment = list.find((item: any) => {
-              if (!item || item.type !== 'pago') return false;
-              const target = (item.target_user || '').toLowerCase().trim();
-              const isMine = !target || target.includes('oscar') || curUser.includes(target) || target.includes(curUser);
-              const isRead = item.read || localStorage.getItem(`rd_notif_read_${item.id}`) === 'true';
-              return isMine && !isRead;
-            });
-            if (myPayment) {
-              setPaymentNotif(myPayment);
-              return;
-            }
-          }
-        }
-      } catch (e) {}
-
-      // 2. Nube Supabase (investigaciones_kant) - Consulta optimizada y ligera
       const { data: cloudNotifs } = await supabase
         .from('investigaciones_kant')
         .select('id, titulo, categoria, contenido, created_at')
@@ -405,48 +427,18 @@ export default function AdminDashboard() {
         .order('created_at', { ascending: false })
         .limit(5);
 
-      if (Array.isArray(cloudNotifs)) {
-        for (const inv of cloudNotifs) {
-          if (inv.contenido) {
-            try {
-              const parsed = typeof inv.contenido === 'string' ? JSON.parse(inv.contenido) : inv.contenido;
-              if (parsed && parsed.id && parsed.type === 'pago') {
-                const target = (parsed.target_user || '').toLowerCase().trim();
-                const isMine = !target || target.includes('oscar') || curUser.includes(target) || target.includes(curUser);
-                const isRead = parsed.read || localStorage.getItem(`rd_notif_read_${parsed.id}`) === 'true';
-                if (isMine && !isRead) {
-                  setPaymentNotif(parsed);
-                  return;
-                }
-              }
-            } catch (e) {}
-          }
-        }
-      }
-
-      setPaymentNotif(null);
+      applyCloudPaymentNotifs(cloudNotifs);
     } catch (e) {}
-  }, []);
+  }, [applyCloudPaymentNotifs]);
 
   useEffect(() => {
-    checkPaymentNotification();
-    let lastCheckAt = Date.now();
+    if (!isSistemas) return;
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      lastCheckAt = Date.now();
       checkPaymentNotification();
     }, 600000);
-    const handleFocus = () => {
-      if (Date.now() - lastCheckAt < 300000) return;
-      lastCheckAt = Date.now();
-      checkPaymentNotification();
-    };
-    window.addEventListener('focus', handleFocus);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('focus', handleFocus);
-    };
-  }, [checkPaymentNotification]);
+    return () => clearInterval(interval);
+  }, [checkPaymentNotification, isSistemas]);
 
   const markPaymentRead = (notifId: string) => {
     try {
@@ -461,9 +453,30 @@ export default function AdminDashboard() {
     message: string;
   } | null>(null);
 
-  const fetchUnreadChatCount = useCallback(async () => {
+  const applyUnreadChatRows = useCallback((data: any[] | null | undefined) => {
+    if (!Array.isArray(data)) return;
+    const curUser = (localStorage.getItem('rd_user_name') || 'Luis Delgado').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    let deletedList: string[] = [];
     try {
-      const curUser = (localStorage.getItem('rd_user_name') || 'Luis Delgado').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      deletedList = JSON.parse(localStorage.getItem('rd_deleted_chat_messages') || '[]');
+    } catch (e) {}
+
+    const unreadForMe = data.filter((m: any) => {
+      if (deletedList.includes(m.id)) return false;
+      const sender = (m.sender_name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      const recipient = (m.recipient_name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      const isSelf = sender === curUser || sender.includes(curUser) || curUser.includes(sender);
+      if (isSelf) return false;
+
+      return recipient.includes(curUser) || curUser.includes(recipient) || recipient.includes('jefatura') || recipient.includes('socio') || recipient.includes('admin');
+    });
+
+    setUnreadChatLive(unreadForMe.length);
+  }, []);
+
+  const fetchUnreadChatCount = useCallback(async () => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    try {
       const { data, error } = await supabase
         .from('chat_messages')
         .select('id, sender_name, recipient_name, mensaje, created_at, leido')
@@ -471,33 +484,14 @@ export default function AdminDashboard() {
         .order('created_at', { ascending: false });
 
       if (error || !data) return;
-
-      let deletedList: string[] = [];
-      try {
-        deletedList = JSON.parse(localStorage.getItem('rd_deleted_chat_messages') || '[]');
-      } catch (e) {}
-
-      const unreadForMe = data.filter((m: any) => {
-        if (deletedList.includes(m.id)) return false;
-        const sender = (m.sender_name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-        const recipient = (m.recipient_name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-        const isSelf = sender === curUser || sender.includes(curUser) || curUser.includes(sender);
-        if (isSelf) return false;
-
-        const isAddressedToMe = recipient.includes(curUser) || curUser.includes(recipient) || recipient.includes('jefatura') || recipient.includes('socio') || recipient.includes('admin');
-        return isAddressedToMe;
-      });
-
-      setUnreadChatLive(unreadForMe.length);
+      applyUnreadChatRows(data);
     } catch (e) {
       console.warn('Error fetching unread chat count:', e);
     }
-  }, []);
+  }, [applyUnreadChatRows]);
 
-  // Suscripción Realtime en segundo plano para notificar mensajes nuevos al jefe
+  // Sondeo optimizado sin disparos redundantes al montar (la carga inicial usa batch)
   useEffect(() => {
-    fetchUnreadChatCount();
-
     const channel = supabase
       .channel('admin_chat_notifications')
       .on(
@@ -542,7 +536,7 @@ export default function AdminDashboard() {
     const pollInterval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       fetchUnreadChatCount();
-    }, 180000);
+    }, 300000);
 
     return () => {
       supabase.removeChannel(channel);
@@ -579,26 +573,12 @@ export default function AdminDashboard() {
   }, []);
 
   useEffect(() => {
-    fetchPendingGastosCount();
-    fetchNuevosCandidatosCount();
-    let lastCountAt = Date.now();
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      lastCountAt = Date.now();
       fetchPendingGastosCount();
       fetchNuevosCandidatosCount();
     }, 600000);
-    const handleFocus = () => {
-      if (Date.now() - lastCountAt < 300000) return;
-      lastCountAt = Date.now();
-      fetchPendingGastosCount();
-      fetchNuevosCandidatosCount();
-    };
-    window.addEventListener('focus', handleFocus);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('focus', handleFocus);
-    };
+    return () => clearInterval(interval);
   }, [fetchPendingGastosCount, fetchNuevosCandidatosCount]);
 
   const [globalExpedientes, setGlobalExpedientes] = useState<any[]>([]);
@@ -621,7 +601,6 @@ export default function AdminDashboard() {
         console.warn('Error fetching expedientes in AdminDashboard:', e);
       }
     };
-    fetchGlobalExpedientes();
     window.addEventListener('rd_expedientes_updated', fetchGlobalExpedientes);
     return () => window.removeEventListener('rd_expedientes_updated', fetchGlobalExpedientes);
   }, []);
@@ -869,201 +848,218 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     let retryTimer: any;
-    let investigacionesLoaded = false;
-    const fetchBitacoras = async () => {
-      try {
-        const response = await api.get('/rd-intranet/v1/bitacoras');
-        if (response.data && Array.isArray(response.data)) {
-          const parsedData = response.data.map((r: any) => {
-            const parseJson = (val: any) => {
-              if (Array.isArray(val)) return val;
-              if (typeof val === 'string') {
-                try { return JSON.parse(val); } catch (e) { return []; }
-              }
-              return [];
-            };
-            const acts = parseJson(r.actuaciones);
-            const progs = parseJson(r.programaciones);
-            
-            // Opción 1: Cálculo dinámico del porcentaje de progreso según Estado de Actuaciones + Programaciones
-            const totalActs = acts.length;
-            const completedActs = acts.filter((a: any) => !a.estado || a.estado === 'Completada' || a.completado || a.completed).length;
 
-            const totalProgs = progs.length;
-            const completedProgs = progs.filter((p: any) => p.completado || p.completed || p.status === 'completado').length;
-
-            const totalItems = totalActs + totalProgs;
-            const totalCompleted = completedActs + completedProgs;
-
-            let computedProgress = 0;
-            if (totalItems > 0) {
-              computedProgress = Math.round((totalCompleted / totalItems) * 100);
-            } else if (r.status === 'Enviado' || r.status === 'Revisado') {
-              computedProgress = 100;
-            }
-
-            const isJefatura = isJefaturaUser(r.user || r.author_name || r.usuario || r.post_title || '');
-            const isLate = !isJefatura && (r.cierreRetrasado === true || r.cierre_retrasado === '1');
-
-            let clockInVal = r.clockIn || r.hora_entrada || 'N/A';
-            let clockOutVal = r.clockOut || r.hora_salida || 'Pendiente';
-
-            if (isJefatura) {
-              clockInVal = 'N/A (Jefatura)';
-              if (!clockOutVal || clockOutVal === '00:00' || clockOutVal === 'Pendiente' || clockOutVal === 'N/A (Jefatura)') {
-                clockOutVal = r.hora_salida && r.hora_salida !== '00:00' && r.hora_salida !== 'N/A (Jefatura)' ? r.hora_salida : 'Registrada';
-              }
-            }
-
-            return {
-              ...r,
-              actuaciones: acts,
-              ingresos: parseJson(r.ingresos),
-              programaciones: progs,
-              evidences: parseJson(r.evidences),
-              respuestas_hilo: parseJson(r.respuestas_hilo),
-              progress: computedProgress,
-              cierreRetrasado: isLate,
-              clockIn: clockInVal,
-              clockOut: clockOutVal,
-              isJefatura
-            };
-          });
-          
-          // Deduplicación inteligente: agrupar por usuario y fecha (conservando el más completo o con comentarios)
-          const dedupedData = parsedData.filter((item, index, self) => {
-            const key = ((item.user || item.author_name || item.usuario || '').toLowerCase().trim()) + '_' + item.date;
-            return index === self.findIndex(t => (((t.user || t.author_name || t.usuario || '').toLowerCase().trim()) + '_' + t.date) === key);
-          });
-          
-          // Ordenar siempre del más reciente al más viejo (DESC)
-          dedupedData.sort(sortHistoryDesc);
-
-          if (dedupedData.length > 0) {
-            setReports(dedupedData);
-            try {
-              const slimCache = dedupedData.map(item => ({
-                ...item,
-                pdfBase64: item.pdfBase64 && String(item.pdfBase64).startsWith('data:') ? '' : item.pdfBase64
-              }));
-              localStorage.setItem('rd_cached_admin_reports', JSON.stringify(slimCache));
-            } catch (e) {}
-          } else if (reports.length === 0) {
-            setReports(dedupedData);
+    const applyBitacorasPayload = (rawList: any[]) => {
+      const parsedData = rawList.map((r: any) => {
+        const parseJson = (val: any) => {
+          if (Array.isArray(val)) return val;
+          if (typeof val === 'string') {
+            try { return JSON.parse(val); } catch (e) { return []; }
           }
-          
-          const todayStr = format(new Date(), 'yyyy-MM-dd');
-          const currentLoggedUser = (localStorage.getItem('rd_user_name') || '').toLowerCase().trim();
-          const isReopenedToday = localStorage.getItem('rd_jefe_reopened_' + todayStr) === 'true';
-          
-          const todayReport = parsedData.find(r => {
-            if (r.date !== todayStr) return false;
-            const reportUser = (r.user || r.usuario || r.author_name || '').toLowerCase().trim();
-            // NUNCA asignar reportes de empleados al despacho de jefatura
-            if (reportUser.includes('carmen') || reportUser.includes('mariela') || reportUser.includes('hector') || reportUser.includes('oscar')) {
-              return false;
-            }
-            if (currentLoggedUser.includes('luis')) {
-              return reportUser.includes('luis') && !reportUser.includes('carmen');
-            }
-            if (currentLoggedUser.includes('victor')) {
-              return reportUser.includes('victor');
-            }
-            return reportUser === currentLoggedUser;
-          });
+          return [];
+        };
+        const acts = parseJson(r.actuaciones);
+        const progs = parseJson(r.programaciones);
 
-          if (todayReport && !isReopenedToday) {
-            setJefeReportSubmitted(true);
-            localStorage.setItem('rd_jefe_submitted_' + todayStr, 'true');
-          } else if (!todayReport) {
-            setJefeReportSubmitted(false);
-            localStorage.removeItem('rd_jefe_submitted_' + todayStr);
-          }
+        const totalActs = acts.length;
+        const completedActs = acts.filter((a: any) => !a.estado || a.estado === 'Completada' || a.completado || a.completed).length;
 
-          if (todayReport) {
-            if (todayReport.actuaciones && Array.isArray(todayReport.actuaciones) && todayReport.actuaciones.length > 0) {
-              setActuacionesJefe(prev => (prev.length === 0 ? todayReport.actuaciones : prev));
-            }
-            if (todayReport.ingresos && Array.isArray(todayReport.ingresos) && todayReport.ingresos.length > 0) {
-              setIngresosJefe(prev => (prev.length === 0 ? todayReport.ingresos : prev));
-            }
-            if (todayReport.programaciones && Array.isArray(todayReport.programaciones) && todayReport.programaciones.length > 0) {
-              setProgramacionesJefe(prev => (prev.length === 0 ? todayReport.programaciones : prev));
-            }
-          }
+        const totalProgs = progs.length;
+        const completedProgs = progs.filter((p: any) => p.completado || p.completed || p.status === 'completado').length;
 
+        const totalItems = totalActs + totalProgs;
+        const totalCompleted = completedActs + completedProgs;
+
+        let computedProgress = 0;
+        if (totalItems > 0) {
+          computedProgress = Math.round((totalCompleted / totalItems) * 100);
+        } else if (r.status === 'Enviado' || r.status === 'Revisado') {
+          computedProgress = 100;
         }
 
-        // También obtener borradores (Adelantos) para la Agenda Global
-        const draftsRes = await api.get('/rd-intranet/v1/all-drafts');
-        if (draftsRes.data && Array.isArray(draftsRes.data)) {
-          const parsedDrafts = draftsRes.data.map((d: any) => ({
-            ...d,
-            actuaciones: ensureArray(d.actuaciones),
-            ingresos: ensureArray(d.ingresos),
-            programaciones: ensureArray(d.programaciones)
+        const isJefatura = isJefaturaUser(r.user || r.author_name || r.usuario || r.post_title || '');
+        const isLate = !isJefatura && (r.cierreRetrasado === true || r.cierre_retrasado === '1');
+
+        let clockInVal = r.clockIn || r.hora_entrada || 'N/A';
+        let clockOutVal = r.clockOut || r.hora_salida || 'Pendiente';
+
+        if (isJefatura) {
+          clockInVal = 'N/A (Jefatura)';
+          if (!clockOutVal || clockOutVal === '00:00' || clockOutVal === 'Pendiente' || clockOutVal === 'N/A (Jefatura)') {
+            clockOutVal = r.hora_salida && r.hora_salida !== '00:00' && r.hora_salida !== 'N/A (Jefatura)' ? r.hora_salida : 'Registrada';
+          }
+        }
+
+        return {
+          ...r,
+          actuaciones: acts,
+          ingresos: parseJson(r.ingresos),
+          programaciones: progs,
+          evidences: parseJson(r.evidences),
+          respuestas_hilo: parseJson(r.respuestas_hilo),
+          progress: computedProgress,
+          cierreRetrasado: isLate,
+          clockIn: clockInVal,
+          clockOut: clockOutVal,
+          isJefatura
+        };
+      });
+
+      const dedupedData = parsedData.filter((item, index, self) => {
+        const key = ((item.user || item.author_name || item.usuario || '').toLowerCase().trim()) + '_' + item.date;
+        return index === self.findIndex(t => (((t.user || t.author_name || t.usuario || '').toLowerCase().trim()) + '_' + t.date) === key);
+      });
+
+      dedupedData.sort(sortHistoryDesc);
+
+      if (dedupedData.length > 0) {
+        setReports(dedupedData);
+        try {
+          const slimCache = dedupedData.map(item => ({
+            ...item,
+            pdfBase64: item.pdfBase64 && String(item.pdfBase64).startsWith('data:') ? '' : item.pdfBase64
           }));
-          setAllDrafts(parsedDrafts);
+          localStorage.setItem('rd_cached_admin_reports', JSON.stringify(slimCache));
+        } catch (e) {}
+      } else if (reports.length === 0) {
+        setReports(dedupedData);
+      }
+
+      const todayStr = format(new Date(), 'yyyy-MM-dd');
+      const currentLoggedUser = (localStorage.getItem('rd_user_name') || '').toLowerCase().trim();
+      const isReopenedToday = localStorage.getItem('rd_jefe_reopened_' + todayStr) === 'true';
+
+      const todayReport = parsedData.find(r => {
+        if (r.date !== todayStr) return false;
+        const reportUser = (r.user || r.usuario || r.author_name || '').toLowerCase().trim();
+        if (reportUser.includes('carmen') || reportUser.includes('mariela') || reportUser.includes('hector') || reportUser.includes('oscar')) {
+          return false;
         }
-
-        // Obtener investigaciones globales una sola vez al montar (no en cada ciclo periódico)
-        if (!investigacionesLoaded) {
-          investigacionesLoaded = true;
-          const invesRes = await api.get('/rd-intranet/v1/investigaciones');
-          if (invesRes.data && Array.isArray(invesRes.data)) {
-            setAllInvestigaciones(invesRes.data);
-          }
+        if (currentLoggedUser.includes('luis')) {
+          return reportUser.includes('luis') && !reportUser.includes('carmen');
         }
+        if (currentLoggedUser.includes('victor')) {
+          return reportUser.includes('victor');
+        }
+        return reportUser === currentLoggedUser;
+      });
 
-      } catch (error) {
-        console.error('Error fetching bitacoras', error);
-      } finally {
-        api.get('/rd-intranet/v1/mensajes-jefatura').then(res => {
-          const attendedIds: string[] = [];
-          try {
-            const att = localStorage.getItem('rd_jefe_attended_replies');
-            if (att) attendedIds.push(...JSON.parse(att).map((id: any) => String(id)));
-          } catch (e) {}
+      if (todayReport && !isReopenedToday) {
+        setJefeReportSubmitted(true);
+        localStorage.setItem('rd_jefe_submitted_' + todayStr, 'true');
+      } else if (!todayReport) {
+        setJefeReportSubmitted(false);
+        localStorage.removeItem('rd_jefe_submitted_' + todayStr);
+      }
 
-          const localList = getLocalEmployeeMessages();
-          const rawServerList = Array.isArray(res.data) ? res.data : [];
-          const serverList = rawServerList.map((m: any) => {
-            const isAtt = m.leido === true || m.atendido === true || attendedIds.includes(String(m.id));
-            return {
-              ...m,
-              atendido: isAtt,
-              leido_por_jefe: isAtt || m.leido === true,
-              leido: isAtt || m.leido === true
-            };
-          });
+      if (todayReport) {
+        if (todayReport.actuaciones && Array.isArray(todayReport.actuaciones) && todayReport.actuaciones.length > 0) {
+          setActuacionesJefe(prev => (prev.length === 0 ? todayReport.actuaciones : prev));
+        }
+        if (todayReport.ingresos && Array.isArray(todayReport.ingresos) && todayReport.ingresos.length > 0) {
+          setIngresosJefe(prev => (prev.length === 0 ? todayReport.ingresos : prev));
+        }
+        if (todayReport.programaciones && Array.isArray(todayReport.programaciones) && todayReport.programaciones.length > 0) {
+          setProgramacionesJefe(prev => (prev.length === 0 ? todayReport.programaciones : prev));
+        }
+      }
+    };
 
-          const merged = [...serverList];
-          localList.forEach(localItem => {
-            const isAtt = localItem.atendido === true || attendedIds.includes(String(localItem.id));
-            const existingIdx = merged.findIndex(m => String(m.id) === String(localItem.id) || (m.mensaje === localItem.mensaje && m.fecha === localItem.fecha));
-            if (existingIdx >= 0) {
-              if (isAtt) {
-                merged[existingIdx].atendido = true;
-                merged[existingIdx].leido_por_jefe = true;
-                merged[existingIdx].leido = true;
-              }
-            } else {
-              merged.unshift({
-                ...localItem,
-                atendido: isAtt,
-                leido_por_jefe: isAtt || localItem.leido === true,
-                leido: isAtt || localItem.leido === true
-              });
-            }
-          });
-          setEmployeeMessages(merged);
-        }).catch(() => {
-          setEmployeeMessages(getLocalEmployeeMessages());
+    const applyDraftsPayload = (rawDrafts: any[]) => {
+      const parsedDrafts = rawDrafts.map((d: any) => ({
+        ...d,
+        actuaciones: ensureArray(d.actuaciones),
+        ingresos: ensureArray(d.ingresos),
+        programaciones: ensureArray(d.programaciones)
+      }));
+      setAllDrafts(parsedDrafts);
+    };
+
+    const syncMensajesJefatura = () => {
+      api.get('/rd-intranet/v1/mensajes-jefatura').then(res => {
+        const attendedIds: string[] = [];
+        try {
+          const att = localStorage.getItem('rd_jefe_attended_replies');
+          if (att) attendedIds.push(...JSON.parse(att).map((id: any) => String(id)));
+        } catch (e) {}
+
+        const localList = getLocalEmployeeMessages();
+        const rawServerList = Array.isArray(res.data) ? res.data : [];
+        const serverList = rawServerList.map((m: any) => {
+          const isAtt = m.leido === true || m.atendido === true || attendedIds.includes(String(m.id));
+          return {
+            ...m,
+            atendido: isAtt,
+            leido_por_jefe: isAtt || m.leido === true,
+            leido: isAtt || m.leido === true
+          };
         });
+
+        const merged = [...serverList];
+        localList.forEach(localItem => {
+          const isAtt = localItem.atendido === true || attendedIds.includes(String(localItem.id));
+          const existingIdx = merged.findIndex(m => String(m.id) === String(localItem.id) || (m.mensaje === localItem.mensaje && m.fecha === localItem.fecha));
+          if (existingIdx >= 0) {
+            if (isAtt) {
+              merged[existingIdx].atendido = true;
+              merged[existingIdx].leido_por_jefe = true;
+              merged[existingIdx].leido = true;
+            }
+          } else {
+            merged.unshift({
+              ...localItem,
+              atendido: isAtt,
+              leido_por_jefe: isAtt || localItem.leido === true,
+              leido: isAtt || localItem.leido === true
+            });
+          }
+        });
+        setEmployeeMessages(merged);
+      }).catch(() => {
+        setEmployeeMessages(getLocalEmployeeMessages());
+      });
+    };
+
+    const runInitialBootstrap = async () => {
+      try {
+        const boot = await supabaseBootstrapAdmin(isSistemas);
+        applyBitacorasPayload(boot.bitacoras);
+        applyDraftsPayload(boot.allDrafts);
+        if (boot.expedientes.length > 0) setGlobalExpedientes(boot.expedientes);
+        if (boot.investigaciones.length > 0) setAllInvestigaciones(boot.investigaciones);
+        applyUnreadChatRows(boot.unreadChatRows);
+        setPendingGastosCount(boot.pendingGastosCount);
+        setNuevosCandidatosCount(boot.nuevosCandidatosCount);
+        if (isSistemas) applyCloudPaymentNotifs(boot.notifRows);
+      } catch (error) {
+        console.error('Error en bootstrap inicial AdminDashboard:', error);
+      } finally {
+        syncMensajesJefatura();
         setLoading(false);
       }
     };
-    fetchBitacoras();
+
+    const fetchBitacoras = async () => {
+      try {
+        const [response, draftsRes] = await Promise.all([
+          api.get('/rd-intranet/v1/bitacoras'),
+          api.get('/rd-intranet/v1/all-drafts')
+        ]);
+        if (response.data && Array.isArray(response.data)) {
+          applyBitacorasPayload(response.data);
+        }
+        if (draftsRes.data && Array.isArray(draftsRes.data)) {
+          applyDraftsPayload(draftsRes.data);
+        }
+      } catch (error) {
+        console.error('Error fetching bitacoras', error);
+      } finally {
+        syncMensajesJefatura();
+        setLoading(false);
+      }
+    };
+
+    runInitialBootstrap();
     const intervalId = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       fetchBitacoras();
@@ -1072,7 +1068,7 @@ export default function AdminDashboard() {
       clearInterval(intervalId);
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, []);
+  }, [applyUnreadChatRows, applyCloudPaymentNotifs, isSistemas]);
 
   const handleSaveComment = async () => {
     try {

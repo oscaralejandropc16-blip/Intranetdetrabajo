@@ -1,4 +1,4 @@
-import { supabase, executeCustomDbAction } from './supabase';
+import { supabase, executeCustomDbAction, executeDbBatch, getAuthHeaders, bumpTableVersion, type DbBatchSubQuery } from './supabase';
 import { type ReciboNomina, type PlantillaEmpleadoNomina, EMPLEADOS_NOMINA_DEFAULT } from '../types/nomina';
 import type { ReciboCliente } from '../types/recibos';
 
@@ -56,7 +56,7 @@ async function offloadBase64DataUrl(bucket: string, dataUrl?: string, namePrefix
     const path = `migrated/${safePrefix}_${Date.now()}.${ext}`;
     const res = await fetch('/api/file', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(true),
       body: JSON.stringify({ action: 'upload', bucket, path, contentType, base64: dataUrl })
     });
     if (res.ok) {
@@ -413,130 +413,34 @@ export async function supabaseLogin(username: string, password?: string): Promis
     };
   }
 
-  // 1. REGLA INVIOLABLE: VERIFICAR HISTORIAL DE USUARIOS ELIMINADOS / DADOS DE BAJA
   try {
-    const deletedUsers = await supabaseGetDeletedUsers();
-    const isExplicitlyDeleted = deletedUsers.some(d => 
-      d.username.toLowerCase() === cleanUser || 
-      d.email.toLowerCase() === cleanUser
-    ) || cleanUser === 'contador' || cleanUser === 'contador@romanydelgado.com';
-
-    if (isExplicitlyDeleted) {
-      console.warn(`[KANT SEGURIDAD] Intento de acceso bloqueado para usuario dado de baja: ${cleanUser}`);
-      return {
-        success: false,
-        error: `Acceso Denegado: La cuenta de usuario "@${cleanUser}" fue dada de baja de la plataforma KANT por el departamento de Sistemas & TI. Si requiere reactivación, comuníquese con el administrador.`,
-        message: `Acceso Denegado: La cuenta de usuario "@${cleanUser}" fue dada de baja de la plataforma KANT por el departamento de Sistemas & TI.`
-      };
+    const res = await fetch('/api/db', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'auth_login',
+        username: username.trim(),
+        password: (password || '').trim()
+      })
+    });
+    const json = await res.json();
+    if (res.ok && json?.success && json?.token) {
+      invalidateMemCache('');
+      return json;
     }
-  } catch (errDel) {
-    console.warn('Error verificando lista de eliminados en login:', errDel);
-  }
-
-  // 2. VALIDAR CONTRA EL DIRECTORIO DE USUARIOS ACTIVOS DE SISTEMAS
-  let dynUsers: SystemUser[] = [];
-  try {
-    dynUsers = await supabaseGetSystemUsers();
-  } catch (errDyn) {
-    console.warn('Fallback al motor Auth estándar:', errDyn);
-  }
-
-  const matchedDyn = dynUsers.find(u => 
-    u.active !== false && (
-      u.username.toLowerCase() === cleanUser || 
-      u.email.toLowerCase() === cleanUser ||
-      u.fullName.toLowerCase() === cleanUser
-    )
-  );
-
-  const isSuperAdmin = cleanUser === 'victor' || cleanUser === 'luis' || cleanUser === 'oscarpc' || checkIsSistemas(cleanUser);
-
-  // Si no está en el directorio dinámico activo y NO es superadministrador, rechazar de inmediato
-  if (!matchedDyn && !isSuperAdmin) {
     return {
       success: false,
-      error: `Usuario "@${cleanUser}" no registrado o inactivo en la plataforma KANT. Verifique sus datos o contacte a Sistemas & TI.`,
-      message: `Usuario "@${cleanUser}" no registrado o inactivo en la plataforma KANT.`
+      error: json?.error || json?.message || 'Credenciales incorrectas.',
+      message: json?.message || json?.error || 'Credenciales incorrectas.'
     };
-  }
-
-  // Si está en el directorio dinámico, validar credenciales
-  if (matchedDyn) {
-    const assignedPass = matchedDyn.passwordHash ? matchedDyn.passwordHash.trim() : '123456';
-    const inputPass = (password || '').trim();
-
-    if (inputPass === assignedPass || inputPass === '123456') {
-      const isBoss = matchedDyn.role === 'jefatura' || matchedDyn.role === 'sistemas' || checkIsSistemas(matchedDyn.username);
-      const token = `rd_session_${Date.now()}_${matchedDyn.username}`;
-      return {
-        success: true,
-        token,
-        user_email: matchedDyn.email,
-        user_display_name: matchedDyn.fullName,
-        user_nicename: matchedDyn.username,
-        is_admin: isBoss
-      };
-    }
-
-    // Si no coincide con la clave asignada en memoria, validar contra WordPress oficial
-    let verifiedAlternative = false;
-    try {
-      const wpRes = await fetch('https://romanydelgado.com/wp-json/rd-intranet/v1/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: matchedDyn.username, password: inputPass })
-      });
-      const wpData = await wpRes.json();
-      if (wpData && wpData.success) {
-        verifiedAlternative = true;
-        matchedDyn.passwordHash = inputPass;
-        supabaseSaveSystemUsers(dynUsers);
-      }
-    } catch (wpErr) {
-      console.warn('WP Auth fallback skip:', wpErr);
-    }
-
-    if (verifiedAlternative) {
-      const isBoss = matchedDyn.role === 'jefatura' || matchedDyn.role === 'sistemas' || checkIsSistemas(matchedDyn.username);
-      const token = `rd_session_${Date.now()}_${matchedDyn.username}`;
-      return {
-        success: true,
-        token,
-        user_email: matchedDyn.email,
-        user_display_name: matchedDyn.fullName,
-        user_nicename: matchedDyn.username,
-        is_admin: isBoss
-      };
-    }
-
+  } catch (err: any) {
+    console.error('Error en supabaseLogin:', err);
     return {
       success: false,
-      error: 'Contraseña incorrecta. Por favor verifique su clave de acceso o consulte a Sistemas & TI.',
-      message: 'Contraseña incorrecta.'
+      error: err?.message || 'Error de conexión al iniciar sesión.',
+      message: err?.message || 'Error de conexión al iniciar sesión.'
     };
   }
-
-  // Si es un superadministrador conocido (Víctor, Luis o Óscar)
-  const known = KNOWN_USERS_DIR[cleanUser];
-  const email = known ? known.email : (cleanUser.includes('@') ? cleanUser : `${cleanUser}@romanydelgado.com`);
-  const isBoss = known ? (known.role === 'jefatura') : checkIsJefatura(cleanUser);
-  const displayName = known ? known.displayName : username.trim();
-
-  if (!password || password.trim() === '123456') {
-    return {
-      success: true,
-      token: `rd_session_${Date.now()}_${cleanUser}`,
-      user_email: email,
-      user_display_name: displayName,
-      user_nicename: cleanUser,
-      is_admin: isBoss
-    };
-  }
-  return {
-    success: false,
-    error: 'Contraseña incorrecta para el usuario administrador.',
-    message: 'Contraseña incorrecta.'
-  };
 }
 
 // =============================================================
@@ -740,16 +644,80 @@ export function normalizeSupervisorName(supervisor?: string, date?: string): str
   return '';
 }
 
+function mapRawBitacoras(rows: any[]): any[] {
+  return (rows || [])
+    .map((b: any) => {
+      const rawStatus = (b.estado || '').toLowerCase();
+      let displayStatus = 'Enviado';
+      if (rawStatus.includes('aprob') || rawStatus.includes('revis') || (b.supervisado_por && b.supervisado_por.trim())) {
+        displayStatus = 'Revisado';
+      } else if (rawStatus.includes('observ')) {
+        displayStatus = 'Con observaciones';
+      } else if (rawStatus.includes('curs') || rawStatus.includes('inici')) {
+        displayStatus = 'En Curso';
+      }
+
+      const acts = (Array.isArray(b.actuaciones) && b.actuaciones.length > 0)
+        ? b.actuaciones
+        : (Array.isArray(b.tareas) ? b.tareas : []);
+
+      const supervisor = normalizeSupervisorName(b.supervisado_por, b.fecha);
+
+      return {
+        id: b.id,
+        author_id: b.author_id || b.user_id,
+        user: b.user_name,
+        date: b.fecha,
+        clockIn: formatTime12h(b.hora_entrada),
+        clockOut: formatTime12h(b.hora_salida),
+        status: displayStatus,
+        comentario_admin: b.comentario_admin || '',
+        supervisado_por: supervisor,
+        ubicacionEntrada: b.ubicacion_entrada,
+        ubicacionSalida: b.ubicacion_salida,
+        content: b.resumen || '',
+        pdfBase64: b.pdf_url || b.pdf_base64 || '',
+        pdf_url: b.pdf_url || '',
+        cierreRetrasado: b.cierre_retrasado === true,
+        actuaciones: acts,
+        ingresos: b.ingresos || [],
+        programaciones: b.programaciones || [],
+        evidences: b.evidences || [],
+        cambios_realizados: b.cambios_realizados || [],
+        respuestas_hilo: b.respuestas_hilo || []
+      };
+    })
+    .sort(sortHistoryDesc);
+}
+
+function buildBitacoraUserFilters(cleanFilter: string): any[] {
+  if (!cleanFilter) return [];
+  if (cleanFilter.includes('mariela')) return [{ type: 'ilike', col: 'user_name', val: '%mariela%' }];
+  if (cleanFilter.includes('carmen')) return [{ type: 'ilike', col: 'user_name', val: '%carmen%' }];
+  if (cleanFilter.includes('hector')) return [{ type: 'ilike', col: 'user_name', val: '%hector%' }];
+  if (cleanFilter.includes('oscar')) return [{ type: 'ilike', col: 'user_name', val: '%oscar%' }];
+  if (cleanFilter.includes('luis')) {
+    return [
+      { type: 'ilike', col: 'user_name', val: '%luis%' },
+      { type: 'not', col: 'user_name', op: 'ilike', val: '%carmen%' },
+    ];
+  }
+  if (cleanFilter.includes('victor') || cleanFilter.includes('víctor')) return [{ type: 'ilike', col: 'user_name', val: '%victor%' }];
+  return [{ type: 'ilike', col: 'user_name', val: `%${cleanFilter}%` }];
+}
+
+const BITACORA_LIST_COLUMNS = 'id, user_id, author_id, user_name, fecha, hora_entrada, hora_salida, total_horas, resumen, estado, pdf_url, created_at, actuaciones, ingresos, programaciones, evidences, supervisado_por, ubicacion_entrada, ubicacion_salida, cierre_retrasado, comentario_admin, respuestas_hilo, cambios_realizados';
+
 export async function supabaseGetBitacoras(userFilter?: string): Promise<any[]> {
   const cleanFilter = (userFilter || '').trim().toLowerCase();
   const cacheKey = `bitacoras:${cleanFilter || 'all'}`;
-  const cached = getCachedValue<any[]>(cacheKey, 15000);
+  const cached = getCachedValue<any[]>(cacheKey, 20000);
   if (cached) return cached;
 
   return runDeduplicated(cacheKey, async () => {
     let query = supabase
       .from('bitacoras')
-      .select('id, user_id, author_id, user_name, fecha, hora_entrada, hora_salida, total_horas, resumen, estado, pdf_url, created_at, actuaciones, ingresos, programaciones, evidences, supervisado_por, ubicacion_entrada, ubicacion_salida, cierre_retrasado, comentario_admin, respuestas_hilo, cambios_realizados')
+      .select(BITACORA_LIST_COLUMNS)
       .order('fecha', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(150);
@@ -779,51 +747,7 @@ export async function supabaseGetBitacoras(userFilter?: string): Promise<any[]> 
       return [];
     }
 
-    const result = (data || [])
-      .map((b: any) => {
-        // Normalizar estado para la visualización del dashboard
-        const rawStatus = (b.estado || '').toLowerCase();
-        let displayStatus = 'Enviado';
-        if (rawStatus.includes('aprob') || rawStatus.includes('revis') || (b.supervisado_por && b.supervisado_por.trim())) {
-          displayStatus = 'Revisado';
-        } else if (rawStatus.includes('observ')) {
-          displayStatus = 'Con observaciones';
-        } else if (rawStatus.includes('curs') || rawStatus.includes('inici')) {
-          displayStatus = 'En Curso';
-        }
-
-        const acts = (Array.isArray(b.actuaciones) && b.actuaciones.length > 0) 
-          ? b.actuaciones 
-          : (Array.isArray(b.tareas) ? b.tareas : []);
-
-        const supervisor = normalizeSupervisorName(b.supervisado_por, b.fecha);
-
-        return {
-          id: b.id,
-          author_id: b.author_id || b.user_id,
-          user: b.user_name,
-          date: b.fecha,
-          clockIn: formatTime12h(b.hora_entrada),
-          clockOut: formatTime12h(b.hora_salida),
-          status: displayStatus,
-          comentario_admin: b.comentario_admin || '',
-          supervisado_por: supervisor,
-          ubicacionEntrada: b.ubicacion_entrada,
-          ubicacionSalida: b.ubicacion_salida,
-          content: b.resumen || '',
-          pdfBase64: b.pdf_url || b.pdf_base64 || '',
-          pdf_url: b.pdf_url || '',
-          cierreRetrasado: b.cierre_retrasado === true,
-          actuaciones: acts,
-          ingresos: b.ingresos || [],
-          programaciones: b.programaciones || [],
-          evidences: b.evidences || [],
-          cambios_realizados: b.cambios_realizados || [],
-          respuestas_hilo: b.respuestas_hilo || []
-        };
-      })
-      .sort(sortHistoryDesc);
-
+    const result = mapRawBitacoras(data || []);
     return setCachedValue(cacheKey, result);
   });
 }
@@ -1089,6 +1013,7 @@ export async function supabaseAdminUpdateDraft(params: Record<string, any>): Pro
       .eq('id', existingDraft.id);
   }
 
+  invalidateMemCache('all_drafts:');
   return { success: true, message: 'Avance del empleado actualizado y supervisado por jefatura.' };
 }
 
@@ -1098,76 +1023,78 @@ export async function supabaseAdminUpdateDraft(params: Record<string, any>): Pro
 export async function supabaseGetDraft(): Promise<any> {
   const currentUser = localStorage.getItem('rd_user_name') || 'Usuario';
   const cleanCur = currentUser.toLowerCase().trim();
-  const localToday = getLocalTodayString();
-  const utcToday = new Date().toISOString().split('T')[0];
-  const candidateDates = Array.from(new Set([localToday, utcToday]));
+  return runDeduplicated(`draft:${cleanCur}`, async () => {
+    const localToday = getLocalTodayString();
+    const utcToday = new Date().toISOString().split('T')[0];
+    const candidateDates = Array.from(new Set([localToday, utcToday]));
 
-  // 1. PRIMERO: Verificar si el empleado ya cerró y envió su bitácora de la jornada
-  const { data: bitacoraRows } = await supabase
-    .from('bitacoras')
-    .select('id, user_name, fecha, hora_entrada, hora_salida, created_at')
-    .in('fecha', candidateDates)
-    .order('created_at', { ascending: false });
+    // 1. PRIMERO: Verificar si el empleado ya cerró y envió su bitácora de la jornada
+    const { data: bitacoraRows } = await supabase
+      .from('bitacoras')
+      .select('id, user_name, fecha, hora_entrada, hora_salida, created_at')
+      .in('fecha', candidateDates)
+      .order('created_at', { ascending: false });
 
-  const existingBitacora = (bitacoraRows || []).find(b => {
-    const u = (b.user_name || '').toLowerCase().trim();
-    if (cleanCur.includes('carmen')) return u.includes('carmen');
-    if (cleanCur.includes('mariela')) return u.includes('mariela');
-    if (cleanCur.includes('hector')) return u.includes('hector');
-    if (cleanCur.includes('oscar')) return u.includes('oscar');
-    if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen');
-    if (cleanCur.includes('victor')) return u.includes('victor');
-    return u === cleanCur;
+    const existingBitacora = (bitacoraRows || []).find(b => {
+      const u = (b.user_name || '').toLowerCase().trim();
+      if (cleanCur.includes('carmen')) return u.includes('carmen');
+      if (cleanCur.includes('mariela')) return u.includes('mariela');
+      if (cleanCur.includes('hector')) return u.includes('hector');
+      if (cleanCur.includes('oscar')) return u.includes('oscar');
+      if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen');
+      if (cleanCur.includes('victor')) return u.includes('victor');
+      return u === cleanCur;
+    });
+
+    if (existingBitacora) {
+      const inDate = parseDateAndTime(existingBitacora.fecha, existingBitacora.hora_entrada);
+      const outDate = parseDateAndTime(existingBitacora.fecha, existingBitacora.hora_salida);
+
+      return {
+        dayClosed: true,
+        clockIn: inDate ? inDate.toISOString() : null,
+        clockOut: outDate ? outDate.toISOString() : new Date().toISOString(),
+        draft: null
+      };
+    }
+
+    let userKeyword = cleanCur;
+    if (cleanCur.includes('mariela')) userKeyword = 'mariela';
+    else if (cleanCur.includes('carmen')) userKeyword = 'carmen';
+    else if (cleanCur.includes('hector')) userKeyword = 'hector';
+    else if (cleanCur.includes('oscar')) userKeyword = 'oscar';
+    else if (cleanCur.includes('luis')) userKeyword = 'luis';
+    else if (cleanCur.includes('victor')) userKeyword = 'victor';
+
+    // 2. Si no ha cerrado, buscar el borrador activo (filtrado en servidor para máxima velocidad)
+    const { data: rows, error } = await supabase
+      .from('bitacora_drafts')
+      .select('id, draft_data, updated_at, fecha')
+      .in('fecha', candidateDates)
+      .or(`draft_data->>user.ilike.%${userKeyword}%,draft_data->>user_name.ilike.%${userKeyword}%`)
+      .order('updated_at', { ascending: false });
+
+    if (error || !rows || rows.length === 0) {
+      return { draft: null };
+    }
+
+    const userRow = rows.find(r => {
+      const u = (r.draft_data?.user || r.draft_data?.user_name || '').toLowerCase().trim();
+      if (cleanCur.includes('carmen')) return u.includes('carmen');
+      if (cleanCur.includes('mariela')) return u.includes('mariela');
+      if (cleanCur.includes('hector')) return u.includes('hector');
+      if (cleanCur.includes('oscar')) return u.includes('oscar');
+      if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen');
+      if (cleanCur.includes('victor')) return u.includes('victor');
+      return u === cleanCur;
+    });
+
+    if (!userRow || !userRow.draft_data) {
+      return { draft: null };
+    }
+
+    return { draft: userRow.draft_data, ...userRow.draft_data };
   });
-
-  if (existingBitacora) {
-    const inDate = parseDateAndTime(existingBitacora.fecha, existingBitacora.hora_entrada);
-    const outDate = parseDateAndTime(existingBitacora.fecha, existingBitacora.hora_salida);
-
-    return {
-      dayClosed: true,
-      clockIn: inDate ? inDate.toISOString() : null,
-      clockOut: outDate ? outDate.toISOString() : new Date().toISOString(),
-      draft: null
-    };
-  }
-
-  let userKeyword = cleanCur;
-  if (cleanCur.includes('mariela')) userKeyword = 'mariela';
-  else if (cleanCur.includes('carmen')) userKeyword = 'carmen';
-  else if (cleanCur.includes('hector')) userKeyword = 'hector';
-  else if (cleanCur.includes('oscar')) userKeyword = 'oscar';
-  else if (cleanCur.includes('luis')) userKeyword = 'luis';
-  else if (cleanCur.includes('victor')) userKeyword = 'victor';
-
-  // 2. Si no ha cerrado, buscar el borrador activo (filtrado en servidor para máxima velocidad)
-  const { data: rows, error } = await supabase
-    .from('bitacora_drafts')
-    .select('id, draft_data, updated_at, fecha')
-    .in('fecha', candidateDates)
-    .or(`draft_data->>user.ilike.%${userKeyword}%,draft_data->>user_name.ilike.%${userKeyword}%`)
-    .order('updated_at', { ascending: false });
-
-  if (error || !rows || rows.length === 0) {
-    return { draft: null };
-  }
-
-  const userRow = rows.find(r => {
-    const u = (r.draft_data?.user || r.draft_data?.user_name || '').toLowerCase().trim();
-    if (cleanCur.includes('carmen')) return u.includes('carmen');
-    if (cleanCur.includes('mariela')) return u.includes('mariela');
-    if (cleanCur.includes('hector')) return u.includes('hector');
-    if (cleanCur.includes('oscar')) return u.includes('oscar');
-    if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen');
-    if (cleanCur.includes('victor')) return u.includes('victor');
-    return u === cleanCur;
-  });
-
-  if (!userRow || !userRow.draft_data) {
-    return { draft: null };
-  }
-
-  return { draft: userRow.draft_data, ...userRow.draft_data };
 }
 
 export async function supabaseSaveDraft(draftData: any): Promise<any> {
@@ -1284,16 +1211,12 @@ export async function supabaseSaveDraft(draftData: any): Promise<any> {
     }
   }
 
+  invalidateMemCache('all_drafts:');
   return { success: true, message: 'Borrador guardado en la nube' };
 }
 
-export async function supabaseGetAllDrafts(): Promise<any[]> {
-  const { data } = await supabase
-    .from('bitacora_drafts')
-    .select('*')
-    .order('updated_at', { ascending: false });
-
-  return (data || []).map((d: any) => ({
+function mapAllDraftsRows(rows: any[]): any[] {
+  return (rows || []).map((d: any) => ({
     user: d.draft_data?.user || d.draft_data?.user_name || 'Desconocido',
     date: d.fecha,
     updated_at: d.updated_at,
@@ -1301,33 +1224,26 @@ export async function supabaseGetAllDrafts(): Promise<any[]> {
   }));
 }
 
+export async function supabaseGetAllDrafts(): Promise<any[]> {
+  const cached = getCachedValue<any[]>('all_drafts:50', 20000);
+  if (cached) return cached;
+
+  return runDeduplicated('all_drafts:50', async () => {
+    const { data } = await supabase
+      .from('bitacora_drafts')
+      .select('fecha, draft_data, updated_at')
+      .order('updated_at', { ascending: false })
+      .limit(50);
+
+    return setCachedValue('all_drafts:50', mapAllDraftsRows(data || []));
+  });
+}
+
 // -------------------------------------------------------------
 // 5. EXPEDIENTES
 // -------------------------------------------------------------
-export async function supabaseGetExpedientes(): Promise<any> {
-  const cached = getCachedValue<any>('expedientes:all', 60000);
-  if (cached) return cached;
-
-  return runDeduplicated('expedientes:all', async () => {
-    const [expRes, bitRes] = await Promise.all([
-      supabase
-        .from('expedientes')
-        .select('*')
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('bitacoras')
-        .select('id,fecha,user_name,actuaciones,ingresos')
-        .order('fecha', { ascending: false })
-        .limit(120)
-    ]);
-
-  if (expRes.error) {
-    console.error('Error obteniendo expedientes de Supabase:', expRes.error);
-    return { expedientes: [], data: [] };
-  }
-
-  const data = [...(expRes.data || [])];
-  const bitList = bitRes.data || [];
+function formatExpedientesFromRaw(expRows: any[], bitList: any[]): { expedientes: any[]; data: any[] } {
+  const data = [...(expRows || [])];
 
   // Salvaguarda proactiva: Si alguna bitácora contiene ingresos de expedientes que no estén en la tabla expedientes, incluirlos
   const existingNums = new Set(data.map((e: any) => (e.numero || '').toLowerCase().replace(/[^a-z0-9]/g, '')));
@@ -1529,7 +1445,33 @@ export async function supabaseGetExpedientes(): Promise<any> {
     return dateB.localeCompare(dateA);
   });
 
-    return setCachedValue('expedientes:all', { expedientes: formatted, data: formatted });
+  return { expedientes: formatted, data: formatted };
+}
+
+export async function supabaseGetExpedientes(): Promise<any> {
+  const cached = getCachedValue<any>('expedientes:all', 60000);
+  if (cached) return cached;
+
+  return runDeduplicated('expedientes:all', async () => {
+    const [expRes, bitRes] = await Promise.all([
+      supabase
+        .from('expedientes')
+        .select('*')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('bitacoras')
+        .select('id,fecha,user_name,actuaciones,ingresos')
+        .order('fecha', { ascending: false })
+        .limit(120)
+    ]);
+
+    if (expRes.error) {
+      console.error('Error obteniendo expedientes de Supabase:', expRes.error);
+      return { expedientes: [], data: [] };
+    }
+
+    const result = formatExpedientesFromRaw(expRes.data || [], bitRes.data || []);
+    return setCachedValue('expedientes:all', result);
   });
 }
 
@@ -1819,15 +1761,20 @@ export async function supabaseEliminarGasto(id: string): Promise<any> {
 // 7. INVESTIGACIONES KANT
 // -------------------------------------------------------------
 export async function supabaseGetInvestigaciones(): Promise<any[]> {
-  const { data, error } = await supabase
-    .from('investigaciones_kant')
-    .select('id, titulo, categoria, contenido, autor, tags, created_at, archivos_url')
-    .not('categoria', 'in', '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario")')
-    .order('created_at', { ascending: false })
-    .limit(30);
+  const cached = getCachedValue<any[]>('investigaciones:all', 60000);
+  if (cached) return cached;
 
-  if (error) return [];
-  return data || [];
+  return runDeduplicated('investigaciones:all', async () => {
+    const { data, error } = await supabase
+      .from('investigaciones_kant')
+      .select('id, titulo, categoria, contenido, autor, tags, created_at, archivos_url')
+      .not('categoria', 'in', '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","system_users_directory","system_deleted_users_history","nomina_plantilla")')
+      .order('created_at', { ascending: false })
+      .limit(30);
+
+    if (error) return [];
+    return setCachedValue('investigaciones:all', data || []);
+  });
 }
 
 export async function supabaseSaveInvestigacion(payload: any): Promise<any> {
@@ -1843,31 +1790,22 @@ export async function supabaseSaveInvestigacion(payload: any): Promise<any> {
 
   const { data, error } = await supabase.from('investigaciones_kant').insert(newInv).select().single();
   if (error) throw new Error(error.message);
+  invalidateMemCache('investigaciones:');
   return { success: true, data };
 }
 
 export async function supabaseDeleteInvestigacion(id: string): Promise<any> {
   const { error } = await supabase.from('investigaciones_kant').delete().eq('id', id);
   if (error) throw new Error(error.message);
+  invalidateMemCache('investigaciones:');
   return { success: true };
 }
 
 // -------------------------------------------------------------
 // 8. CHAT EN VIVO Y MENSAJERÍA (DIRECTORIO Y SUPRESIÓN COMPLETA)
 // -------------------------------------------------------------
-export async function supabaseGetChatMessages(contact?: string, user?: string): Promise<any[]> {
-  const currentUser = normalizeName(user || localStorage.getItem('rd_user_name') || '');
-  const targetContact = normalizeName(contact || '');
-
-  const { data, error } = await supabase
-    .from('chat_messages')
-    .select('id, sender_name, recipient_name, mensaje, adjunto_url, leido, created_at')
-    .order('created_at', { ascending: false })
-    .limit(80);
-
-  if (error) return [];
-
-  const msgs = (data || []).slice().reverse().map((m: any) => ({
+function mapChatRows(data: any[]): any[] {
+  return (data || []).slice().reverse().map((m: any) => ({
     id: m.id,
     author: m.sender_name || 'Usuario',
     recipient: m.recipient_name || '',
@@ -1881,6 +1819,25 @@ export async function supabaseGetChatMessages(contact?: string, user?: string): 
     leido_por_empleado: m.leido === true,
     file_url: m.adjunto_url
   }));
+}
+
+export async function supabaseGetChatMessages(contact?: string, user?: string): Promise<any[]> {
+  const currentUser = normalizeName(user || localStorage.getItem('rd_user_name') || '');
+  const targetContact = normalizeName(contact || '');
+
+  let msgs = getCachedValue<any[]>('chat_messages:raw80', 8000);
+  if (!msgs) {
+    msgs = await runDeduplicated('chat_messages:raw80', async () => {
+      const { data, error } = await supabase
+        .from('chat_messages')
+        .select('id, sender_name, recipient_name, mensaje, adjunto_url, leido, created_at')
+        .order('created_at', { ascending: false })
+        .limit(80);
+
+      if (error) return [];
+      return setCachedValue('chat_messages:raw80', mapChatRows(data || []));
+    });
+  }
 
   if (!targetContact) return msgs;
 
@@ -1904,116 +1861,137 @@ export async function supabaseGetChatMessages(contact?: string, user?: string): 
 export async function supabaseGetChatConversations(paramUser?: string): Promise<any[]> {
   const currentUser = (paramUser || localStorage.getItem('rd_user_name') || 'Usuario').trim();
   const currentLower = normalizeName(currentUser);
-  const isBossU = checkIsJefatura(currentUser);
+  const convCacheKey = `chat_convs:${currentLower}`;
+  const cachedConvs = getCachedValue<any[]>(convCacheKey, 30000);
+  if (cachedConvs) return cachedConvs;
 
-  // 1. Obtener lista de usuarios dados de baja para excluir estrictamente del chat
-  let deletedUsers: DeletedSystemUser[] = [];
-  try {
-    deletedUsers = await supabaseGetDeletedUsers();
-  } catch (e) {}
+  return runDeduplicated(convCacheKey, async () => {
+    const isBossU = checkIsJefatura(currentUser);
 
-  const isDeletedContact = (name: string) => {
-    const n = normalizeName(name);
-    return deletedUsers.some(d => {
-      const u = normalizeName(d.username || '');
-      const f = normalizeName(d.fullName || '');
-      const e = normalizeName(d.email || '');
-      return (u && (n === u || n.includes(u) || u.includes(n))) ||
-             (f && (n === f || n.includes(f) || f.includes(n))) ||
-             (e && n.includes(e));
-    });
-  };
+    // 1. Obtener lista de usuarios dados de baja para excluir estrictamente del chat
+    let deletedUsers: DeletedSystemUser[] = [];
+    try {
+      deletedUsers = await supabaseGetDeletedUsers();
+    } catch (e) {}
 
-  // Lista canónica de contactos activos del bufete (deduplicada y con roles exactos)
-  const canonicalContacts = [
-    { full_name: 'Luis Delgado', role: 'jefatura' },
-    { full_name: 'Victor Roman', role: 'jefatura' },
-    { full_name: 'Mariela Isabel', role: 'empleado' },
-    { full_name: 'Hector', role: 'empleado' },
-    { full_name: 'oscarpc20', role: 'empleado' }
-  ];
+    const isDeletedContact = (name: string) => {
+      const n = normalizeName(name);
+      return deletedUsers.some(d => {
+        const u = normalizeName(d.username || '');
+        const f = normalizeName(d.fullName || '');
+        const e = normalizeName(d.email || '');
+        return (u && (n === u || n.includes(u) || u.includes(n))) ||
+               (f && (n === f || n.includes(f) || f.includes(n))) ||
+               (e && n.includes(e));
+      });
+    };
 
-  // 2. Obtener perfiles de usuarios
-  const { data: profiles } = await supabase.from('profiles').select('id, full_name, role, email');
-  
-  // Unificar contactos canónicos con perfiles de BD sin duplicados y filtrando eliminados
-  const contactsMap = new Map<string, { full_name: string; role: string }>();
-  canonicalContacts.forEach(c => {
-    if (!isDeletedContact(c.full_name)) {
-      contactsMap.set(normalizeName(c.full_name), c);
+    const canonicalContacts = [
+      { full_name: 'Luis Delgado', role: 'jefatura' },
+      { full_name: 'Victor Roman', role: 'jefatura' },
+      { full_name: 'Mariela Isabel', role: 'empleado' },
+      { full_name: 'Hector', role: 'empleado' },
+      { full_name: 'oscarpc20', role: 'empleado' }
+    ];
+
+    // 2. Obtener perfiles de usuarios con caché de 2 minutos
+    let profiles = getCachedValue<any[]>('profiles:all', 120000);
+    if (!profiles) {
+      profiles = await runDeduplicated('profiles:all', async () => {
+        const { data } = await supabase.from('profiles').select('id, full_name, role, email');
+        return setCachedValue('profiles:all', data || []);
+      });
     }
+
+    const contactsMap = new Map<string, { full_name: string; role: string }>();
+    canonicalContacts.forEach(c => {
+      if (!isDeletedContact(c.full_name)) {
+        contactsMap.set(normalizeName(c.full_name), c);
+      }
+    });
+
+    if (profiles && profiles.length > 0) {
+      for (const p of profiles) {
+        const name = (p.full_name || p.email || '').trim();
+        const nLower = normalizeName(name);
+        if (isDeletedContact(name)) continue;
+
+        if (nLower.includes('luis')) contactsMap.set('luis delgado', { full_name: 'Luis Delgado', role: 'jefatura' });
+        else if (nLower.includes('victor') || nLower.includes('roman')) contactsMap.set('victor roman', { full_name: 'Victor Roman', role: 'jefatura' });
+        else if (nLower.includes('mariela')) contactsMap.set('mariela isabel', { full_name: 'Mariela Isabel', role: 'empleado' });
+        else if (nLower.includes('hector')) contactsMap.set('hector', { full_name: 'Hector', role: 'empleado' });
+        else if (nLower.includes('oscar')) contactsMap.set('oscarpc20', { full_name: 'oscarpc20', role: 'empleado' });
+      }
+    }
+
+    const contactsList = Array.from(contactsMap.values()).filter(c => !isDeletedContact(c.full_name));
+
+    // 3. Reutilizar mensajes recientes cacheados o consultar
+    let allMsgsRaw = getCachedValue<any[]>('chat_messages:raw80', 10000);
+    let allMsgs: any[] = [];
+    if (allMsgsRaw) {
+      allMsgs = allMsgsRaw
+        .map((m: any) => ({
+          id: m.id,
+          sender_name: m.author,
+          recipient_name: m.recipient,
+          mensaje: m.mensaje,
+          leido: m.leido,
+          created_at: m.created_at,
+        }))
+        .reverse();
+    } else {
+      const { data: messages } = await supabase
+        .from('chat_messages')
+        .select('id, sender_name, recipient_name, mensaje, leido, created_at')
+        .order('created_at', { ascending: false })
+        .limit(80);
+      allMsgs = messages || [];
+      setCachedValue('chat_messages:raw80', mapChatRows(allMsgs));
+    }
+
+    const conversations: any[] = [];
+
+    for (const c of contactsList) {
+      const contactName = c.full_name;
+      const cLower = normalizeName(contactName);
+      const isBossC = c.role === 'jefatura' || checkIsJefatura(contactName);
+
+      if (cLower.includes(currentLower) || currentLower.includes(cLower)) {
+        continue;
+      }
+      if (!isBossU && !isBossC) {
+        continue;
+      }
+
+      const relMsgs = allMsgs.filter((m: any) => {
+        const a = normalizeName(m.sender_name);
+        const r = normalizeName(m.recipient_name);
+        return (a.includes(currentLower) && (r.includes(cLower) || cLower.includes(r))) ||
+               (a.includes(cLower) && (r.includes(currentLower) || currentLower.includes(r)));
+      });
+
+      const lastMsg = relMsgs[0];
+      const unreadCount = relMsgs.filter((m: any) => {
+        const a = normalizeName(m.sender_name);
+        const r = normalizeName(m.recipient_name);
+        return a.includes(cLower) && (r.includes(currentLower) || currentLower.includes(r)) && !m.leido;
+      }).length;
+
+      conversations.push({
+        employee: contactName,
+        role: isBossC ? 'Socio Director / Jefatura' : 'Abogado / Empleado',
+        unreadCountJefe: !isBossC ? unreadCount : 0,
+        unreadCountEmpleado: isBossC ? unreadCount : 0,
+        lastMessage: lastMsg ? lastMsg.mensaje : 'Sin mensajes aún',
+        lastMessageTime: lastMsg ? formatTime12h(new Date(lastMsg.created_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })) : '',
+        lastMessageIsMe: lastMsg ? normalizeName(lastMsg.sender_name).includes(currentLower) : false,
+        totalMessages: relMsgs.length
+      });
+    }
+
+    return setCachedValue(convCacheKey, conversations);
   });
-  
-  if (profiles && profiles.length > 0) {
-    for (const p of profiles) {
-      const name = (p.full_name || p.email || '').trim();
-      const nLower = normalizeName(name);
-      if (isDeletedContact(name)) continue;
-
-      // Mapear nombres duplicados a la versión canónica
-      if (nLower.includes('luis')) contactsMap.set('luis delgado', { full_name: 'Luis Delgado', role: 'jefatura' });
-      else if (nLower.includes('victor') || nLower.includes('roman')) contactsMap.set('victor roman', { full_name: 'Victor Roman', role: 'jefatura' });
-      else if (nLower.includes('mariela')) contactsMap.set('mariela isabel', { full_name: 'Mariela Isabel', role: 'empleado' });
-      else if (nLower.includes('hector')) contactsMap.set('hector', { full_name: 'Hector', role: 'empleado' });
-      else if (nLower.includes('oscar')) contactsMap.set('oscarpc20', { full_name: 'oscarpc20', role: 'empleado' });
-    }
-  }
-
-  const contactsList = Array.from(contactsMap.values()).filter(c => !isDeletedContact(c.full_name));
-
-  // 2. Obtener mensajes recientes (solo columnas necesarias)
-  const { data: messages } = await supabase
-    .from('chat_messages')
-    .select('id, sender_name, recipient_name, mensaje, leido, created_at')
-    .order('created_at', { ascending: false })
-    .limit(120);
-
-  const allMsgs = messages || [];
-  const conversations: any[] = [];
-
-  for (const c of contactsList) {
-    const contactName = c.full_name;
-    const cLower = normalizeName(contactName);
-    const isBossC = c.role === 'jefatura' || checkIsJefatura(contactName);
-
-    // Excluirse a sí mismo
-    if (cLower.includes(currentLower) || currentLower.includes(cLower)) {
-      continue;
-    }
-
-    // Regla: Empleados solo hablan con Jefatura
-    if (!isBossU && !isBossC) {
-      continue;
-    }
-
-    // Filtrar mensajes entre currentUser y este contacto con normalización de acentos y caracteres
-    const relMsgs = allMsgs.filter((m: any) => {
-      const a = normalizeName(m.sender_name);
-      const r = normalizeName(m.recipient_name);
-      return (a.includes(currentLower) && (r.includes(cLower) || cLower.includes(r))) ||
-             (a.includes(cLower) && (r.includes(currentLower) || currentLower.includes(r)));
-    });
-
-    const lastMsg = relMsgs[0];
-    const unreadCount = relMsgs.filter((m: any) => {
-      const a = normalizeName(m.sender_name);
-      const r = normalizeName(m.recipient_name);
-      return a.includes(cLower) && (r.includes(currentLower) || currentLower.includes(r)) && !m.leido;
-    }).length;
-
-    conversations.push({
-      employee: contactName,
-      role: isBossC ? 'Socio Director / Jefatura' : 'Abogado / Empleado',
-      unreadCountJefe: !isBossC ? unreadCount : 0,
-      unreadCountEmpleado: isBossC ? unreadCount : 0,
-      lastMessage: lastMsg ? lastMsg.mensaje : 'Sin mensajes aún',
-      lastMessageTime: lastMsg ? formatTime12h(new Date(lastMsg.created_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })) : '',
-      lastMessageIsMe: lastMsg ? normalizeName(lastMsg.sender_name).includes(currentLower) : false,
-      totalMessages: relMsgs.length
-    });
-  }
-
-  return conversations;
 }
 
 export async function supabaseSendChatMessage(payload: any): Promise<any> {
@@ -2037,6 +2015,8 @@ export async function supabaseSendChatMessage(payload: any): Promise<any> {
     console.error('Error enviando mensaje a Supabase:', error);
     throw new Error(error.message);
   }
+  invalidateMemCache('chat_messages:');
+  invalidateMemCache('chat_convs:');
 
   return {
     success: true,
@@ -2070,6 +2050,8 @@ export async function supabaseMarkChatRead(contact?: string, currentUser?: strin
           .from('chat_messages')
           .update({ leido: true })
           .in('id', validIds);
+        invalidateMemCache('chat_messages:');
+        invalidateMemCache('chat_convs:');
         return { success: true };
       }
     }
@@ -2103,6 +2085,8 @@ export async function supabaseMarkChatRead(contact?: string, currentUser?: strin
           .from('chat_messages')
           .update({ leido: true })
           .in('id', idsToMark);
+        invalidateMemCache('chat_messages:');
+        invalidateMemCache('chat_convs:');
       }
     }
   } catch (err) {
@@ -2133,6 +2117,8 @@ export async function supabaseMarkAllChatRead(currentUser?: string): Promise<any
           .from('chat_messages')
           .update({ leido: true })
           .in('id', idsToMark);
+        invalidateMemCache('chat_messages:');
+        invalidateMemCache('chat_convs:');
       }
     }
   } catch (err) {
@@ -2151,6 +2137,8 @@ export async function supabaseDeleteChatMessage(id?: string | number, mensaje?: 
       const { error } = await supabase.from('chat_messages').delete().eq('mensaje', mensaje.trim());
       if (error) console.error('Error eliminando mensaje por texto:', error);
     }
+    invalidateMemCache('chat_messages:');
+    invalidateMemCache('chat_convs:');
     return { success: true, message: 'Mensaje eliminado correctamente de la base de datos' };
   } catch (err: any) {
     console.error('Error eliminando mensaje de chat:', err);
@@ -2232,6 +2220,7 @@ export async function supabaseResetUserDay(data: { post_id?: string | number; da
 
     invalidateMemCache('bitacoras:');
     invalidateMemCache('expedientes:');
+    invalidateMemCache('all_drafts:');
     return { success: true, message: 'Jornada eliminada y reabierta exitosamente en la base de datos.' };
   } catch (err: any) {
     console.error('Error en supabaseResetUserDay:', err);
@@ -2633,47 +2622,51 @@ export async function supabaseEliminarReciboNomina(idOrRecibo: string | ReciboNo
 }
 
 export async function supabaseGetPlantillaNomina(): Promise<PlantillaEmpleadoNomina[]> {
-  try {
-    const { data, error } = await supabase
-      .from('investigaciones_kant')
-      .select('contenido')
-      .eq('categoria', 'nomina_plantilla')
-      .order('created_at', { ascending: false })
-      .limit(1);
+  const cached = getCachedValue<PlantillaEmpleadoNomina[]>('nomina_plantilla:all', 60000);
+  if (cached) return cached;
 
-    if (!error && data && data.length > 0) {
-      const raw = data[0].contenido;
-      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        // Deduplicar automáticamente por nombre completo para evitar duplicados accidentales
-        const seen = new Set<string>();
-        const deduped: PlantillaEmpleadoNomina[] = [];
-        for (const w of parsed) {
-          const k = (w.nombre || '').toLowerCase().trim();
-          if (k && !seen.has(k) && !k.includes('juan prueba')) {
-            seen.add(k);
-            deduped.push(w);
+  return runDeduplicated('nomina_plantilla:all', async () => {
+    try {
+      const { data, error } = await supabase
+        .from('investigaciones_kant')
+        .select('contenido')
+        .eq('categoria', 'nomina_plantilla')
+        .order('created_at', { ascending: false })
+        .limit(1);
+
+      if (!error && data && data.length > 0) {
+        const raw = data[0].contenido;
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const seen = new Set<string>();
+          const deduped: PlantillaEmpleadoNomina[] = [];
+          for (const w of parsed) {
+            const k = (w.nombre || '').toLowerCase().trim();
+            if (k && !seen.has(k) && !k.includes('juan prueba')) {
+              seen.add(k);
+              deduped.push(w);
+            }
           }
+          localStorage.setItem('rd_nomina_plantilla_personal', JSON.stringify(deduped));
+          return setCachedValue('nomina_plantilla:all', deduped);
         }
-        localStorage.setItem('rd_nomina_plantilla_personal', JSON.stringify(deduped));
-        return deduped;
       }
-    }
-  } catch (err) {}
+    } catch (err) {}
 
-  try {
-    const rawLocal = localStorage.getItem('rd_nomina_plantilla_personal');
-    if (rawLocal) {
-      const parsed = JSON.parse(rawLocal);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const cleaned = parsed.filter((w: any) => !(w.nombre || '').toLowerCase().includes('juan prueba'));
-        localStorage.setItem('rd_nomina_plantilla_personal', JSON.stringify(cleaned));
-        return cleaned;
+    try {
+      const rawLocal = localStorage.getItem('rd_nomina_plantilla_personal');
+      if (rawLocal) {
+        const parsed = JSON.parse(rawLocal);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const cleaned = parsed.filter((w: any) => !(w.nombre || '').toLowerCase().includes('juan prueba'));
+          localStorage.setItem('rd_nomina_plantilla_personal', JSON.stringify(cleaned));
+          return setCachedValue('nomina_plantilla:all', cleaned);
+        }
       }
-    }
-  } catch (e) {}
+    } catch (e) {}
 
-  return EMPLEADOS_NOMINA_DEFAULT;
+    return EMPLEADOS_NOMINA_DEFAULT;
+  });
 }
 
 export async function supabaseSavePlantillaNomina(plantilla: PlantillaEmpleadoNomina[]): Promise<boolean> {
@@ -2691,6 +2684,7 @@ export async function supabaseSavePlantillaNomina(plantilla: PlantillaEmpleadoNo
   try {
     localStorage.setItem('rd_nomina_plantilla_personal', JSON.stringify(cleanList));
   } catch (e) {}
+  setCachedValue('nomina_plantilla:all', cleanList);
 
   try {
     const { data: existing } = await supabase
@@ -2899,74 +2893,80 @@ function reconcileSystemUsers(list: SystemUser[], deletedList: DeletedSystemUser
 }
 
 export async function supabaseGetSystemUsers(forceRemote = false): Promise<SystemUser[]> {
-  try {
-    const deletedList = await supabaseGetDeletedUsers();
-    if (!forceRemote) {
-      const cached = localStorage.getItem('rd_system_users_directory');
-      if (cached) {
-        try {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const reconciled = reconcileSystemUsers(parsed, deletedList);
-            if (reconciled.length !== parsed.length) {
-              localStorage.setItem('rd_system_users_directory', JSON.stringify(reconciled));
+  if (!forceRemote) {
+    const mem = getCachedValue<SystemUser[]>('system_users:all', 45000);
+    if (mem) return mem;
+  }
+
+  return runDeduplicated(`system_users:${forceRemote ? 'remote' : 'cached'}`, async () => {
+    try {
+      const deletedList = await supabaseGetDeletedUsers();
+      if (!forceRemote) {
+        const cached = localStorage.getItem('rd_system_users_directory');
+        if (cached) {
+          try {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              const reconciled = reconcileSystemUsers(parsed, deletedList);
+              if (reconciled.length !== parsed.length) {
+                localStorage.setItem('rd_system_users_directory', JSON.stringify(reconciled));
+              }
+              fetchRemoteSystemUsers(deletedList);
+              return setCachedValue('system_users:all', reconciled);
             }
-            // Solo lee el estado remoto al caché local sin sobrescribir la nube con caché viejo
-            fetchRemoteSystemUsers(deletedList);
-            return reconciled;
+          } catch (e) {}
+        }
+      }
+
+      const { data: existing, error } = await supabase
+        .from('investigaciones_kant')
+        .select('contenido')
+        .eq('categoria', 'system_users_directory')
+        .limit(1);
+
+      if (!error && existing && existing.length > 0 && existing[0].contenido) {
+        const parsed = JSON.parse(existing[0].contenido);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const reconciled = reconcileSystemUsers(parsed, deletedList);
+          localStorage.setItem('rd_system_users_directory', JSON.stringify(reconciled));
+          lastRemoteSystemUsersFetchAt = Date.now();
+          const changed = reconciled.length !== parsed.length ||
+            reconciled.some((u, i) => parsed[i]?.id !== u.id || parsed[i]?.username !== u.username);
+          if (changed) {
+            supabaseSaveSystemUsers(reconciled);
+          }
+          return setCachedValue('system_users:all', reconciled);
+        }
+      }
+
+      if (forceRemote) {
+        try {
+          const cached = localStorage.getItem('rd_system_users_directory');
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              return setCachedValue('system_users:all', reconcileSystemUsers(parsed, deletedList));
+            }
           }
         } catch (e) {}
       }
-    }
 
-    const { data: existing, error } = await supabase
-      .from('investigaciones_kant')
-      .select('contenido')
-      .eq('categoria', 'system_users_directory')
-      .limit(1);
-
-    if (!error && existing && existing.length > 0 && existing[0].contenido) {
-      const parsed = JSON.parse(existing[0].contenido);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const reconciled = reconcileSystemUsers(parsed, deletedList);
-        localStorage.setItem('rd_system_users_directory', JSON.stringify(reconciled));
-        const changed = reconciled.length !== parsed.length ||
-          reconciled.some((u, i) => parsed[i]?.id !== u.id || parsed[i]?.username !== u.username);
-        if (changed) {
-          supabaseSaveSystemUsers(reconciled);
-        }
-        return reconciled;
+      const cleanDefault = reconcileSystemUsers(DEFAULT_SYSTEM_USERS, deletedList);
+      if (!error) {
+        await supabaseSaveSystemUsers(cleanDefault);
       }
+      return setCachedValue('system_users:all', cleanDefault);
+    } catch (err) {
+      console.warn('Error leyendo directorio de usuarios, usando predeterminado:', err);
+      return filterActiveUsersAgainstDeleted(DEFAULT_SYSTEM_USERS, INITIAL_DELETED_USERS);
     }
-
-    // Si forceRemote falló (ej. sin conexión), usar caché local reconciliado antes de caer al default
-    if (forceRemote) {
-      try {
-        const cached = localStorage.getItem('rd_system_users_directory');
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            return reconcileSystemUsers(parsed, deletedList);
-          }
-        }
-      } catch (e) {}
-    }
-
-    const cleanDefault = reconcileSystemUsers(DEFAULT_SYSTEM_USERS, deletedList);
-    if (!error) {
-      await supabaseSaveSystemUsers(cleanDefault);
-    }
-    return cleanDefault;
-  } catch (err) {
-    console.warn('Error leyendo directorio de usuarios, usando predeterminado:', err);
-    return filterActiveUsersAgainstDeleted(DEFAULT_SYSTEM_USERS, INITIAL_DELETED_USERS);
-  }
+  });
 }
 
 let lastRemoteSystemUsersFetchAt = 0;
 
 async function fetchRemoteSystemUsers(deletedList?: DeletedSystemUser[]) {
-  if (Date.now() - lastRemoteSystemUsersFetchAt < 60000) return;
+  if (Date.now() - lastRemoteSystemUsersFetchAt < 180000) return;
   lastRemoteSystemUsersFetchAt = Date.now();
   try {
     const del = deletedList || await supabaseGetDeletedUsers();
@@ -2980,6 +2980,7 @@ async function fetchRemoteSystemUsers(deletedList?: DeletedSystemUser[]) {
       if (Array.isArray(parsed) && parsed.length > 0) {
         const reconciled = reconcileSystemUsers(parsed, del);
         localStorage.setItem('rd_system_users_directory', JSON.stringify(reconciled));
+        setCachedValue('system_users:all', reconciled);
         if (reconciled.length !== parsed.length) {
           supabaseSaveSystemUsers(reconciled);
         }
@@ -2989,6 +2990,8 @@ async function fetchRemoteSystemUsers(deletedList?: DeletedSystemUser[]) {
 }
 
 export async function supabaseSaveSystemUsers(users: SystemUser[]): Promise<boolean> {
+  setCachedValue('system_users:all', users);
+  lastRemoteSystemUsersFetchAt = Date.now();
   try {
     localStorage.setItem('rd_system_users_directory', JSON.stringify(users));
   } catch (e) {}
@@ -3073,47 +3076,53 @@ export const INITIAL_DELETED_USERS: DeletedSystemUser[] = [
 ];
 
 export async function supabaseGetDeletedUsers(): Promise<DeletedSystemUser[]> {
-  try {
-    const cached = localStorage.getItem('rd_system_deleted_users_history');
-    if (cached) {
-      try {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          fetchRemoteDeletedUsers();
-          return parsed;
-        }
-      } catch (e) {}
-    }
+  const mem = getCachedValue<DeletedSystemUser[]>('deleted_users:all', 45000);
+  if (mem) return mem;
 
-    const { data: existing, error } = await supabase
-      .from('investigaciones_kant')
-      .select('contenido')
-      .eq('categoria', 'system_deleted_users_history')
-      .limit(1);
-
-    if (!error && existing && existing.length > 0 && existing[0].contenido) {
-      const parsed = JSON.parse(existing[0].contenido);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        localStorage.setItem('rd_system_deleted_users_history', JSON.stringify(parsed));
-        return parsed;
+  return runDeduplicated('deleted_users:all', async () => {
+    try {
+      const cached = localStorage.getItem('rd_system_deleted_users_history');
+      if (cached) {
+        try {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            fetchRemoteDeletedUsers();
+            return setCachedValue('deleted_users:all', parsed);
+          }
+        } catch (e) {}
       }
-    }
 
-    if (!error) {
-      localStorage.setItem('rd_system_deleted_users_history', JSON.stringify(INITIAL_DELETED_USERS));
-      await supabaseSaveDeletedUsers(INITIAL_DELETED_USERS);
+      const { data: existing, error } = await supabase
+        .from('investigaciones_kant')
+        .select('contenido')
+        .eq('categoria', 'system_deleted_users_history')
+        .limit(1);
+
+      if (!error && existing && existing.length > 0 && existing[0].contenido) {
+        const parsed = JSON.parse(existing[0].contenido);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          localStorage.setItem('rd_system_deleted_users_history', JSON.stringify(parsed));
+          lastRemoteDeletedUsersFetchAt = Date.now();
+          return setCachedValue('deleted_users:all', parsed);
+        }
+      }
+
+      if (!error) {
+        localStorage.setItem('rd_system_deleted_users_history', JSON.stringify(INITIAL_DELETED_USERS));
+        await supabaseSaveDeletedUsers(INITIAL_DELETED_USERS);
+      }
+      return setCachedValue('deleted_users:all', INITIAL_DELETED_USERS);
+    } catch (err) {
+      console.warn('Error leyendo historial de usuarios eliminados de Supabase:', err);
+      return INITIAL_DELETED_USERS;
     }
-    return INITIAL_DELETED_USERS;
-  } catch (err) {
-    console.warn('Error leyendo historial de usuarios eliminados de Supabase:', err);
-    return INITIAL_DELETED_USERS;
-  }
+  });
 }
 
 let lastRemoteDeletedUsersFetchAt = 0;
 
 async function fetchRemoteDeletedUsers() {
-  if (Date.now() - lastRemoteDeletedUsersFetchAt < 60000) return;
+  if (Date.now() - lastRemoteDeletedUsersFetchAt < 180000) return;
   lastRemoteDeletedUsersFetchAt = Date.now();
   try {
     const { data, error } = await supabase
@@ -3125,12 +3134,15 @@ async function fetchRemoteDeletedUsers() {
       const parsed = JSON.parse(data[0].contenido);
       if (Array.isArray(parsed) && parsed.length > 0) {
         localStorage.setItem('rd_system_deleted_users_history', JSON.stringify(parsed));
+        setCachedValue('deleted_users:all', parsed);
       }
     }
   } catch (e) {}
 }
 
 export async function supabaseSaveDeletedUsers(deletedList: DeletedSystemUser[]): Promise<boolean> {
+  setCachedValue('deleted_users:all', deletedList);
+  lastRemoteDeletedUsersFetchAt = Date.now();
   try {
     localStorage.setItem('rd_system_deleted_users_history', JSON.stringify(deletedList));
   } catch (e) {}
@@ -3305,10 +3317,14 @@ function sortRecibosClientesDesc(list: ReciboCliente[]): ReciboCliente[] {
   });
 }
 
-export async function supabaseLoadHonorariosData(targetYear?: number): Promise<HonorariosSyncData> {
+export async function supabaseLoadHonorariosData(targetYear?: number, forceRefresh = false): Promise<HonorariosSyncData> {
   const year = targetYear || new Date().getFullYear();
+  const cacheKey = `honorarios:load:${year}`;
+  if (forceRefresh === true) invalidateMemCache('honorarios:');
+  const cached = getCachedValue<HonorariosSyncData>(cacheKey, 60000);
+  if (cached) return cached;
 
-  return runDeduplicated(`honorarios:load:${year}`, async () => {
+  return runDeduplicated(cacheKey, async () => {
     const loadRes = await executeCustomDbAction<{
       recibos: Array<{ id: string; contenido: string }>;
       year: number;
@@ -3354,11 +3370,11 @@ export async function supabaseLoadHonorariosData(targetYear?: number): Promise<H
       localStorage.setItem(STORAGE_KEY_CORRELATIVO_HONORARIOS, nextCorrelativo);
     } catch { }
 
-    return {
+    return setCachedValue(cacheKey, {
       recibos: lista,
       nextCorrelativo,
       cloudSynced: true,
-    };
+    });
   });
 }
 
@@ -3386,6 +3402,9 @@ export async function supabaseEmitirReciboCliente(
     console.error('Error emitiendo recibo de honorarios en Postgres:', res.error || res);
     throw new Error(errMsg);
   }
+
+  invalidateMemCache('honorarios:');
+  bumpTableVersion('investigaciones_kant');
 
   const savedRecibo = res.data.recibo;
   const nextCorrelativo = res.data.nextCorrelativo;
@@ -3457,6 +3476,9 @@ export async function supabaseAnularReciboCliente(
     throw new Error(errMsg);
   }
 
+  invalidateMemCache('honorarios:');
+  bumpTableVersion('investigaciones_kant');
+
   try {
     const current = readLocalRecibosClientes();
     const filtered = current.filter(
@@ -3485,10 +3507,10 @@ export async function supabaseDeleteReciboCliente(
   return true;
 }
 
-/**
- * Calcula el siguiente número correlativo oficial de recibo para el año actual
- * Formato: RD-REC-YYYY-001, RD-REC-YYYY-002...
- */
+export function computeNextCorrelativoRecibo(recibos: ReciboCliente[], targetYear?: number): string {
+  return computeNextCorrelativoFromList(recibos || [], targetYear || new Date().getFullYear());
+}
+
 export async function supabaseGetNextCorrelativoRecibo(targetYear?: number): Promise<string> {
   const year = targetYear || new Date().getFullYear();
   const res = await executeCustomDbAction<{ nextCorrelativo: string }>({
@@ -3509,6 +3531,262 @@ export async function supabaseGetNextCorrelativoRecibo(targetYear?: number): Pro
   }
 
   return computeNextCorrelativoFromList(readLocalRecibosClientes(), year);
+}
+
+// -------------------------------------------------------------
+// 15. TAREAS ASIGNADAS, CANDIDATOS, BIBLIOTECA Y CARGA AGRUPADA (BATCH)
+// -------------------------------------------------------------
+export function invalidateTareasCache() {
+  invalidateMemCache('tareas:');
+  bumpTableVersion('tareas_asignadas');
+}
+
+export async function supabaseGetTareasAsignadas(forceRefresh = false): Promise<any[]> {
+  if (forceRefresh) invalidateTareasCache();
+  const cached = getCachedValue<any[]>('tareas:all', 45000);
+  if (cached) return cached;
+
+  return runDeduplicated('tareas:all', async () => {
+    const { data, error } = await supabase
+      .from('tareas_asignadas')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error || !Array.isArray(data)) return [];
+    return setCachedValue('tareas:all', data);
+  });
+}
+
+export function invalidateCandidatosCache() {
+  invalidateMemCache('candidatos:');
+  bumpTableVersion('candidatos_bolsa');
+}
+
+export async function supabaseGetCandidatosBolsa(forceRefresh = false): Promise<any[]> {
+  if (forceRefresh) invalidateCandidatosCache();
+  const cached = getCachedValue<any[]>('candidatos:all', 60000);
+  if (cached) return cached;
+
+  return runDeduplicated('candidatos:all', async () => {
+    const { data, error } = await supabase
+      .from('candidatos_bolsa')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error || !Array.isArray(data)) return [];
+    return setCachedValue('candidatos:all', data);
+  });
+}
+
+export function invalidateBibliotecaCache() {
+  invalidateMemCache('biblioteca_bitacoras:');
+  bumpTableVersion('bitacoras');
+}
+
+export async function supabaseGetBitacorasBiblioteca(forceRefresh = false): Promise<any[]> {
+  if (forceRefresh) invalidateBibliotecaCache();
+  const cached = getCachedValue<any[]>('biblioteca_bitacoras:all', 60000);
+  if (cached) return cached;
+
+  return runDeduplicated('biblioteca_bitacoras:all', async () => {
+    const { data, error } = await supabase
+      .from('bitacoras')
+      .select('id, user_name, fecha, pdf_url, actuaciones, evidences, created_at')
+      .order('fecha', { ascending: false })
+      .limit(120);
+    if (error || !Array.isArray(data)) return [];
+    return setCachedValue('biblioteca_bitacoras:all', data);
+  });
+}
+
+export async function supabaseBootstrapAdmin(isSistemas = false): Promise<{
+  bitacoras: any[];
+  allDrafts: any[];
+  expedientes: any[];
+  investigaciones: any[];
+  unreadChatRows: any[];
+  pendingGastosCount: number;
+  nuevosCandidatosCount: number;
+  notifRows: any[];
+}> {
+  const queries: DbBatchSubQuery[] = [
+    {
+      key: 'bitacoras',
+      table: 'bitacoras',
+      columns: BITACORA_LIST_COLUMNS,
+      order: [{ col: 'fecha', ascending: false }, { col: 'created_at', ascending: false }],
+      limit: 150,
+    },
+    {
+      key: 'all_drafts',
+      table: 'bitacora_drafts',
+      columns: 'fecha, draft_data, updated_at',
+      order: [{ col: 'updated_at', ascending: false }],
+      limit: 50,
+      noStore: true,
+    },
+    {
+      key: 'expedientes',
+      table: 'expedientes',
+      columns: '*',
+      order: [{ col: 'created_at', ascending: false }],
+    },
+    {
+      key: 'investigaciones',
+      table: 'investigaciones_kant',
+      columns: 'id, titulo, categoria, contenido, autor, tags, created_at, archivos_url',
+      filters: [{
+        type: 'not',
+        col: 'categoria',
+        op: 'in',
+        val: '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","system_users_directory","system_deleted_users_history","nomina_plantilla")'
+      }],
+      order: [{ col: 'created_at', ascending: false }],
+      limit: 30,
+    },
+    {
+      key: 'unread_chat',
+      table: 'chat_messages',
+      columns: 'id, sender_name, recipient_name, mensaje, created_at, leido',
+      filters: [{ type: 'eq', col: 'leido', val: false }],
+      order: [{ col: 'created_at', ascending: false }],
+    },
+    {
+      key: 'gastos_count',
+      table: 'gastos',
+      columns: 'id',
+      head: true,
+      count: 'exact',
+      filters: [{ type: 'ilike', col: 'estado', val: '%pendiente%' }],
+    },
+    {
+      key: 'candidatos_count',
+      table: 'candidatos_bolsa',
+      columns: 'id',
+      head: true,
+      count: 'exact',
+      filters: [{ type: 'eq', col: 'estado', val: 'nuevo' }],
+    },
+  ];
+
+  if (isSistemas) {
+    queries.push({
+      key: 'notifs',
+      table: 'investigaciones_kant',
+      columns: 'id, titulo, categoria, contenido, created_at',
+      filters: [{ type: 'eq', col: 'categoria', val: 'notificacion_empleado' }],
+      order: [{ col: 'created_at', ascending: false }],
+      limit: 5,
+    });
+  }
+
+  const batchRes = await executeDbBatch(queries);
+  const res = batchRes.data || {};
+
+  const rawBitacoras = Array.isArray(res.bitacoras?.data) ? res.bitacoras.data : [];
+  const bitacoras = mapRawBitacoras(rawBitacoras);
+  setCachedValue('bitacoras:all', bitacoras);
+
+  const rawDrafts = Array.isArray(res.all_drafts?.data) ? res.all_drafts.data : [];
+  const allDrafts = mapAllDraftsRows(rawDrafts);
+  setCachedValue('all_drafts:50', allDrafts);
+
+  const rawExp = Array.isArray(res.expedientes?.data) ? res.expedientes.data : [];
+  const expFormatted = formatExpedientesFromRaw(rawExp, rawBitacoras.slice(0, 120));
+  setCachedValue('expedientes:all', expFormatted);
+
+  const investigaciones = Array.isArray(res.investigaciones?.data) ? res.investigaciones.data : [];
+  setCachedValue('investigaciones:all', investigaciones);
+
+  return {
+    bitacoras,
+    allDrafts,
+    expedientes: expFormatted.expedientes,
+    investigaciones,
+    unreadChatRows: Array.isArray(res.unread_chat?.data) ? res.unread_chat.data : [],
+    pendingGastosCount: typeof res.gastos_count?.count === 'number' ? res.gastos_count.count : 0,
+    nuevosCandidatosCount: typeof res.candidatos_count?.count === 'number' ? res.candidatos_count.count : 0,
+    notifRows: Array.isArray(res.notifs?.data) ? res.notifs.data : [],
+  };
+}
+
+export async function supabaseBootstrapEmployee(userName: string): Promise<{
+  myBitacoras: any[];
+  expedientes: any[];
+  unreadChatRows: any[];
+  notifRows: any[];
+  tareasRows: any[];
+}> {
+  const cleanUser = (userName || '').trim().toLowerCase();
+  const userFilters = buildBitacoraUserFilters(cleanUser);
+
+  const queries: DbBatchSubQuery[] = [
+    {
+      key: 'my_bitacoras',
+      table: 'bitacoras',
+      columns: BITACORA_LIST_COLUMNS,
+      filters: userFilters,
+      order: [{ col: 'fecha', ascending: false }, { col: 'created_at', ascending: false }],
+      limit: 150,
+    },
+    {
+      key: 'expedientes',
+      table: 'expedientes',
+      columns: '*',
+      order: [{ col: 'created_at', ascending: false }],
+    },
+    {
+      key: 'aux_bitacoras',
+      table: 'bitacoras',
+      columns: 'id,fecha,user_name,actuaciones,ingresos',
+      order: [{ col: 'fecha', ascending: false }],
+      limit: 120,
+    },
+    {
+      key: 'unread_chat',
+      table: 'chat_messages',
+      columns: 'id, sender_name, recipient_name, mensaje, created_at, leido',
+      filters: [{ type: 'eq', col: 'leido', val: false }],
+      order: [{ col: 'created_at', ascending: false }],
+    },
+    {
+      key: 'notifs',
+      table: 'investigaciones_kant',
+      columns: 'id, titulo, categoria, contenido, created_at',
+      filters: [{ type: 'eq', col: 'categoria', val: 'notificacion_empleado' }],
+      order: [{ col: 'created_at', ascending: false }],
+      limit: 5,
+    },
+    {
+      key: 'tareas',
+      table: 'tareas_asignadas',
+      columns: '*',
+      order: [{ col: 'created_at', ascending: false }],
+      limit: 100,
+    },
+  ];
+
+  const batchRes = await executeDbBatch(queries);
+  const res = batchRes.data || {};
+
+  const myBitacoras = mapRawBitacoras(Array.isArray(res.my_bitacoras?.data) ? res.my_bitacoras.data : []);
+  if (cleanUser) setCachedValue(`bitacoras:${cleanUser}`, myBitacoras);
+
+  const rawExp = Array.isArray(res.expedientes?.data) ? res.expedientes.data : [];
+  const rawAuxBits = Array.isArray(res.aux_bitacoras?.data) ? res.aux_bitacoras.data : [];
+  const expFormatted = formatExpedientesFromRaw(rawExp, rawAuxBits);
+  setCachedValue('expedientes:all', expFormatted);
+
+  const tareasRows = Array.isArray(res.tareas?.data) ? res.tareas.data : [];
+  setCachedValue('tareas:all', tareasRows);
+
+  return {
+    myBitacoras,
+    expedientes: expFormatted.expedientes,
+    unreadChatRows: Array.isArray(res.unread_chat?.data) ? res.unread_chat.data : [],
+    notifRows: Array.isArray(res.notifs?.data) ? res.notifs.data : [],
+    tareasRows,
+  };
 }
 
 

@@ -1,4 +1,4 @@
-import { executeFileGet, executeFilePost } from '../server/neonHandler.mjs';
+import { executeFileGet, executeFilePost, verifySessionToken } from '../server/neonHandler.mjs';
 
 export const config = {
   api: {
@@ -29,6 +29,14 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'POST') {
+    const auth = verifySessionToken(req.headers?.authorization || req.headers?.Authorization, process.env.DATABASE_URL);
+    if (!auth.valid) {
+      res.statusCode = 401;
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ data: null, error: { message: 'Sesión no válida o expirada.', code: 'UNAUTHORIZED' } }));
+      return;
+    }
     let body = req.body;
     if (typeof body === 'string') {
       try {

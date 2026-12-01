@@ -7,6 +7,7 @@ import {
   Phone
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { supabaseGetCandidatosBolsa, invalidateCandidatosCache } from '../../lib/supabaseAdapter';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 
@@ -37,21 +38,13 @@ export default function ModuloBolsaEmpleo() {
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(8);
 
-  // 1. Cargar postulantes desde Supabase (Optimizada para plan gratuito)
-  const fetchCandidatos = useCallback(async (isSilent = false) => {
-    if (typeof document !== 'undefined' && document.hidden) return;
-    if (!isSilent) setRefreshing(true);
-    
-    try {
-      const { data, error } = await supabase
-        .from('candidatos_bolsa')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(100);
+  // 1. Cargar postulantes con caché compartida en memoria (sin recargas en visibilitychange)
+  const fetchCandidatos = useCallback(async (forceRefresh = false) => {
+    if (forceRefresh) setRefreshing(true);
 
-      if (error) {
-        console.error('Error al cargar candidatos:', error);
-      } else if (data) {
+    try {
+      const data = await supabaseGetCandidatosBolsa(forceRefresh);
+      if (data) {
         setCandidatos(data as CandidatoBolsa[]);
       }
     } catch (err) {
@@ -63,14 +56,7 @@ export default function ModuloBolsaEmpleo() {
   }, []);
 
   useEffect(() => {
-    fetchCandidatos();
-
-    // Actualización inteligente al volver a la pestaña (cumple directiva de ahorro de egress)
-    const handleVisibility = () => {
-      if (!document.hidden) fetchCandidatos(true);
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
+    fetchCandidatos(false);
   }, [fetchCandidatos]);
 
   // 2. Cambiar estado del candidato (Nuevo -> Contactado -> En Revisión -> Descartado)
@@ -83,6 +69,7 @@ export default function ModuloBolsaEmpleo() {
         .eq('id', id);
 
       if (!error) {
+        invalidateCandidatosCache();
         setCandidatos(prev => prev.map(c => c.id === id ? { ...c, estado: nuevoEstado } : c));
       } else {
         alert('No se pudo actualizar el estado: ' + error.message);
@@ -104,6 +91,7 @@ export default function ModuloBolsaEmpleo() {
         .eq('id', id);
 
       if (!error) {
+        invalidateCandidatosCache();
         setCandidatos(prev => prev.map(c => c.id === id ? { ...c, notas: tempNotes } : c));
         setEditingNotesId(null);
       }
@@ -126,6 +114,7 @@ export default function ModuloBolsaEmpleo() {
         .eq('id', id);
 
       if (!error) {
+        invalidateCandidatosCache();
         setCandidatos(prev => prev.filter(c => c.id !== id));
       }
     } catch (e) {
@@ -205,7 +194,7 @@ export default function ModuloBolsaEmpleo() {
           </div>
 
           <button
-            onClick={() => fetchCandidatos()}
+            onClick={() => fetchCandidatos(true)}
             disabled={refreshing}
             className="self-start md:self-center px-4 py-2.5 bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 border border-slate-200 rounded-xl font-bold text-xs flex items-center gap-2 shadow-2xs transition-all cursor-pointer shrink-0"
           >

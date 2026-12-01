@@ -21,7 +21,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import SystemAlertModal, { type AlertType } from './common/SystemAlertModal';
 import LiveChatModule, { playNotificationSound } from './chat/LiveChatModule';
-import { normalizeSupervisorName, getServerDate, formatTime12h, parseDateAndTime, getUserDepartment } from '../lib/supabaseAdapter';
+import { normalizeSupervisorName, getServerDate, formatTime12h, parseDateAndTime, getUserDepartment, supabaseBootstrapEmployee } from '../lib/supabaseAdapter';
 import { cleanLocationForPdf } from '../lib/locationUtils';
 import { AppShell, type NavGroup } from './ui/AppShell';
 
@@ -207,7 +207,6 @@ export default function EmployeeDashboard() {
                 console.warn('Error fetching expedientes in EmployeeDashboard:', e);
             }
         };
-        fetchExp();
         window.addEventListener('rd_expedientes_updated', fetchExp);
         return () => window.removeEventListener('rd_expedientes_updated', fetchExp);
     }, []);
@@ -280,12 +279,19 @@ export default function EmployeeDashboard() {
         return () => clearTimeout(handler);
     }, [clockIn, ubicacionEntrada, actuaciones, ingresos, programaciones, attachedFiles, loadingDraft, reportSubmitted, draftComment, draftSupervisor]);
 
-    const refreshTasksAndNotifications = async () => {
+    const refreshTasksAndNotifications = async (
+        preloadedHistory?: any[],
+        preloadedDraft?: any,
+        preloadedCloudNotifs?: any[]
+    ) => {
         try {
-            // /my-tasks y /my-history consultaban la misma tabla bitacoras en paralelo; unificamos en 1 llamada
             const [histRes, draftRes] = await Promise.all([
-                api.get('/rd-intranet/v1/my-history').catch(() => ({ data: [] })),
-                api.get('/rd-intranet/v1/draft').catch(() => ({ data: null }))
+                preloadedHistory !== undefined
+                    ? Promise.resolve({ data: preloadedHistory })
+                    : api.get('/rd-intranet/v1/my-history').catch(() => ({ data: [] })),
+                preloadedDraft !== undefined
+                    ? Promise.resolve({ data: preloadedDraft })
+                    : api.get('/rd-intranet/v1/draft').catch(() => ({ data: null }))
             ]);
             const tasksRes: { data: any } = { data: null };
 
@@ -567,13 +573,15 @@ export default function EmployeeDashboard() {
                     }
                 }
 
-                // 5.2 Cargar notificaciones de pago desde la Nube Supabase (consulta ligera)
-                const { data: cloudNotifs } = await supabase
-                    .from('investigaciones_kant')
-                    .select('id, titulo, categoria, contenido, created_at')
-                    .eq('categoria', 'notificacion_empleado')
-                    .order('created_at', { ascending: false })
-                    .limit(5);
+                // 5.2 Cargar notificaciones de pago desde la Nube Supabase (reutilizando preloaded si existe)
+                const cloudNotifs = preloadedCloudNotifs !== undefined
+                    ? preloadedCloudNotifs
+                    : (await supabase
+                        .from('investigaciones_kant')
+                        .select('id, titulo, categoria, contenido, created_at')
+                        .eq('categoria', 'notificacion_empleado')
+                        .order('created_at', { ascending: false })
+                        .limit(5)).data;
 
                 if (Array.isArray(cloudNotifs)) {
                     cloudNotifs.forEach((inv: any) => {
@@ -621,199 +629,205 @@ export default function EmployeeDashboard() {
         }
     };
 
+    const applyUnreadChatRows = useCallback((data: any[] | null | undefined) => {
+        if (!Array.isArray(data)) return;
+        const curUser = (currentUserName || localStorage.getItem('rd_user_name') || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+        let deletedList: string[] = [];
+        try {
+            deletedList = JSON.parse(localStorage.getItem('rd_deleted_chat_messages') || '[]');
+        } catch (e) { }
+
+        const unreadForMe = data.filter((m: any) => {
+            if (deletedList.includes(m.id)) return false;
+            const sender = (m.sender_name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+            const recipient = (m.recipient_name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+            const isSelf = sender === curUser || sender.includes(curUser) || curUser.includes(sender);
+            if (isSelf) return false;
+
+            return recipient.includes(curUser) || curUser.includes(recipient);
+        });
+
+        setUnreadChatLive(unreadForMe.length);
+    }, [currentUserName]);
+
     useEffect(() => {
-        const fetchDraft = async () => {
-            try {
-                const response = await api.get('/rd-intranet/v1/draft');
-                const localDraft = getInitialDraft();
-                const todayStr = format(new Date(), 'yyyy-MM-dd');
+        const processDraftResponse = (response: { data: any }) => {
+            const localDraft = getInitialDraft();
+            const todayStr = format(new Date(), 'yyyy-MM-dd');
 
-                if (response.data && typeof response.data === 'object') {
-                    if (response.data.dayClosed) {
-                        setReportSubmitted(true);
-                        const parsedOut = response.data.clockOut
-                            ? (parseDateAndTime(todayStr, response.data.clockOut) || new Date())
-                            : null;
-                        setClockOut(parsedOut);
-                        if (response.data.clockIn) {
-                            const parsedIn = parseDateAndTime(todayStr, response.data.clockIn);
-                            if (parsedIn) setClockIn(parsedIn);
-                        }
-                        setActuaciones([]);
-                        setIngresos([]);
-                        setProgramaciones([]);
-                        setAttachedFiles([]);
-                        const userName = (localStorage.getItem('rd_user_name') || 'unknown').toLowerCase().trim();
-                        localStorage.removeItem(getStorageKey());
-                        localStorage.removeItem(`rd_actuaciones_backup_${userName}`);
-                        return;
-                    } else {
-                        setReportSubmitted(false);
-                        setClockOut(null);
+            if (response.data && typeof response.data === 'object') {
+                if (response.data.dayClosed) {
+                    setReportSubmitted(true);
+                    const parsedOut = response.data.clockOut
+                        ? (parseDateAndTime(todayStr, response.data.clockOut) || new Date())
+                        : null;
+                    setClockOut(parsedOut);
+                    if (response.data.clockIn) {
+                        const parsedIn = parseDateAndTime(todayStr, response.data.clockIn);
+                        if (parsedIn) setClockIn(parsedIn);
                     }
-
-                    if (response.data.comentario_admin) {
-                        setDraftComment(response.data.comentario_admin);
-                    }
-                    if (response.data.supervisado_por) {
-                        setDraftSupervisor(response.data.supervisado_por);
-                    }
-
-                    const serverHasTodayClockIn = response.data.clockIn && isSameLocalDate(response.data.clockIn, todayStr);
-                    const localHasTodayClockIn = localDraft?.clockIn && isSameLocalDate(localDraft.clockIn, todayStr);
-
-                    const bestLoc = (response.data.ubicacionEntrada && !response.data.ubicacionEntrada.includes('Detectando') && response.data.ubicacionEntrada !== 'N/A')
-                        ? response.data.ubicacionEntrada
-                        : (localDraft?.ubicacionEntrada && !localDraft.ubicacionEntrada.includes('Detectando') && localDraft.ubicacionEntrada !== 'N/A')
-                            ? localDraft.ubicacionEntrada
-                            : null;
-
-                    if (serverHasTodayClockIn) {
-                        setClockIn(new Date(response.data.clockIn));
-                        setUbicacionEntrada(bestLoc);
-                    } else if (localHasTodayClockIn) {
-                        setClockIn(new Date(localDraft.clockIn));
-                        setUbicacionEntrada(bestLoc);
-                    } else {
-                        // El servidor dice que NO hay marca de entrada para hoy.
-                        setClockIn(null);
-                        setUbicacionEntrada(null);
-                        if (localDraft?.clockIn) {
-                            localStorage.removeItem(getStorageKey());
-                        }
-                    }
-
-                    const parseJson = (val: any) => {
-                        if (Array.isArray(val)) return val;
-                        if (typeof val === 'string') {
-                            try { return JSON.parse(val); } catch (e) { return []; }
-                        }
-                        return [];
-                    };
-
-                    const serverActuaciones: Actuacion[] = parseJson(response.data.actuaciones);
-                    const serverIngresos: Ingreso[] = parseJson(response.data.ingresos);
-                    const serverProgramaciones: Programacion[] = parseJson(response.data.programaciones);
-                    const serverAttachedFiles: any[] = parseJson(response.data.attachedFiles || response.data.evidences);
-
-                    const localActuaciones: Actuacion[] = Array.isArray(localDraft?.actuaciones) ? localDraft.actuaciones : [];
-                    const localIngresos: Ingreso[] = Array.isArray(localDraft?.ingresos) ? localDraft.ingresos : [];
-                    const localProgramaciones: Programacion[] = Array.isArray(localDraft?.programaciones) ? localDraft.programaciones : [];
-                    const localAttachedFiles: any[] = Array.isArray(localDraft?.attachedFiles) ? localDraft.attachedFiles : [];
-
-                    // Conflicto de versiones: Si el borrador local es más reciente que el de la nube (ej. trabajó offline), usar el local.
-                    // Si el borrador de la nube es más reciente (ej. editó desde su celular y ahora abre la laptop), usar el de la nube.
-                    const serverTime = response.data.lastUpdated ? Number(response.data.lastUpdated) : 0;
-                    const localTime = localDraft?.lastUpdated ? Number(localDraft.lastUpdated) : 0;
-
-                    const useServer = serverTime >= localTime;
-
-                    const finalActuaciones = useServer ? serverActuaciones : localActuaciones;
-                    const finalIngresos = useServer ? serverIngresos : localIngresos;
-                    const finalProgramaciones = useServer ? serverProgramaciones : localProgramaciones;
-
-                    // Archivos adjuntos: restaurar y preservar los archivos adjuntos presentes en el borrador
-                    let finalAttachedFiles = useServer ? serverAttachedFiles : localAttachedFiles;
-                    if (finalAttachedFiles.length === 0 && (serverAttachedFiles.length > 0 || localAttachedFiles.length > 0)) {
-                        finalAttachedFiles = serverAttachedFiles.length > 0 ? serverAttachedFiles : localAttachedFiles;
-                    }
-
-                    setActuaciones(finalActuaciones);
-                    setIngresos(finalIngresos);
-                    setProgramaciones(finalProgramaciones);
-                    setAttachedFiles(finalAttachedFiles);
-
-                    const updatedLocalDraft = {
-                        lastUpdated: useServer ? serverTime : localTime,
-                        clockIn: response.data.clockIn || localDraft?.clockIn || null,
-                        ubicacionEntrada: bestLoc,
-                        actuaciones: finalActuaciones,
-                        ingresos: finalIngresos,
-                        programaciones: finalProgramaciones,
-                        attachedFiles: finalAttachedFiles,
-                        comentario_admin: response.data.comentario_admin || localDraft?.comentario_admin || undefined,
-                        supervisado_por: response.data.supervisado_por || localDraft?.supervisado_por || undefined
-                    };
-                    try {
-                        localStorage.setItem(getStorageKey(), JSON.stringify(updatedLocalDraft));
-                    } catch (e) { }
-
-                    if ((serverHasTodayClockIn || localHasTodayClockIn) && !bestLoc) {
-                        getGeolocation().then(autoLoc => {
-                            if (autoLoc && autoLoc !== 'N/A') {
-                                setUbicacionEntrada(autoLoc);
-                                try {
-                                    const cur = JSON.parse(localStorage.getItem(getStorageKey()) || '{}');
-                                    cur.ubicacionEntrada = autoLoc;
-                                    localStorage.setItem(getStorageKey(), JSON.stringify(cur));
-                                    submitToServer('/rd-intranet/v1/draft', cur).catch(() => { });
-                                } catch { }
-                            }
-                        });
-                    }
-
-                    if (localActuaciones.length > serverActuaciones.length || localIngresos.length > serverIngresos.length || localProgramaciones.length > serverProgramaciones.length || localAttachedFiles.length > serverAttachedFiles.length) {
-                        submitToServer('/rd-intranet/v1/draft', updatedLocalDraft).catch(() => { });
-                    }
+                    setActuaciones([]);
+                    setIngresos([]);
+                    setProgramaciones([]);
+                    setAttachedFiles([]);
+                    const userName = (localStorage.getItem('rd_user_name') || 'unknown').toLowerCase().trim();
+                    localStorage.removeItem(getStorageKey());
+                    localStorage.removeItem(`rd_actuaciones_backup_${userName}`);
+                    return;
                 } else {
-                    if (localDraft && (localDraft.actuaciones?.length > 0 || localDraft.ingresos?.length > 0 || localDraft.programaciones?.length > 0 || localDraft.attachedFiles?.length > 0 || localDraft.clockIn)) {
-                        if (localDraft.clockIn && isSameLocalDate(localDraft.clockIn, todayStr)) {
-                            setClockIn(new Date(localDraft.clockIn));
-                            if (localDraft.ubicacionEntrada) setUbicacionEntrada(localDraft.ubicacionEntrada);
-                        }
-                        if (Array.isArray(localDraft.actuaciones)) setActuaciones(localDraft.actuaciones);
-                        if (Array.isArray(localDraft.ingresos)) setIngresos(localDraft.ingresos);
-                        if (Array.isArray(localDraft.programaciones)) setProgramaciones(localDraft.programaciones);
-                        if (Array.isArray(localDraft.attachedFiles)) setAttachedFiles(localDraft.attachedFiles);
+                    setReportSubmitted(false);
+                    setClockOut(null);
+                }
 
-                        submitToServer('/rd-intranet/v1/draft', localDraft).catch(() => { });
+                if (response.data.comentario_admin) {
+                    setDraftComment(response.data.comentario_admin);
+                }
+                if (response.data.supervisado_por) {
+                    setDraftSupervisor(response.data.supervisado_por);
+                }
+
+                const serverHasTodayClockIn = response.data.clockIn && isSameLocalDate(response.data.clockIn, todayStr);
+                const localHasTodayClockIn = localDraft?.clockIn && isSameLocalDate(localDraft.clockIn, todayStr);
+
+                const bestLoc = (response.data.ubicacionEntrada && !response.data.ubicacionEntrada.includes('Detectando') && response.data.ubicacionEntrada !== 'N/A')
+                    ? response.data.ubicacionEntrada
+                    : (localDraft?.ubicacionEntrada && !localDraft.ubicacionEntrada.includes('Detectando') && localDraft.ubicacionEntrada !== 'N/A')
+                        ? localDraft.ubicacionEntrada
+                        : null;
+
+                if (serverHasTodayClockIn) {
+                    setClockIn(new Date(response.data.clockIn));
+                    setUbicacionEntrada(bestLoc);
+                } else if (localHasTodayClockIn) {
+                    setClockIn(new Date(localDraft.clockIn));
+                    setUbicacionEntrada(bestLoc);
+                } else {
+                    setClockIn(null);
+                    setUbicacionEntrada(null);
+                    if (localDraft?.clockIn) {
+                        localStorage.removeItem(getStorageKey());
                     }
                 }
+
+                const parseJson = (val: any) => {
+                    if (Array.isArray(val)) return val;
+                    if (typeof val === 'string') {
+                        try { return JSON.parse(val); } catch (e) { return []; }
+                    }
+                    return [];
+                };
+
+                const serverActuaciones: Actuacion[] = parseJson(response.data.actuaciones);
+                const serverIngresos: Ingreso[] = parseJson(response.data.ingresos);
+                const serverProgramaciones: Programacion[] = parseJson(response.data.programaciones);
+                const serverAttachedFiles: any[] = parseJson(response.data.attachedFiles || response.data.evidences);
+
+                const localActuaciones: Actuacion[] = Array.isArray(localDraft?.actuaciones) ? localDraft.actuaciones : [];
+                const localIngresos: Ingreso[] = Array.isArray(localDraft?.ingresos) ? localDraft.ingresos : [];
+                const localProgramaciones: Programacion[] = Array.isArray(localDraft?.programaciones) ? localDraft.programaciones : [];
+                const localAttachedFiles: any[] = Array.isArray(localDraft?.attachedFiles) ? localDraft.attachedFiles : [];
+
+                const serverTime = response.data.lastUpdated ? Number(response.data.lastUpdated) : 0;
+                const localTime = localDraft?.lastUpdated ? Number(localDraft.lastUpdated) : 0;
+
+                const useServer = serverTime >= localTime;
+
+                const finalActuaciones = useServer ? serverActuaciones : localActuaciones;
+                const finalIngresos = useServer ? serverIngresos : localIngresos;
+                const finalProgramaciones = useServer ? serverProgramaciones : localProgramaciones;
+
+                let finalAttachedFiles = useServer ? serverAttachedFiles : localAttachedFiles;
+                if (finalAttachedFiles.length === 0 && (serverAttachedFiles.length > 0 || localAttachedFiles.length > 0)) {
+                    finalAttachedFiles = serverAttachedFiles.length > 0 ? serverAttachedFiles : localAttachedFiles;
+                }
+
+                setActuaciones(finalActuaciones);
+                setIngresos(finalIngresos);
+                setProgramaciones(finalProgramaciones);
+                setAttachedFiles(finalAttachedFiles);
+
+                const updatedLocalDraft = {
+                    lastUpdated: useServer ? serverTime : localTime,
+                    clockIn: response.data.clockIn || localDraft?.clockIn || null,
+                    ubicacionEntrada: bestLoc,
+                    actuaciones: finalActuaciones,
+                    ingresos: finalIngresos,
+                    programaciones: finalProgramaciones,
+                    attachedFiles: finalAttachedFiles,
+                    comentario_admin: response.data.comentario_admin || localDraft?.comentario_admin || undefined,
+                    supervisado_por: response.data.supervisado_por || localDraft?.supervisado_por || undefined
+                };
+                try {
+                    localStorage.setItem(getStorageKey(), JSON.stringify(updatedLocalDraft));
+                } catch (e) { }
+
+                if ((serverHasTodayClockIn || localHasTodayClockIn) && !bestLoc) {
+                    getGeolocation().then(autoLoc => {
+                        if (autoLoc && autoLoc !== 'N/A') {
+                            setUbicacionEntrada(autoLoc);
+                            try {
+                                const cur = JSON.parse(localStorage.getItem(getStorageKey()) || '{}');
+                                cur.ubicacionEntrada = autoLoc;
+                                localStorage.setItem(getStorageKey(), JSON.stringify(cur));
+                                submitToServer('/rd-intranet/v1/draft', cur).catch(() => { });
+                            } catch { }
+                        }
+                    });
+                }
+
+                if (localActuaciones.length > serverActuaciones.length || localIngresos.length > serverIngresos.length || localProgramaciones.length > serverProgramaciones.length || localAttachedFiles.length > serverAttachedFiles.length) {
+                    submitToServer('/rd-intranet/v1/draft', updatedLocalDraft).catch(() => { });
+                }
+            } else {
+                if (localDraft && (localDraft.actuaciones?.length > 0 || localDraft.ingresos?.length > 0 || localDraft.programaciones?.length > 0 || localDraft.attachedFiles?.length > 0 || localDraft.clockIn)) {
+                    if (localDraft.clockIn && isSameLocalDate(localDraft.clockIn, todayStr)) {
+                        setClockIn(new Date(localDraft.clockIn));
+                        if (localDraft.ubicacionEntrada) setUbicacionEntrada(localDraft.ubicacionEntrada);
+                    }
+                    if (Array.isArray(localDraft.actuaciones)) setActuaciones(localDraft.actuaciones);
+                    if (Array.isArray(localDraft.ingresos)) setIngresos(localDraft.ingresos);
+                    if (Array.isArray(localDraft.programaciones)) setProgramaciones(localDraft.programaciones);
+                    if (Array.isArray(localDraft.attachedFiles)) setAttachedFiles(localDraft.attachedFiles);
+
+                    submitToServer('/rd-intranet/v1/draft', localDraft).catch(() => { });
+                }
+            }
+        };
+
+        const runEmployeeBootstrap = async () => {
+            const curUser = localStorage.getItem('rd_user_name') || localStorage.getItem('rd_user_email') || '';
+            try {
+                // Mantiene fetchDraft en vivo (no-store) para sincronización móvil/PC y agrupa el resto en 1 llamada batch
+                const [draftRes, boot] = await Promise.all([
+                    api.get('/rd-intranet/v1/draft').catch(() => ({ data: null })),
+                    supabaseBootstrapEmployee(curUser),
+                ]);
+
+                processDraftResponse(draftRes);
+                if (boot.expedientes.length > 0) {
+                    setGlobalExpedientes(boot.expedientes);
+                }
+                applyUnreadChatRows(boot.unreadChatRows);
+                await refreshTasksAndNotifications(boot.myBitacoras, draftRes.data, boot.notifRows);
             } catch (error) {
-                console.error('Error fetching draft:', error);
+                console.error('Error bootstrapping EmployeeDashboard:', error);
             } finally {
                 setLoadingDraft(false);
             }
         };
 
-        const fetchExpedientes = async () => {
-            try {
-                const response = await api.get('/rd-intranet/v1/expedientes');
-                if (response.data && Array.isArray(response.data) && response.data.length > 0) {
-                    setGlobalExpedientes(response.data);
-                } else {
-                    setGlobalExpedientes(getStoredExpedientes());
-                }
-            } catch (error) {
-                console.error('Error fetching expedientes:', error);
-                setGlobalExpedientes(getStoredExpedientes());
-            }
-        };
+        runEmployeeBootstrap();
 
-        fetchDraft();
-        refreshTasksAndNotifications();
-        fetchExpedientes();
-
-        // Sincronización periódica optimizada solo cuando la pestaña esté activa y visible
-        let lastSyncAt = Date.now();
+        // Sincronización periódica reducida y solo cuando la pestaña está activa y visible (sin refetch en focus)
         const interval = setInterval(() => {
             if (typeof document !== 'undefined' && document.hidden) return;
-            lastSyncAt = Date.now();
             refreshTasksAndNotifications();
-        }, 480000);
-
-        const handleFocus = () => {
-            if (Date.now() - lastSyncAt < 300000) return;
-            lastSyncAt = Date.now();
-            refreshTasksAndNotifications();
-        };
-        window.addEventListener('focus', handleFocus);
+        }, 600000);
 
         return () => {
             clearInterval(interval);
-            window.removeEventListener('focus', handleFocus);
         };
-    }, []);
+    }, [applyUnreadChatRows]);
 
     const handleEndDay = async (e?: React.FormEvent | React.MouseEvent) => {
         if (e) e.preventDefault();
@@ -1321,8 +1335,8 @@ export default function EmployeeDashboard() {
     } | null>(null);
 
     const fetchUnreadChatCount = useCallback(async () => {
+        if (typeof document !== 'undefined' && document.hidden) return;
         try {
-            const curUser = (currentUserName || localStorage.getItem('rd_user_name') || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
             const { data, error } = await supabase
                 .from('chat_messages')
                 .select('id, sender_name, recipient_name, mensaje, created_at, leido')
@@ -1330,33 +1344,14 @@ export default function EmployeeDashboard() {
                 .order('created_at', { ascending: false });
 
             if (error || !data) return;
-
-            let deletedList: string[] = [];
-            try {
-                deletedList = JSON.parse(localStorage.getItem('rd_deleted_chat_messages') || '[]');
-            } catch (e) { }
-
-            const unreadForMe = data.filter((m: any) => {
-                if (deletedList.includes(m.id)) return false;
-                const sender = (m.sender_name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-                const recipient = (m.recipient_name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-                const isSelf = sender === curUser || sender.includes(curUser) || curUser.includes(sender);
-                if (isSelf) return false;
-
-                const isAddressedToMe = recipient.includes(curUser) || curUser.includes(recipient);
-                return isAddressedToMe;
-            });
-
-            setUnreadChatLive(unreadForMe.length);
+            applyUnreadChatRows(data);
         } catch (e) {
             console.warn('Error fetching unread chat count:', e);
         }
-    }, [currentUserName]);
+    }, [applyUnreadChatRows]);
 
-    // Suscripción Realtime en segundo plano para notificar mensajes nuevos de jefatura
+    // Sondeo optimizado en segundo plano (la lectura inicial viene del batch bootstrap)
     useEffect(() => {
-        fetchUnreadChatCount();
-
         const channel = supabase
             .channel('employee_chat_notifications')
             .on(
@@ -1401,13 +1396,13 @@ export default function EmployeeDashboard() {
         const pollInterval = setInterval(() => {
             if (typeof document !== 'undefined' && document.hidden) return;
             fetchUnreadChatCount();
-        }, 180000);
+        }, 300000);
 
         return () => {
             supabase.removeChannel(channel);
             clearInterval(pollInterval);
         };
-    }, [fetchUnreadChatCount]);
+    }, [fetchUnreadChatCount, currentUserName]);
 
     const [subTabLibro, setSubTabLibro] = useState<'actuaciones' | 'ingresos' | 'programacion' | 'historial'>(() => {
         const saved = sessionStorage.getItem('rd_emp_active_tab');

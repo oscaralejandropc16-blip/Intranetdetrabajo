@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { format } from 'date-fns';
-import { checkIsJefatura } from '../../lib/supabaseAdapter';
+import { checkIsJefatura, supabaseGetBitacorasBiblioteca, invalidateBibliotecaCache } from '../../lib/supabaseAdapter';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 
 export interface DocumentItem {
@@ -160,7 +160,7 @@ export default function ModuloBibliotecaArchivos() {
   const [itemsPerPage, setItemsPerPage] = useState(9); // 9 por página (3x3 en cuadrícula)
 
   // Cargar exclusivamente los archivos adjuntos y evidencias asociadas a ASUNTOS / EXPEDIENTES
-  const fetchAllDocuments = async () => {
+  const fetchAllDocuments = async (forceRefresh = false) => {
     setLoading(true);
     try {
       const allDocs: DocumentItem[] = [];
@@ -168,12 +168,8 @@ export default function ModuloBibliotecaArchivos() {
       // 1. Incorporar los adjuntos legítimos de casos judiciales y administrativos de Luis y Carmen
       HISTORICAL_CASE_ATTACHMENTS.forEach(doc => allDocs.push({ ...doc }));
 
-      // 2. Cargar evidencias y adjuntos en tiempo real (sin descargar pdf_base64 masivos)
-      const { data: bitacoras } = await supabase
-        .from('bitacoras')
-        .select('id, user_name, fecha, pdf_url, actuaciones, evidences, created_at')
-        .order('fecha', { ascending: false })
-        .limit(120);
+      // 2. Cargar evidencias y adjuntos con caché en memoria (sin descargar pdf_base64 masivos)
+      const bitacoras = await supabaseGetBitacorasBiblioteca(forceRefresh);
 
       if (bitacoras && Array.isArray(bitacoras)) {
         bitacoras.forEach((b: any) => {
@@ -338,6 +334,7 @@ export default function ModuloBibliotecaArchivos() {
                 .from('bitacoras')
                 .update({ evidences: evs, attachedFiles: attached })
                 .eq('id', docToEdit.sourceId);
+              invalidateBibliotecaCache();
             }
           }
         } catch (dbErr) {
@@ -427,6 +424,7 @@ export default function ModuloBibliotecaArchivos() {
               .from('bitacoras')
               .update({ evidences: filteredEvs, attachedFiles: filteredAttached })
               .eq('id', doc.sourceId);
+            invalidateBibliotecaCache();
           }
         } catch (dbErr) {
           console.warn('Error al actualizar bitácora en Supabase:', dbErr);
@@ -583,7 +581,7 @@ export default function ModuloBibliotecaArchivos() {
           </div>
 
           <button
-            onClick={fetchAllDocuments}
+            onClick={() => fetchAllDocuments(true)}
             disabled={loading}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 active:scale-95 text-slate-700 font-bold text-xs transition-all border border-slate-200 shadow-2xs cursor-pointer"
             title="Sincronizar biblioteca con la nube"

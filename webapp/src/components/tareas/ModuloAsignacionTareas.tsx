@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   CheckSquare, Plus, Search, Filter, RefreshCw, Clock,
@@ -7,7 +7,7 @@ import {
   ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
-import { supabaseGetSystemUsers, supabaseGetDeletedUsers, type SystemUser } from '../../lib/supabaseAdapter';
+import { supabaseGetSystemUsers, supabaseGetDeletedUsers, supabaseGetTareasAsignadas, supabaseGetExpedientes, invalidateTareasCache, type SystemUser } from '../../lib/supabaseAdapter';
 import type { TareaAsignada } from '../../types/tareas';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -50,28 +50,25 @@ export default function ModuloAsignacionTareas({ currentBossName }: ModuloAsigna
   const [formFechaLimite, setFormFechaLimite] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [formPrioridad, setFormPrioridad] = useState<'urgente' | 'alta' | 'normal' | 'baja'>('normal');
 
-  // 1. Cargar datos
-  const loadData = useCallback(async (isSilent = false) => {
-    if (typeof document !== 'undefined' && document.hidden) return;
-    if (!isSilent) setRefreshing(true);
+  const formAsignadoARef = useRef(formAsignadoA);
+  formAsignadoARef.current = formAsignadoA;
+
+  // 1. Cargar datos (sin dependencia circular ni recargas en visibilitychange)
+  const loadData = useCallback(async (forceRefresh = false) => {
+    if (forceRefresh) setRefreshing(true);
 
     try {
-      // a) Tareas
-      const { data: tareasData, error: errTareas } = await supabase
-        .from('tareas_asignadas')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(100);
+      const [tareasData, users, deletedUsers, expRes] = await Promise.all([
+        supabaseGetTareasAsignadas(forceRefresh),
+        supabaseGetSystemUsers(),
+        supabaseGetDeletedUsers(),
+        supabaseGetExpedientes()
+      ]);
 
-      if (!errTareas && tareasData) {
+      if (tareasData) {
         setTareas(tareasData as TareaAsignada[]);
       }
 
-      // b) Empleados activos del sistema (excluyendo usuarios dados de baja)
-      const [users, deletedUsers] = await Promise.all([
-        supabaseGetSystemUsers(),
-        supabaseGetDeletedUsers()
-      ]);
       const isUserDeleted = (u: SystemUser) => deletedUsers.some(d =>
         (d.username && u.username && d.username.toLowerCase() === u.username.toLowerCase()) ||
         (d.email && u.email && d.email.toLowerCase() === u.email.toLowerCase()) ||
@@ -79,34 +76,27 @@ export default function ModuloAsignacionTareas({ currentBossName }: ModuloAsigna
       );
       const soloEmpleados = users.filter(u => u.active !== false && u.role === 'empleado' && !isUserDeleted(u));
       setEmpleados(soloEmpleados);
-      if (soloEmpleados.length > 0 && (!formAsignadoA || !soloEmpleados.some(e => (e.username || e.fullName) === formAsignadoA))) {
+      const currentSelected = formAsignadoARef.current;
+      if (soloEmpleados.length > 0 && (!currentSelected || !soloEmpleados.some(e => (e.username || e.fullName) === currentSelected))) {
         setFormAsignadoA(soloEmpleados[0].username || soloEmpleados[0].fullName);
       }
 
-      // c) Expedientes para asociar
-      const { data: expData } = await supabase
-        .from('expedientes')
-        .select('numero, titulo')
-        .order('created_at', { ascending: false })
-        .limit(60);
-      if (expData) setExpedientes(expData);
-
+      if (expRes?.expedientes && Array.isArray(expRes.expedientes)) {
+        setExpedientes(expRes.expedientes.slice(0, 60).map((e: any) => ({
+          numero: e.numeroExpediente || e.numero,
+          titulo: e.partes || e.titulo
+        })));
+      }
     } catch (e) {
       console.error('Error cargando módulo de tareas:', e);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [formAsignadoA]);
+  }, []);
 
   useEffect(() => {
-    loadData();
-
-    const handleVisibility = () => {
-      if (!document.hidden) loadData(true);
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
+    loadData(false);
   }, [loadData]);
 
   // 2. Crear nueva tarea
@@ -140,6 +130,7 @@ export default function ModuloAsignacionTareas({ currentBossName }: ModuloAsigna
         .single();
 
       if (!error && data) {
+        invalidateTareasCache();
         setTareas(prev => [data as TareaAsignada, ...prev]);
         setModalOpen(false);
         setFormTitulo('');
@@ -171,6 +162,7 @@ export default function ModuloAsignacionTareas({ currentBossName }: ModuloAsigna
         .eq('id', id);
 
       if (!error) {
+        invalidateTareasCache();
         setTareas(prev => prev.map(t => t.id === id ? { ...t, ...updatePayload } : t));
       }
     } catch (e) {
@@ -188,6 +180,7 @@ export default function ModuloAsignacionTareas({ currentBossName }: ModuloAsigna
         .eq('id', id);
 
       if (!error) {
+        invalidateTareasCache();
         setTareas(prev => prev.filter(t => t.id !== id));
       }
     } catch (e) {
@@ -258,7 +251,7 @@ export default function ModuloAsignacionTareas({ currentBossName }: ModuloAsigna
 
           <div className="flex items-center gap-3 self-start md:self-center">
             <button
-              onClick={() => loadData()}
+              onClick={() => loadData(true)}
               disabled={refreshing}
               className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:scale-95 text-slate-700 border border-slate-200 rounded-xl font-bold text-xs flex items-center gap-2 shadow-2xs transition-all cursor-pointer"
             >

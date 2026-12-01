@@ -14,6 +14,77 @@ export interface DbResponse<T = any[]> {
   error: { message: string; code?: string } | null;
 }
 
+export interface DbBatchSubQuery {
+  key: string;
+  table: string;
+  columns?: string;
+  head?: boolean;
+  count?: 'exact';
+  filters?: FilterSpec[];
+  order?: OrderSpec[];
+  limit?: number;
+  single?: boolean;
+  maybeSingle?: boolean;
+  noStore?: boolean;
+}
+
+const tableVersions: Record<string, number> = {};
+let unauthorizedDispatched = false;
+
+export function getAuthToken(): string {
+  try {
+    return localStorage.getItem('rd_jwt_token') || '';
+  } catch {
+    return '';
+  }
+}
+
+export function getAuthHeaders(includeContentType = false): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (includeContentType) headers['Content-Type'] = 'application/json';
+  const token = getAuthToken();
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+export function bumpTableVersion(table?: string) {
+  if (!table) return;
+  tableVersions[table] = (tableVersions[table] || 0) + 1;
+}
+
+function notifyUnauthorizedIfNeeded(status: number) {
+  if (status !== 401 || typeof window === 'undefined' || unauthorizedDispatched) return;
+  unauthorizedDispatched = true;
+  try {
+    localStorage.removeItem('rd_jwt_token');
+  } catch {}
+  window.dispatchEvent(new CustomEvent('rd_session_expired'));
+  setTimeout(() => {
+    unauthorizedDispatched = false;
+  }, 3000);
+}
+
+function encodeQueryB64Url(obj: unknown): string {
+  const json = JSON.stringify(obj);
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+const WRITE_ACTIONS = new Set([
+  'insert',
+  'upsert',
+  'update',
+  'delete',
+  'emit_recibo_honorario',
+  'delete_recibo_honorario',
+]);
+
 async function postDbRequest<T = any>(body: Record<string, unknown>, timeoutMs = 0): Promise<DbResponse<T>> {
   const controller = timeoutMs > 0 && typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
@@ -21,10 +92,12 @@ async function postDbRequest<T = any>(body: Record<string, unknown>, timeoutMs =
   try {
     const res = await fetch('/api/db', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(true),
       body: JSON.stringify(body),
       signal: controller?.signal,
     });
+
+    notifyUnauthorizedIfNeeded(res.status);
 
     const rawText = await res.text();
     let parsed: any = null;
@@ -52,6 +125,10 @@ async function postDbRequest<T = any>(body: Record<string, unknown>, timeoutMs =
     }
 
     if (parsed && typeof parsed === 'object') {
+      const actionName = String(body.action || '').toLowerCase();
+      if (!parsed.error && WRITE_ACTIONS.has(actionName) && typeof body.table === 'string') {
+        bumpTableVersion(body.table);
+      }
       return parsed as DbResponse<T>;
     }
 
@@ -81,6 +158,42 @@ export async function executeCustomDbAction<T = any>(
   timeoutMs = 25000
 ): Promise<DbResponse<T>> {
   return postDbRequest<T>(body, timeoutMs);
+}
+
+export async function executeDbBatch(
+  queries: DbBatchSubQuery[]
+): Promise<{ data: Record<string, DbResponse<any>>; error: { message: string } | null }> {
+  if (!Array.isArray(queries) || queries.length === 0) {
+    return { data: {}, error: null };
+  }
+  const hasNoStoreTable = queries.some((q) => q.table === 'bitacora_drafts' || q.noStore);
+  const versionKey = hasNoStoreTable
+    ? String(Date.now())
+    : queries.map((q) => `${q.table}:${tableVersions[q.table] || 0}`).join('.');
+  const bodyObj = { action: 'batch', queries };
+
+  try {
+    const encoded = encodeQueryB64Url(bodyObj);
+    let res: Response;
+    if (encoded.length <= 1800) {
+      res = await fetch(`/api/db?q=${encoded}&v=${encodeURIComponent(versionKey)}`, {
+        method: 'GET',
+        headers: getAuthHeaders(false),
+        cache: hasNoStoreTable ? 'no-store' : 'default',
+      });
+    } else {
+      res = await fetch('/api/db', {
+        method: 'POST',
+        headers: getAuthHeaders(true),
+        body: JSON.stringify(bodyObj),
+      });
+    }
+    notifyUnauthorizedIfNeeded(res.status);
+    const json = await res.json();
+    return { data: json?.data || {}, error: json?.error || null };
+  } catch (err: any) {
+    return { data: {}, error: { message: err?.message || 'Error en consulta agrupada' } };
+  }
 }
 
 function fileToBase64(file: Blob): Promise<string> {
@@ -232,7 +345,7 @@ class NeonQueryBuilder<T = any[]> implements PromiseLike<DbResponse<T>> {
   private exec(): Promise<DbResponse<T>> {
     if (this.pendingPromise) return this.pendingPromise;
     this.pendingPromise = (async () => {
-      const res = await postDbRequest<T>({
+      const bodyObj = {
         table: this.table,
         action: this.action,
         columns: this.columns,
@@ -246,7 +359,66 @@ class NeonQueryBuilder<T = any[]> implements PromiseLike<DbResponse<T>> {
         payload: this.payloadVal,
         onConflict: this.onConflictCol,
         returning: this.returning,
-      });
+      };
+
+      let res: DbResponse<T>;
+      if (this.action === 'select') {
+        const isNoStore = this.table === 'bitacora_drafts';
+        const v = isNoStore ? Date.now() : (tableVersions[this.table] || 0);
+        const encoded = encodeQueryB64Url(bodyObj);
+        if (encoded.length <= 1800) {
+          try {
+            const httpRes = await fetch(`/api/db?q=${encoded}&v=${v}`, {
+              method: 'GET',
+              headers: getAuthHeaders(false),
+              cache: isNoStore ? 'no-store' : 'default',
+            });
+            notifyUnauthorizedIfNeeded(httpRes.status);
+            const rawText = await httpRes.text();
+            let parsed: any = null;
+            if (rawText) {
+              try {
+                parsed = JSON.parse(rawText);
+              } catch {
+                parsed = null;
+              }
+            }
+            if (!httpRes.ok) {
+              const serverMsg =
+                parsed?.error?.message ||
+                (rawText && !rawText.trim().startsWith('<') ? rawText.slice(0, 240) : '') ||
+                `Error HTTP ${httpRes.status} (${httpRes.statusText || 'Error del servidor'})`;
+              res = {
+                data: (parsed?.data ?? null) as T,
+                count: parsed?.count ?? null,
+                error: {
+                  message: serverMsg,
+                  code: parsed?.error?.code || String(httpRes.status),
+                },
+              };
+            } else if (parsed && typeof parsed === 'object') {
+              res = parsed as DbResponse<T>;
+            } else {
+              res = {
+                data: null as T,
+                count: null,
+                error: { message: 'Respuesta inválida del servidor de base de datos.' },
+              };
+            }
+          } catch (err: any) {
+            res = {
+              data: null as T,
+              count: null,
+              error: { message: err?.message || 'Error de conexión con la base de datos' },
+            };
+          }
+        } else {
+          res = await postDbRequest<T>(bodyObj);
+        }
+      } else {
+        res = await postDbRequest<T>(bodyObj);
+      }
+
       if (res.data === null && !this.singleMode && !this.maybeSingleMode && !this.head) {
         return { ...res, data: [] as unknown as T };
       }
@@ -306,7 +478,7 @@ export const supabase = {
             const base64 = await fileToBase64(file);
             const res = await fetch('/api/file', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: getAuthHeaders(true),
               body: JSON.stringify({
                 action: 'upload',
                 bucket,
@@ -315,6 +487,7 @@ export const supabase = {
                 base64,
               }),
             });
+            notifyUnauthorizedIfNeeded(res.status);
             return await res.json();
           } catch (err: any) {
             return { data: null, error: { message: err?.message || 'Error subiendo archivo' } };
@@ -328,7 +501,7 @@ export const supabase = {
           try {
             const res = await fetch('/api/file', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: getAuthHeaders(true),
               body: JSON.stringify({
                 action: 'list',
                 bucket,
@@ -337,6 +510,7 @@ export const supabase = {
                 limit: opts?.limit,
               }),
             });
+            notifyUnauthorizedIfNeeded(res.status);
             return await res.json();
           } catch (err: any) {
             return { data: [], error: { message: err?.message || 'Error listando archivos' } };

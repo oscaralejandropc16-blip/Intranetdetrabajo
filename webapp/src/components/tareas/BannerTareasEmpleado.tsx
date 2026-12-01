@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
+import { supabaseGetTareasAsignadas, invalidateTareasCache } from '../../lib/supabaseAdapter';
 import type { TareaAsignada } from '../../types/tareas';
 import type { Actuacion } from '../../types/libros';
 import { format } from 'date-fns';
@@ -45,23 +46,18 @@ export default function BannerTareasEmpleado({
   const [itemsPerPage, setItemsPerPage] = useState<number>(fullPage ? 10 : 5);
 
   const cleanName = (currentUserName || '').toLowerCase().trim();
+  const onTareasCountChangeRef = useRef(onTareasCountChange);
+  onTareasCountChangeRef.current = onTareasCountChange;
 
-  // 1. Cargar tareas asignadas a este empleado
-  const fetchMisTareas = useCallback(async (isSilent = false) => {
-    if (typeof document !== 'undefined' && document.hidden) return;
+  // 1. Cargar tareas asignadas a este empleado (con caché compartido + dedupe)
+  const fetchMisTareas = useCallback(async (forceRefresh = false) => {
     if (!cleanName) return;
-
-    if (!isSilent) setRefreshing(true);
+    if (forceRefresh) setRefreshing(true);
 
     try {
-      const { data, error } = await supabase
-        .from('tareas_asignadas')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(100);
+      const data = await supabaseGetTareasAsignadas(forceRefresh);
 
-      if (!error && data) {
-        // Filtrar tareas dirigidas a este usuario
+      if (data) {
         const misTareas = (data as TareaAsignada[]).filter(t => {
           const dest = (t.asignado_a || '').toLowerCase().trim();
           const destNombre = (t.asignado_a_nombre || '').toLowerCase().trim();
@@ -70,11 +66,10 @@ export default function BannerTareasEmpleado({
         setTareas(misTareas);
 
         const pendientes = misTareas.filter(t => t.estado !== 'completada');
-        if (onTareasCountChange) {
-          onTareasCountChange(pendientes.length);
+        if (onTareasCountChangeRef.current) {
+          onTareasCountChangeRef.current(pendientes.length);
         }
 
-        // Si no tiene tareas pendientes y estamos en modo banner, minimizar por defecto
         if (!fullPage && pendientes.length === 0 && misTareas.length > 0) {
           setCollapsed(true);
         }
@@ -85,16 +80,10 @@ export default function BannerTareasEmpleado({
       setLoading(false);
       setRefreshing(false);
     }
-  }, [cleanName, fullPage, onTareasCountChange]);
+  }, [cleanName, fullPage]);
 
   useEffect(() => {
-    fetchMisTareas();
-
-    const handleVisibility = () => {
-      if (!document.hidden) fetchMisTareas(true);
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
+    fetchMisTareas(false);
   }, [fetchMisTareas]);
 
   // Resetear a página 1 cuando cambian los filtros
@@ -112,6 +101,7 @@ export default function BannerTareasEmpleado({
         .eq('id', id);
 
       if (!error) {
+        invalidateTareasCache();
         setTareas(prev => prev.map(t => t.id === id ? { ...t, estado: 'en_proceso' } : t));
       }
     } catch (e) {
@@ -162,18 +152,17 @@ export default function BannerTareasEmpleado({
         .eq('id', id);
 
       if (!error) {
+        invalidateTareasCache();
         const tareaActual = tareas.find(t => t.id === id);
         setTareas(prev => prev.map(t => t.id === id ? { ...t, ...payload } : t));
         setReportingId(null);
         setReportComment('');
 
-        // Actualizar contador
         const pendientesRestantes = tareas.filter(t => t.id !== id && t.estado !== 'completada');
-        if (onTareasCountChange) {
-          onTareasCountChange(pendientesRestantes.length);
+        if (onTareasCountChangeRef.current) {
+          onTareasCountChangeRef.current(pendientesRestantes.length);
         }
 
-        // AUTOMÁTICAMENTE AGREGAR A LA BITÁCORA DEL DÍA
         if (tareaActual) {
           handleCopiarABitacora(tareaActual, finalReport);
         }
@@ -257,7 +246,7 @@ export default function BannerTareasEmpleado({
           <div className="flex items-center gap-2.5 self-start md:self-center">
             <button
               type="button"
-              onClick={() => fetchMisTareas()}
+              onClick={() => fetchMisTareas(true)}
               disabled={refreshing}
               className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:scale-95 text-slate-700 border border-slate-200 rounded-xl font-bold text-xs flex items-center gap-2 shadow-2xs transition-all cursor-pointer"
             >

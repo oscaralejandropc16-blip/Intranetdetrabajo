@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { Readable } from 'node:stream'
-import { executeDbRequest, executeFileGet, executeFilePost } from './server/neonHandler.mjs'
+import { handleDbHttpRequest, executeFileGet, executeFilePost, verifySessionToken } from './server/neonHandler.mjs'
 
 function readJsonBody(req: any): Promise<any> {
   return new Promise((resolve) => {
@@ -18,26 +18,26 @@ function neonDevApiPlugin(dbUrl: string): Plugin {
     name: 'kant-neon-dev-api',
     configureServer(server) {
       server.middlewares.use('/api/db', async (req, res) => {
-        res.setHeader('Cache-Control', 'no-store')
-        if (req.method === 'HEAD') {
-          res.statusCode = 200
+        const method = String(req.method || 'GET').toUpperCase()
+        const body = method === 'POST' ? await readJsonBody(req) : null
+        const rawAuth = req.headers?.authorization || req.headers?.Authorization
+        const authHeader = Array.isArray(rawAuth) ? rawAuth[0] : rawAuth
+        const result = await handleDbHttpRequest({
+          method,
+          url: req.url,
+          body,
+          authHeader,
+          dbUrl,
+        })
+        res.statusCode = result.status
+        res.setHeader('Cache-Control', result.cacheControl || 'no-store')
+        if (result.vary) {
+          res.setHeader('Vary', result.vary)
+        }
+        if (method === 'HEAD' || result.body === null) {
           res.end()
           return
         }
-        if (req.method === 'GET') {
-          res.statusCode = 200
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ ok: true, time: new Date().toISOString() }))
-          return
-        }
-        if (req.method !== 'POST') {
-          res.statusCode = 405
-          res.end(JSON.stringify({ error: { message: 'Method not allowed' } }))
-          return
-        }
-        const body = await readJsonBody(req)
-        const result = await executeDbRequest(body, dbUrl)
-        res.statusCode = result.status
         res.setHeader('Content-Type', 'application/json')
         res.end(JSON.stringify(result.body))
       })
@@ -61,6 +61,15 @@ function neonDevApiPlugin(dbUrl: string): Plugin {
           return
         }
         if (req.method === 'POST') {
+          const rawAuth = req.headers?.authorization || req.headers?.Authorization
+          const authHeader = Array.isArray(rawAuth) ? rawAuth[0] : rawAuth
+          const auth = verifySessionToken(authHeader, dbUrl)
+          if (!auth.valid) {
+            res.statusCode = 401
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ data: null, error: { message: 'Sesión no válida o expirada.', code: 'UNAUTHORIZED' } }))
+            return
+          }
           const body = await readJsonBody(req)
           const result = await executeFilePost(body, dbUrl)
           res.statusCode = result.status

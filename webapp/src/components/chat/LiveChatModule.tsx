@@ -581,12 +581,12 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       fetchMessages(true);
-    }, 45000);
+    }, 60000);
 
     const convInterval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       fetchConversations();
-    }, 180000);
+    }, 300000);
 
     return () => {
       supabase.removeChannel(channel);

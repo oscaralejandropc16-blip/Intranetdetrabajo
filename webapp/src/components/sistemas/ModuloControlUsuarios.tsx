@@ -126,12 +126,12 @@ export default function ModuloControlUsuarios() {
     message: ''
   });
 
-  // Cargar usuarios activos y dados de baja siempre desde la nube al entrar al panel TI
-  const loadUsers = async () => {
+  // Cargar usuarios activos y dados de baja usando caché al abrir y remoto al refrescar manualmente
+  const loadUsers = async (forceRemote = false) => {
     setLoading(true);
     try {
       const [dataActivos, dataEliminados] = await Promise.all([
-        supabaseGetSystemUsers(true),
+        supabaseGetSystemUsers(forceRemote),
         supabaseGetDeletedUsers()
       ]);
       setUsers(dataActivos);
@@ -145,7 +145,7 @@ export default function ModuloControlUsuarios() {
 
   useEffect(() => {
     if (isSistemas) {
-      loadUsers();
+      loadUsers(false);
     }
   }, [isSistemas]);
 
@@ -538,7 +538,7 @@ Efectos:
 
           <div className="flex items-center gap-2.5 w-full md:w-auto">
             <button
-              onClick={loadUsers}
+              onClick={() => loadUsers(true)}
               className="p-3 bg-white hover:bg-blue-50 text-slate-600 hover:text-blue-700 rounded-xl transition-all cursor-pointer border border-blue-200/80 shadow-2xs"
               title="Refrescar lista de usuarios"
             >

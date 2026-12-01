@@ -71,9 +71,10 @@ export default function ModuloGastos({ isJefatura: propIsJefatura, globalExpedie
   const fetchGastos = async () => {
     setLoading(true);
     try {
+      const hasPropExp = Array.isArray(propGlobalExpedientes) && propGlobalExpedientes.length > 0;
       const [gastosRes, expRes] = await Promise.all([
         api.get('/rd-intranet/v1/gastos').catch(() => ({ data: [] })),
-        api.get('/rd-intranet/v1/expedientes').catch(() => ({ data: [] }))
+        hasPropExp ? Promise.resolve({ data: propGlobalExpedientes }) : api.get('/rd-intranet/v1/expedientes').catch(() => ({ data: [] }))
       ]);
 
       const serverGastos: RelacionGastos[] = Array.isArray(gastosRes.data) ? gastosRes.data : [];

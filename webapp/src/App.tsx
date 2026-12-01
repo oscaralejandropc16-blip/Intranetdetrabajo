@@ -17,7 +17,16 @@ export { checkIsSistemas, checkIsJefatura };
 
 function App() {
   const [authToken, setAuthToken] = useState<string | null>(() => {
-    try { return localStorage.getItem('rd_jwt_token'); } catch { return null; }
+    try {
+      const tok = localStorage.getItem('rd_jwt_token');
+      if (tok && !tok.startsWith('kant_v1.')) {
+        localStorage.removeItem('rd_jwt_token');
+        return null;
+      }
+      return tok;
+    } catch {
+      return null;
+    }
   });
   const [userName, setUserName] = useState<string>(() => {
     try { return localStorage.getItem('rd_user_name') || 'Usuario'; } catch { return 'Usuario'; }
@@ -142,6 +151,12 @@ function App() {
       setChangeLoading(false);
     }
   };
+
+  useEffect(() => {
+    const onExpired = () => handleLogout();
+    window.addEventListener('rd_session_expired', onExpired);
+    return () => window.removeEventListener('rd_session_expired', onExpired);
+  }, []);
 
   if (!authToken) {
     return (
