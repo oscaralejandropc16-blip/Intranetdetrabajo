@@ -1257,6 +1257,21 @@ export async function executeDbRequest(body, dbUrl) {
   }
 }
 
+function resolveStoredContentType(rawType, filePath) {
+  const cleanType = String(rawType || '').trim();
+  if (cleanType && cleanType !== 'application/octet-stream') return cleanType;
+  const cleanPath = String(filePath || '').toLowerCase().split('?')[0];
+  if (cleanPath.endsWith('.pdf')) return 'application/pdf';
+  if (cleanPath.endsWith('.png')) return 'image/png';
+  if (cleanPath.endsWith('.jpg') || cleanPath.endsWith('.jpeg')) return 'image/jpeg';
+  if (cleanPath.endsWith('.webp')) return 'image/webp';
+  if (cleanPath.endsWith('.gif')) return 'image/gif';
+  if (cleanPath.endsWith('.mp4')) return 'video/mp4';
+  if (cleanPath.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  if (cleanPath.endsWith('.doc')) return 'application/msword';
+  return cleanType || 'application/octet-stream';
+}
+
 export async function executeFileGet(queryObj, dbUrl) {
   const bucket = String(queryObj?.bucket || '').trim();
   const filePath = String(queryObj?.path || '').trim();
@@ -1278,7 +1293,7 @@ export async function executeFileGet(queryObj, dbUrl) {
       const buf = Buffer.from(rows[0].data_b64, 'base64');
       return {
         status: 200,
-        contentType: rows[0].content_type || 'application/octet-stream',
+        contentType: resolveStoredContentType(rows[0].content_type, filePath),
         buffer: buf,
       };
     });

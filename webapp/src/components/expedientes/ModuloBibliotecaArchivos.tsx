@@ -11,6 +11,68 @@ import { supabase } from '../../lib/supabase';
 import { format } from 'date-fns';
 import { checkIsJefatura, supabaseGetBitacorasBiblioteca, invalidateBibliotecaCache } from '../../lib/supabaseAdapter';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
+import DocxPreviewPanel from './DocxPreviewPanel';
+
+type FilePreviewKind = 'pdf' | 'docx' | 'office' | 'image' | 'video' | 'text' | 'other';
+
+function extractPathTarget(rawUrl: string): string {
+  if (!rawUrl || rawUrl.startsWith('data:')) return '';
+  try {
+    const parsed = new URL(rawUrl, 'http://localhost');
+    const pathParam = parsed.searchParams.get('path');
+    if (pathParam) return pathParam.toLowerCase();
+    return parsed.pathname.toLowerCase();
+  } catch {
+    return rawUrl.toLowerCase().split('?')[0].split('#')[0];
+  }
+}
+
+function getFilePreviewKind(doc: { name?: string; url?: string; type?: string }): FilePreviewKind {
+  const mime = String(doc.type || '').toLowerCase();
+  const cleanName = String(doc.name || '').toLowerCase().split('?')[0].split('#')[0].trim();
+  const rawUrl = String(doc.url || '');
+  const cleanPath = extractPathTarget(rawUrl);
+
+  const hasExt = (extPattern: RegExp) => extPattern.test(cleanName) || extPattern.test(cleanPath);
+
+  if (mime.includes('video') || hasExt(/\.(mp4|webm|mov)$/i)) {
+    return 'video';
+  }
+  if (mime.includes('pdf') || hasExt(/\.pdf$/i)) {
+    return 'pdf';
+  }
+  if (mime.includes('wordprocessingml') || hasExt(/\.docx$/i)) {
+    return 'docx';
+  }
+  if (
+    mime.includes('msword') ||
+    mime.includes('spreadsheetml') ||
+    mime.includes('ms-excel') ||
+    mime.includes('presentationml') ||
+    mime.includes('ms-powerpoint') ||
+    mime.includes('zip') ||
+    hasExt(/\.(doc|xls|xlsx|ppt|pptx|odt|ods|rtf|zip|rar)$/i)
+  ) {
+    return 'office';
+  }
+  if (mime.startsWith('text/plain') || mime.includes('text/csv') || hasExt(/\.(txt|csv)$/i)) {
+    return 'text';
+  }
+  if (
+    rawUrl.startsWith('data:image') ||
+    mime.includes('image') ||
+    hasExt(/\.(jpe?g|png|gif|webp|svg)$/i)
+  ) {
+    return 'image';
+  }
+  return 'other';
+}
+
+function isDocumentCategoryItem(doc: { name?: string; url?: string; type?: string; category?: string }): boolean {
+  if (doc.category === 'documento') return true;
+  const kind = getFilePreviewKind(doc);
+  return kind === 'pdf' || kind === 'docx' || kind === 'office' || kind === 'text';
+}
 
 export interface DocumentItem {
   id: string;
@@ -206,14 +268,23 @@ export default function ModuloBibliotecaArchivos() {
           evs.forEach((ev: any, idx: number) => {
             const fileUrl = ev.url || ev.dataUrl;
             if (fileUrl) {
-              const isPdf = (ev.type && ev.type.includes('pdf')) || (ev.name && ev.name.toLowerCase().endsWith('.pdf'));
+              const kind = getFilePreviewKind({ name: ev.name, url: fileUrl, type: ev.type });
+              const isDocCat = kind === 'pdf' || kind === 'docx' || kind === 'office' || kind === 'text';
+              const inferredType =
+                kind === 'pdf'
+                  ? 'application/pdf'
+                  : kind === 'docx'
+                    ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                    : kind === 'image'
+                      ? 'image/jpeg'
+                      : 'application/octet-stream';
               allDocs.push({
                 id: `ev_${b.id}_${idx}_${ev.name || 'doc'}`,
                 name: ev.name || `Adjunto_${cleanUser}_${idx + 1}.pdf`,
                 url: fileUrl,
-                type: ev.type || (isPdf ? 'application/pdf' : 'image/jpeg'),
+                type: ev.type || inferredType,
                 size: ev.size,
-                category: isPdf ? 'documento' : 'evidencia',
+                category: isDocCat ? 'documento' : 'evidencia',
                 author: cleanUser,
                 date: ev.uploaded_at ? ev.uploaded_at.split('T')[0] : fechaStr,
                 expediente: expNum || 'General / Diligencia',
@@ -463,13 +534,11 @@ export default function ModuloBibliotecaArchivos() {
   // Filtrado reactivo en tiempo real
   const filteredDocuments = useMemo(() => {
     return documents.filter(doc => {
-      // 1. Filtro por categoría (Documentos/PDFs vs Evidencias/Fotos)
+      // 1. Filtro por categoría (Documentos/PDFs/Word vs Evidencias/Fotos)
       if (selectedCategory === 'documento') {
-        const isPdf = doc.category === 'documento' || doc.type.includes('pdf') || doc.name.toLowerCase().endsWith('.pdf');
-        if (!isPdf) return false;
+        if (!isDocumentCategoryItem(doc)) return false;
       } else if (selectedCategory === 'evidencia') {
-        const isPdf = doc.category === 'documento' || doc.type.includes('pdf') || doc.name.toLowerCase().endsWith('.pdf');
-        if (isPdf) return false;
+        if (isDocumentCategoryItem(doc)) return false;
       }
 
       // 2. Filtro por autor
@@ -507,8 +576,8 @@ export default function ModuloBibliotecaArchivos() {
   // KPIs
   const stats = useMemo(() => {
     const total = documents.length;
-    const documentos = documents.filter(d => d.category === 'documento' || d.type.includes('pdf') || d.name.toLowerCase().endsWith('.pdf')).length;
-    const evidencias = documents.filter(d => !(d.category === 'documento' || d.type.includes('pdf') || d.name.toLowerCase().endsWith('.pdf'))).length;
+    const documentos = documents.filter(d => isDocumentCategoryItem(d)).length;
+    const evidencias = documents.filter(d => !isDocumentCategoryItem(d)).length;
     const totalAuthors = new Set(documents.map(d => d.author.toLowerCase())).size;
 
     return { total, documentos, evidencias, totalAuthors };
@@ -522,11 +591,9 @@ export default function ModuloBibliotecaArchivos() {
   };
 
   const getDocTypeInfo = (doc: DocumentItem) => {
-    const isPdf = doc.type.includes('pdf') || doc.name.toLowerCase().endsWith('.pdf');
-    const isImg = doc.type.includes('image') || /\.(jpe?g|png|gif|webp)$/i.test(doc.url);
-    const isVid = doc.type.includes('video') || doc.url.endsWith('.mp4');
+    const kind = getFilePreviewKind(doc);
 
-    if (isPdf) {
+    if (kind === 'pdf') {
       return {
         label: 'Documento Legal (PDF)',
         badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
@@ -534,7 +601,23 @@ export default function ModuloBibliotecaArchivos() {
         icon: FileText
       };
     }
-    if (isImg) {
+    if (kind === 'docx') {
+      return {
+        label: 'Documento Word (.docx)',
+        badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        iconBg: 'bg-indigo-50 text-indigo-600 border border-indigo-200',
+        icon: FileText
+      };
+    }
+    if (kind === 'office') {
+      return {
+        label: 'Archivo Office / Adjunto',
+        badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        iconBg: 'bg-indigo-50 text-indigo-600 border border-indigo-200',
+        icon: FileText
+      };
+    }
+    if (kind === 'image') {
       return {
         label: 'Soporte Fotográfico',
         badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -542,7 +625,7 @@ export default function ModuloBibliotecaArchivos() {
         icon: ImageIcon
       };
     }
-    if (isVid) {
+    if (kind === 'video') {
       return {
         label: 'Evidencia Video',
         badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
@@ -1120,16 +1203,18 @@ export default function ModuloBibliotecaArchivos() {
               <div className="flex items-center gap-2">
                 {!previewDoc.url.includes('supabase.co/storage') && (
                   <>
-                    <a
-                      href={previewDoc.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-bold transition-all flex items-center gap-1.5"
-                      title="Abrir en pestaña nueva"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Pestaña Nueva</span>
-                    </a>
+                    {(['pdf', 'image', 'video', 'text'] as FilePreviewKind[]).includes(getFilePreviewKind(previewDoc)) && (
+                      <a
+                        href={previewDoc.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-bold transition-all flex items-center gap-1.5"
+                        title="Abrir en pestaña nueva"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Pestaña Nueva</span>
+                      </a>
+                    )}
                     <a
                       href={previewDoc.url}
                       download={previewDoc.name}
@@ -1152,46 +1237,85 @@ export default function ModuloBibliotecaArchivos() {
 
             {/* Contenedor del Visor */}
             <div className="flex-1 bg-slate-100 p-2 sm:p-4 overflow-hidden flex items-center justify-center relative">
-              {previewDoc.url.includes('supabase.co/storage') ? (
-                <div className="max-w-lg w-full bg-white rounded-3xl border border-amber-200 shadow-lg p-6 sm:p-8 text-center space-y-4">
-                  <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
-                    <FileText className="w-7 h-7" />
+              {(() => {
+                if (previewDoc.url.includes('supabase.co/storage')) {
+                  return (
+                    <div className="max-w-lg w-full bg-white rounded-3xl border border-amber-200 shadow-lg p-6 sm:p-8 text-center space-y-4">
+                      <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
+                        <FileText className="w-7 h-7" />
+                      </div>
+                      <div className="space-y-2">
+                        <h4 className="text-base sm:text-lg font-extrabold text-slate-900">
+                          Archivo almacenado en el servidor anterior (Supabase Storage)
+                        </h4>
+                        <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                          Este adjunto histórico (<strong>{previewDoc.name}</strong>) no se perdió: sigue guardado en Supabase, pero su descarga pública quedó temporalmente pausada por la cuota gratuita mensual hasta el <strong>20 de diciembre de 2026</strong>.
+                        </p>
+                        <p className="text-xs text-slate-500 leading-relaxed">
+                          Si necesitas este archivo con urgencia hoy, el administrador puede descargarlo directamente desde <strong>Supabase Dashboard &rarr; Storage &rarr; evidencias</strong>. Los archivos nuevos subidos desde hoy ya se guardan en Neon sin bloqueo.
+                        </p>
+                      </div>
+                    </div>
+                  );
+                }
+
+                const kind = getFilePreviewKind(previewDoc);
+                if (kind === 'video') {
+                  return (
+                    <video
+                      src={previewDoc.url}
+                      controls
+                      className="max-h-full max-w-full rounded-xl shadow-md"
+                    />
+                  );
+                }
+                if (kind === 'image') {
+                  return (
+                    <img
+                      src={previewDoc.url}
+                      alt={previewDoc.name}
+                      className="max-h-full max-w-full object-contain rounded-xl shadow-md"
+                    />
+                  );
+                }
+                if (kind === 'docx') {
+                  return <DocxPreviewPanel url={previewDoc.url} fileName={previewDoc.name} />;
+                }
+                if (kind === 'pdf' || kind === 'text') {
+                  return (
+                    <iframe
+                      src={
+                        previewDoc.url.startsWith('https://romanydelgado.com/wp-content/uploads/')
+                          ? `/api/wp-pdf?url=${encodeURIComponent(previewDoc.url)}`
+                          : previewDoc.url
+                      }
+                      title={previewDoc.name}
+                      className="w-full h-full rounded-2xl border border-slate-300 shadow-sm bg-white"
+                    />
+                  );
+                }
+                return (
+                  <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 shadow-lg p-6 sm:p-8 text-center space-y-4">
+                    <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center mx-auto">
+                      <FileText className="w-7 h-7" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <h4 className="text-base font-extrabold text-slate-900">Vista previa directa no compatible</h4>
+                      <p className="text-xs text-slate-500 leading-relaxed">
+                        Este tipo de archivo ({previewDoc.name}) no se abre directamente en el navegador. Descárgalo para abrirlo en tu equipo.
+                      </p>
+                    </div>
+                    <a
+                      href={previewDoc.url}
+                      download={previewDoc.name}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold transition-colors shadow-sm"
+                    >
+                      <Download className="w-4 h-4" />
+                      Descargar {previewDoc.name}
+                    </a>
                   </div>
-                  <div className="space-y-2">
-                    <h4 className="text-base sm:text-lg font-extrabold text-slate-900">
-                      Archivo almacenado en el servidor anterior (Supabase Storage)
-                    </h4>
-                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                      Este adjunto histórico (<strong>{previewDoc.name}</strong>) no se perdió: sigue guardado en Supabase, pero su descarga pública quedó temporalmente pausada por la cuota gratuita mensual hasta el <strong>20 de diciembre de 2026</strong>.
-                    </p>
-                    <p className="text-xs text-slate-500 leading-relaxed">
-                      Si necesitas este archivo con urgencia hoy, el administrador puede descargarlo directamente desde <strong>Supabase Dashboard &rarr; Storage &rarr; evidencias</strong>. Los archivos nuevos subidos desde hoy ya se guardan en Neon sin bloqueo.
-                    </p>
-                  </div>
-                </div>
-              ) : previewDoc.type.includes('video') || previewDoc.url.endsWith('.mp4') ? (
-                <video
-                  src={previewDoc.url}
-                  controls
-                  className="max-h-full max-w-full rounded-xl shadow-md"
-                />
-              ) : previewDoc.url.startsWith('data:image') || previewDoc.type.includes('image') || /\.(jpe?g|png|gif|webp)$/i.test(previewDoc.url) ? (
-                <img 
-                  src={previewDoc.url} 
-                  alt={previewDoc.name} 
-                  className="max-h-full max-w-full object-contain rounded-xl shadow-md"
-                />
-              ) : (
-                <iframe
-                  src={
-                    previewDoc.url.startsWith('https://romanydelgado.com/wp-content/uploads/')
-                      ? `/api/wp-pdf?url=${encodeURIComponent(previewDoc.url)}`
-                      : previewDoc.url
-                  }
-                  title={previewDoc.name}
-                  className="w-full h-full rounded-2xl border border-slate-300 shadow-sm bg-white"
-                />
-              )}
+                );
+              })()}
             </div>
 
             {/* Footer con Metadatos */}

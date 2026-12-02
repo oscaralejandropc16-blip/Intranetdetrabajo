@@ -19,6 +19,9 @@ export default async function handler(req, res) {
     res.statusCode = result.status;
     if (result.status === 200) {
       res.setHeader('Content-Type', result.contentType);
+      if (/^(application\/pdf|image\/|video\/|text\/)/i.test(result.contentType || '')) {
+        res.setHeader('Content-Disposition', 'inline');
+      }
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       res.end(result.buffer);
     } else {

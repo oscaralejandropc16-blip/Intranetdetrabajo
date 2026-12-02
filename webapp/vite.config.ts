@@ -105,6 +105,9 @@ function neonDevApiPlugin(dbUrl: string): Plugin {
           res.statusCode = result.status
           if (result.status === 200 && result.buffer) {
             res.setHeader('Content-Type', result.contentType || 'application/octet-stream')
+            if (/^(application\/pdf|image\/|video\/|text\/)/i.test(result.contentType || '')) {
+              res.setHeader('Content-Disposition', 'inline')
+            }
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
             res.end(result.buffer)
           } else {
