@@ -144,8 +144,8 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
       }
     } else if (recibo.tasaBcv && recibo.moneda === 'USD') {
       const equivBs = recibo.monto * recibo.tasaBcv;
-      doc.text(`Tasa BCV: ${recibo.tasaBcv.toFixed(2)} Bs./$`, boxMontoX + 27.5, currentY + 15.2, { align: 'center' });
-      doc.text(`Equiv: ${formatMontoPdf(equivBs, 'VES')}`, boxMontoX + 27.5, currentY + 18.8, { align: 'center' });
+      doc.text(`Tasa BCV: ${recibo.tasaBcv.toFixed(2)} Bs./$`, boxMontoX + 27.5, currentY + 14.3, { align: 'center' });
+      doc.text(`Equiv: ${formatMontoPdf(equivBs, 'VES')}`, boxMontoX + 27.5, currentY + 17.4, { align: 'center' });
     } else {
       doc.text(`Método: ${recibo.metodoPago}`, boxMontoX + 27.5, currentY + 16.5, { align: 'center' });
     }

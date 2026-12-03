@@ -103,7 +103,7 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
 
     // Concepto detallado + Monto solicitado
     currentY += benefBoxH + 2.5;
-    const conceptHeight = notaTexto ? 16.5 : 21;
+    const conceptHeight = notaTexto ? 18.5 : 21.5;
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(148, 163, 184);
     doc.setLineWidth(0.25);
@@ -129,11 +129,11 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
     doc.setFontSize(6.6);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(51, 65, 85);
-    doc.text('MONTO REQUERIDO', boxMontoX + 27.5, currentY + 4, { align: 'center' });
+    doc.text('MONTO REQUERIDO', boxMontoX + 27.5, currentY + 3.8, { align: 'center' });
 
-    doc.setFontSize(12.2);
+    doc.setFontSize(12);
     doc.setTextColor(15, 23, 42);
-    doc.text(formatMontoPdf(req.monto, req.moneda), boxMontoX + 27.5, currentY + 10.2, { align: 'center' });
+    doc.text(formatMontoPdf(req.monto, req.moneda), boxMontoX + 27.5, currentY + 9.4, { align: 'center' });
 
     doc.setFontSize(6.1);
     doc.setFont('helvetica', 'normal');
@@ -144,16 +144,16 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
       doc.text(
         `ADEUDA / DIF.: $ ${req.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         boxMontoX + 27.5,
-        currentY + 15,
+        currentY + 14.8,
         { align: 'center' }
       );
     } else if (req.tasaBcv && req.moneda === 'USD' && req.tasaModo !== 'ninguna') {
       const equivBs = req.monto * req.tasaBcv;
       const rateLabel = req.tasaModo === 'mayor_valor' ? 'Ref. Mayor Tasa' : 'Tasa BCV';
-      doc.text(`${rateLabel}: ${req.tasaBcv.toFixed(2)} Bs./$`, boxMontoX + 27.5, currentY + 13.6, { align: 'center' });
-      doc.text(`Equiv: ${formatMontoPdf(equivBs, 'VES')}`, boxMontoX + 27.5, currentY + 16.4, { align: 'center' });
+      doc.text(`${rateLabel}: ${req.tasaBcv.toFixed(2)} Bs./$`, boxMontoX + 27.5, currentY + 13.0, { align: 'center' });
+      doc.text(`Equiv: ${formatMontoPdf(equivBs, 'VES')}`, boxMontoX + 27.5, currentY + 16.0, { align: 'center' });
     } else if (req.metodoPagoSugerido) {
-      doc.text(`Vía: ${req.metodoPagoSugerido}`, boxMontoX + 27.5, currentY + 15.5, { align: 'center' });
+      doc.text(`Vía: ${req.metodoPagoSugerido}`, boxMontoX + 27.5, currentY + 15.0, { align: 'center' });
     }
 
     currentY += conceptHeight + 3.2;
@@ -180,13 +180,17 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
 
     if (notaTexto) {
       currentY += 3;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.0);
+      const notaLines = doc.splitTextToSize(notaTexto, contentWidth - 11.5).slice(0, 3);
+      const reqNotaBoxH = notaLines.length >= 3 ? 14.5 : 11.5;
       doc.setFillColor(255, 255, 255);
       doc.setDrawColor(15, 23, 42);
       doc.setLineWidth(0.35);
-      doc.roundedRect(marginX + 3, currentY, contentWidth - 6, 14, 1.2, 1.2, 'FD');
+      doc.roundedRect(marginX + 3, currentY, contentWidth - 6, reqNotaBoxH, 1.2, 1.2, 'FD');
 
       doc.setFillColor(15, 23, 42);
-      doc.rect(marginX + 3, currentY, 1.6, 14, 'F');
+      doc.rect(marginX + 3, currentY, 1.6, reqNotaBoxH, 'F');
 
       doc.setFontSize(6.2);
       doc.setFont('helvetica', 'bold');
@@ -196,7 +200,7 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.0);
       doc.setTextColor(30, 41, 59);
-      doc.text(doc.splitTextToSize(notaTexto, contentWidth - 11.5).slice(0, 3), marginX + 6.5, currentY + 6.7);
+      doc.text(notaLines, marginX + 6.5, currentY + 6.7);
     }
 
     // Pie formal: Firma Emisor | Recuadro Sello Oficial | Firma Autorizada / Recibido
