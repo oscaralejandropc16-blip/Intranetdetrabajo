@@ -844,10 +844,10 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   defaultDate={formData.fecha}
                   onChange={setAjusteCambiario}
                   onValidationErrorChange={setAjusteValidationError}
-                  onApplyToDocument={({ montoUsd, tasaBcvReferencia, notaTexto }) => {
+                  onApplyToDocument={({ montoUsd, moneda, tasaBcvReferencia, notaTexto }) => {
                     setFormData(prev => ({
                       ...prev,
-                      moneda: 'USD',
+                      moneda: moneda || 'USD',
                       monto: montoUsd.toFixed(2),
                       tasaBcv: tasaBcvReferencia ? tasaBcvReferencia.toFixed(2) : prev.tasaBcv,
                       notaVisible: notaTexto,

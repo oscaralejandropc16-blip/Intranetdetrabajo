@@ -223,18 +223,21 @@ export function calcularDiferencialCambiario(input: CalculoDiferencialInput): Ca
   let notaSugerida = '';
   if (montoBs > 0 && tasaAlta > 0 && montoRealUsd > 0 && montoPactadoUsd > 0) {
     const fechaTxt = input.fechaPago ? ` el ${input.fechaPago.split('-').reverse().join('/')}` : '';
-    const pactadoTxt =
-      tasaBcv > 0
-        ? ` (monto pactado: $${formatMoneyEs(montoPactadoUsd)} • ref. BCV: ${formatMoneyEs(tasaBcv)} Bs./$)`
-        : ` (monto pactado: $${formatMoneyEs(montoPactadoUsd)})`;
-    const diffTxt =
-      diferenciaPendienteUsd > 0
-        ? ` Diferencia / saldo pendiente de pago: $${formatMoneyEs(diferenciaPendienteUsd)} USD.`
-        : ' Pago cubierto sin diferencial pendiente.';
-    notaSugerida =
-      `Pago recibido en Bs.${fechaTxt}: Bs. ${formatMoneyEs(montoBs)}${pactadoTxt}. ` +
-      `Valor real aplicado según ${referenciaPhrase} (${formatMoneyEs(tasaAlta)} Bs./$): $${formatMoneyEs(montoRealUsd)} USD.` +
-      diffTxt;
+    const bcvNote = tasaBcv > 0 ? `; ref. BCV: ${formatMoneyEs(tasaBcv)} Bs./$` : '';
+    const creditoTxt =
+      `valor real acreditado según ${referenciaPhrase} de ${formatMoneyEs(tasaAlta)} Bs./$: ` +
+      `$${formatMoneyEs(montoRealUsd)} USD sobre $${formatMoneyEs(montoPactadoUsd)} USD pactados${bcvNote}`;
+
+    if (diferenciaPendienteUsd > 0) {
+      notaSugerida =
+        `Abono recibido en Bs.${fechaTxt}: Bs. ${formatMoneyEs(montoBs)} (${creditoTxt}). ` +
+        `El cliente queda adeudando un saldo pendiente por pagar de $${formatMoneyEs(diferenciaPendienteUsd)} USD ` +
+        `(aprox. Bs. ${formatMoneyEs(diferenciaPendienteBs)}).`;
+    } else {
+      notaSugerida =
+        `Pago recibido en Bs.${fechaTxt}: Bs. ${formatMoneyEs(montoBs)} (${creditoTxt}). ` +
+        `Monto pactado cubierto en su totalidad sin saldo pendiente.`;
+    }
   }
 
   return {

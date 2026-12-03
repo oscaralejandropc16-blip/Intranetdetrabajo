@@ -172,16 +172,17 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
       doc.setFillColor(255, 251, 235);
       doc.setDrawColor(245, 158, 11);
       doc.setLineWidth(0.25);
-      doc.roundedRect(marginX + 3, currentY, contentWidth - 6, 11, 1.2, 1.2, 'FD');
+      doc.roundedRect(marginX + 3, currentY, contentWidth - 6, 14, 1.2, 1.2, 'FD');
 
       doc.setFontSize(6.2);
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(146, 64, 14);
-      doc.text('NOTA / OBSERVACIÓN DE CÁLCULO:', marginX + 5, currentY + 3.5);
+      doc.text('NOTA / CONSTANCIA DE CÁLCULO:', marginX + 5, currentY + 3.4);
 
       doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.0);
       doc.setTextColor(120, 53, 15);
-      doc.text(doc.splitTextToSize(notaTexto, contentWidth - 12).slice(0, 2), marginX + 5, currentY + 7);
+      doc.text(doc.splitTextToSize(notaTexto, contentWidth - 10).slice(0, 3), marginX + 5, currentY + 6.7);
     }
 
     // Pie formal: Firma Emisor | Recuadro Sello Oficial | Firma Autorizada / Recibido

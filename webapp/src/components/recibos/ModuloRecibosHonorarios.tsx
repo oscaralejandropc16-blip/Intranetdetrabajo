@@ -565,6 +565,41 @@ export default function ModuloRecibosHonorarios({
     setFormData(prev => ({ ...prev, concepto: conceptoText }));
   };
 
+  // Cambiar moneda conservando métodos bancarios (Pago Móvil / Transferencia) y sincronizando ajuste
+  const handleChangeMoneda = (targetMoneda: 'USD' | 'VES') => {
+    setFormData(prev => {
+      const cashForTarget: MetodoPagoCliente =
+        targetMoneda === 'USD' ? 'Efectivo Divisas ($)' : 'Efectivo Bolívares (Bs.)';
+      const cashToSwap: MetodoPagoCliente =
+        targetMoneda === 'USD' ? 'Efectivo Bolívares (Bs.)' : 'Efectivo Divisas ($)';
+      const newMetodo: MetodoPagoCliente =
+        prev.metodoPago === cashToSwap ? cashForTarget : prev.metodoPago;
+      const isCash = newMetodo === cashForTarget;
+
+      let nextMonto = prev.monto;
+      if (ajusteCambiario?.activo) {
+        const parsed = parseFloat(String(prev.monto || '').replace(',', '.'));
+        if (targetMoneda === 'USD' && ajusteCambiario.montoRealUsd > 0) {
+          if (!prev.monto.trim() || Math.abs(parsed - ajusteCambiario.montoBolivaresPagado) < 0.02) {
+            nextMonto = ajusteCambiario.montoRealUsd.toFixed(2);
+          }
+        } else if (targetMoneda === 'VES' && ajusteCambiario.montoBolivaresPagado > 0) {
+          if (!prev.monto.trim() || Math.abs(parsed - ajusteCambiario.montoRealUsd) < 0.02) {
+            nextMonto = ajusteCambiario.montoBolivaresPagado.toFixed(2);
+          }
+        }
+      }
+
+      return {
+        ...prev,
+        moneda: targetMoneda,
+        monto: nextMonto,
+        metodoPago: newMetodo,
+        ...(isCash ? { bancoDestino: '', referenciaPago: '' } : {}),
+      };
+    });
+  };
+
   // Forma de pago en efectivo físico (divisas o bolívares)
   const isEfectivo = formData.metodoPago === 'Efectivo Divisas ($)' || formData.metodoPago === 'Efectivo Bolívares (Bs.)';
 
@@ -1238,17 +1273,7 @@ export default function ModuloRecibosHonorarios({
                       <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 rounded-xl border border-slate-200">
                         <button
                           type="button"
-                          onClick={() => setFormData(prev => {
-                            const currentMetodo = prev.metodoPago as string;
-                            const newMetodo: MetodoPagoCliente = currentMetodo === 'Pago Móvil' || currentMetodo === 'Efectivo Bolívares (Bs.)' ? 'Efectivo Divisas ($)' : prev.metodoPago;
-                            const isCash = newMetodo === 'Efectivo Divisas ($)' || newMetodo === 'Efectivo Bolívares (Bs.)';
-                            return {
-                              ...prev,
-                              moneda: 'USD',
-                              metodoPago: newMetodo,
-                              ...(isCash ? { bancoDestino: '', referenciaPago: '' } : {})
-                            };
-                          })}
+                          onClick={() => handleChangeMoneda('USD')}
                           className={`py-2 px-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 ${formData.moneda === 'USD'
                             ? 'bg-emerald-600 text-white shadow-xs font-black'
                             : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
@@ -1259,17 +1284,7 @@ export default function ModuloRecibosHonorarios({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setFormData(prev => {
-                            const currentMetodo = prev.metodoPago as string;
-                            const newMetodo: MetodoPagoCliente = currentMetodo === 'Efectivo Divisas ($)' || currentMetodo === 'Zelle' ? 'Pago Móvil' : prev.metodoPago;
-                            const isCash = newMetodo === 'Efectivo Divisas ($)' || newMetodo === 'Efectivo Bolívares (Bs.)';
-                            return {
-                              ...prev,
-                              moneda: 'VES',
-                              metodoPago: newMetodo,
-                              ...(isCash ? { bancoDestino: '', referenciaPago: '' } : {})
-                            };
-                          })}
+                          onClick={() => handleChangeMoneda('VES')}
                           className={`py-2 px-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 ${formData.moneda === 'VES'
                             ? 'bg-blue-600 text-white shadow-xs font-black'
                             : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
@@ -1317,14 +1332,18 @@ export default function ModuloRecibosHonorarios({
                           <>
                             <option value="Efectivo Divisas ($)">Efectivo Divisas ($)</option>
                             <option value="Zelle">Zelle</option>
-                            <option value="Transferencia Bancaria">Transferencia Internacional</option>
-                            <option value="Otro">Otro medio en divisas</option>
+                            <option value="Pago Móvil">Pago Móvil (Bs.)</option>
+                            <option value="Transferencia Bancaria">Transferencia Bancaria</option>
+                            <option value="Efectivo Bolívares (Bs.)">Efectivo Bolívares (Bs.)</option>
+                            <option value="Otro">Otro medio de pago</option>
                           </>
                         ) : (
                           <>
                             <option value="Pago Móvil">Pago Móvil</option>
                             <option value="Transferencia Bancaria">Transferencia Bancaria (Bs.)</option>
                             <option value="Efectivo Bolívares (Bs.)">Efectivo Bolívares (Bs.)</option>
+                            <option value="Efectivo Divisas ($)">Efectivo Divisas ($)</option>
+                            <option value="Zelle">Zelle</option>
                             <option value="Otro">Otro medio en Bs.</option>
                           </>
                         )}
@@ -1431,10 +1450,10 @@ export default function ModuloRecibosHonorarios({
                     defaultDate={formData.fecha}
                     onChange={setAjusteCambiario}
                     onValidationErrorChange={setAjusteValidationError}
-                    onApplyToDocument={({ montoUsd, tasaBcvReferencia, notaTexto }) => {
+                    onApplyToDocument={({ montoUsd, moneda, tasaBcvReferencia, notaTexto }) => {
                       setFormData(prev => ({
                         ...prev,
-                        moneda: 'USD',
+                        moneda: moneda || 'USD',
                         monto: montoUsd.toFixed(2),
                         tasaBcv: tasaBcvReferencia ? tasaBcvReferencia.toFixed(2) : prev.tasaBcv,
                         notasInternas: notaTexto,
@@ -1580,7 +1599,10 @@ export default function ModuloRecibosHonorarios({
                     {ajusteCambiario?.activo && ajusteCambiario.montoBolivaresPagado > 0 ? (
                       <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
                         <span className="inline-block text-[11px] font-bold text-slate-700 bg-white border border-slate-200 px-2.5 py-0.5 rounded-full">
-                          Pagado: Bs. {ajusteCambiario.montoBolivaresPagado.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {formData.moneda === 'VES'
+                            ? `Valor Real: $ ${ajusteCambiario.montoRealUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`
+                            : `Pagado: Bs. ${ajusteCambiario.montoBolivaresPagado.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                          }
                         </span>
                         {ajusteCambiario.diferenciaPendienteUsd > 0 && (
                           <span className="inline-block text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">

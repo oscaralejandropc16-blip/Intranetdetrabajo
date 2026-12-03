@@ -126,16 +126,18 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
     doc.setTextColor(71, 85, 105);
     if (recibo.ajusteCambiario?.activo) {
       doc.text(
-        `Pagado Bs. ${formatMontoPdf(recibo.ajusteCambiario.montoBolivaresPagado, 'VES').replace('Bs. ', '')}`,
+        recibo.moneda === 'VES'
+          ? `Valor Real: $ ${recibo.ajusteCambiario.montoRealUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`
+          : `Pagado Bs. ${formatMontoPdf(recibo.ajusteCambiario.montoBolivaresPagado, 'VES').replace('Bs. ', '')}`,
         boxMontoX + 27.5,
         currentY + 14.3,
         { align: 'center' }
       );
       if (recibo.ajusteCambiario.diferenciaPendienteUsd > 0) {
         doc.setFont('helvetica', 'bold');
-        doc.setTextColor(180, 83, 9);
+        doc.setTextColor(185, 28, 28);
         doc.text(
-          `Saldo Dif.: $ ${recibo.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2 })}`,
+          `ADEUDA / SALDO: $ ${recibo.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
           boxMontoX + 27.5,
           currentY + 17.6,
           { align: 'center' }
@@ -173,24 +175,45 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
     if (recibo.referenciaPago) detallePago += ` • Ref: ${recibo.referenciaPago}`;
     doc.text(detallePago.slice(0, 95), marginX + 37, currentY);
 
-    // Nota de diferencial cambiario / nota visible
+    // Nota de diferencial cambiario / constancia de saldo pendiente
     if (notaTexto) {
       currentY += 3;
+      const tieneSaldoPendiente = Boolean(
+        recibo.ajusteCambiario?.activo && recibo.ajusteCambiario.diferenciaPendienteUsd > 0
+      );
+      const notaBoxH = 14.5;
       doc.setFillColor(255, 251, 235);
       doc.setDrawColor(245, 158, 11);
       doc.setLineWidth(0.25);
-      doc.roundedRect(marginX + 3, currentY, contentWidth - 6, 11.5, 1.2, 1.2, 'FD');
+      doc.roundedRect(marginX + 3, currentY, contentWidth - 6, notaBoxH, 1.2, 1.2, 'FD');
 
-      doc.setFontSize(6.3);
+      doc.setFontSize(6.2);
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(146, 64, 14);
-      doc.text('NOTA / DIFERENCIAL DE PAGO:', marginX + 5, currentY + 3.6);
+      doc.text(
+        tieneSaldoPendiente
+          ? 'CONSTANCIA DE PAGO PARCIAL Y SALDO PENDIENTE:'
+          : 'NOTA / REFERENCIA DE PAGO:',
+        marginX + 5,
+        currentY + 3.5
+      );
+
+      if (tieneSaldoPendiente && recibo.ajusteCambiario) {
+        doc.setTextColor(185, 28, 28);
+        doc.text(
+          `QUEDA DEBIENDO: $ ${recibo.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`,
+          pageWidth - marginX - 5,
+          currentY + 3.5,
+          { align: 'right' }
+        );
+      }
 
       doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.1);
       doc.setTextColor(120, 53, 15);
-      const notaLines = doc.splitTextToSize(notaTexto, contentWidth - 12).slice(0, 2);
-      doc.text(notaLines, marginX + 5, currentY + 7.2);
-      currentY += 13;
+      const notaLines = doc.splitTextToSize(notaTexto, contentWidth - 10).slice(0, 3);
+      doc.text(notaLines, marginX + 5, currentY + 7);
+      currentY += notaBoxH + 1.5;
     } else {
       currentY += 5.5;
     }

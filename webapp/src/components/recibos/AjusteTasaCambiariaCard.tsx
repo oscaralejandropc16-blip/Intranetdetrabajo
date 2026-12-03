@@ -16,6 +16,7 @@ interface AjusteTasaCambiariaCardProps {
   onValidationErrorChange?: (errorMsg: string | null) => void;
   onApplyToDocument: (params: {
     montoUsd: number;
+    moneda?: 'USD' | 'VES';
     tasaBcvReferencia?: number;
     notaTexto: string;
     fechaPago?: string;
@@ -183,16 +184,20 @@ export default function AjusteTasaCambiariaCard({
     }
   };
 
-  const handleApplyAmount = (targetAmount: number, label: string) => {
+  const handleApplyAmount = (targetAmount: number, label: string, targetMoneda: 'USD' | 'VES' = 'USD') => {
     if (!ajusteObjeto || targetAmount <= 0) return;
     onApplyToDocument({
       montoUsd: targetAmount,
+      moneda: targetMoneda,
       tasaBcvReferencia: tasaBcvReferencia > 0 ? tasaBcvReferencia : undefined,
       notaTexto: calculo.notaSugerida,
       fechaPago,
       ajuste: ajusteObjeto,
     });
-    setAppliedNotice(`Aplicado (${label}): $ ${formatMoneyEs(targetAmount)} USD + nota al documento.`);
+    const amountTxt = targetMoneda === 'VES'
+      ? `Bs. ${formatMoneyEs(targetAmount)}`
+      : `$ ${formatMoneyEs(targetAmount)} USD`;
+    setAppliedNotice(`Aplicado (${label}): ${amountTxt} + nota al documento.`);
     setTimeout(() => setAppliedNotice(''), 4000);
   };
 
@@ -381,14 +386,24 @@ export default function AjusteTasaCambiariaCard({
 
               <div className="flex flex-wrap items-center gap-2">
                 {mode === 'recibo' ? (
-                  <button
-                    type="button"
-                    onClick={() => handleApplyAmount(calculo.montoRealUsd, 'Valor Real')}
-                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
-                  >
-                    <ArrowRightLeft className="w-3.5 h-3.5" />
-                    <span>Aplicar Valor Real ($ {formatMoneyEs(calculo.montoRealUsd)}) y Nota al Recibo</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyAmount(calculo.montoRealUsd, 'Valor Real USD', 'USD')}
+                      className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
+                    >
+                      <ArrowRightLeft className="w-3.5 h-3.5" />
+                      <span>Aplicar Valor Real en USD ($ {formatMoneyEs(calculo.montoRealUsd)})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyAmount(montoBolivaresPagado, 'Pago en Bs.', 'VES')}
+                      className="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-900 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <ArrowRightLeft className="w-3.5 h-3.5" />
+                      <span>O dejar Recibo en Bs. (Bs. {formatMoneyEs(montoBolivaresPagado)})</span>
+                    </button>
+                  </>
                 ) : (
                   <>
                     <button
