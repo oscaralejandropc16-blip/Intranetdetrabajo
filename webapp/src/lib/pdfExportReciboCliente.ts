@@ -180,7 +180,10 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
       const tieneSaldoPendiente = Boolean(
         recibo.ajusteCambiario?.activo && recibo.ajusteCambiario.diferenciaPendienteUsd > 0
       );
-      const notaBoxH = 14.5;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.1);
+      const notaLines = doc.splitTextToSize(notaTexto, contentWidth - 11.5).slice(0, 3);
+      const notaBoxH = notaLines.length >= 3 ? 15 : 12.5;
       doc.setFillColor(255, 255, 255);
       doc.setDrawColor(15, 23, 42);
       doc.setLineWidth(0.35);
@@ -198,7 +201,7 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
           ? 'CONSTANCIA DE PAGO PARCIAL Y SALDO PENDIENTE:'
           : 'NOTA / REFERENCIA DE PAGO:',
         marginX + 6.5,
-        currentY + 3.5
+        currentY + 3.6
       );
 
       if (tieneSaldoPendiente && recibo.ajusteCambiario) {
@@ -206,7 +209,7 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
         doc.text(
           `QUEDA DEBIENDO: $ ${recibo.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`,
           pageWidth - marginX - 5,
-          currentY + 3.5,
+          currentY + 3.6,
           { align: 'right' }
         );
       }
@@ -214,9 +217,9 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.1);
       doc.setTextColor(30, 41, 59);
-      const notaLines = doc.splitTextToSize(notaTexto, contentWidth - 11.5).slice(0, 3);
-      doc.text(notaLines, marginX + 6.5, currentY + 7);
-      currentY += notaBoxH + 1.5;
+      doc.text(notaLines, marginX + 6.5, currentY + 7.2);
+      // +4.2mm porque en jsPDF text() usa la línea base del texto
+      currentY += notaBoxH + 4.2;
     } else {
       currentY += 5.5;
     }
