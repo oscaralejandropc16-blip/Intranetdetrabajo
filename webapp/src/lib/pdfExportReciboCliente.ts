@@ -4,6 +4,7 @@ import {
   drawCorporateVoucherHeader,
   formatMontoPdf,
   getCorporateLogoBase64,
+  getSocioFirmanteAssets,
   numeroALetrasPdf,
   triggerPdfDownload,
 } from './pdfCorporateHeader';
@@ -13,7 +14,10 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 14;
   const contentWidth = pageWidth - marginX * 2;
-  const logoBase64 = await getCorporateLogoBase64('empresa');
+  const [logoBase64, firmante] = await Promise.all([
+    getCorporateLogoBase64('empresa'),
+    getSocioFirmanteAssets(recibo.abogadoReceptor),
+  ]);
 
   const notaTexto = (recibo.ajusteCambiario?.activo && recibo.ajusteCambiario.notaDiferencia)
     ? recibo.ajusteCambiario.notaDiferencia
@@ -237,6 +241,23 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
     const signColWidth = (contentWidth - 30) / 2;
 
     const sign1X = marginX + 10;
+    const signCenterX = sign1X + signColWidth / 2;
+
+    if (firmante) {
+      try {
+        if (firmante.firmaBase64) {
+          const sigH = 12.6;
+          const sigW = sigH * firmante.firmaRatio;
+          doc.addImage(firmante.firmaBase64, 'PNG', signCenterX - sigW / 2 - 7, signY - 12.0, sigW, sigH);
+        }
+        if (firmante.selloBase64) {
+          const sealH = 14.5;
+          const sealW = sealH * firmante.selloRatio;
+          doc.addImage(firmante.selloBase64, 'PNG', signCenterX + 5.5, signY - 13.8, sealW, sealH);
+        }
+      } catch {}
+    }
+
     doc.setDrawColor(148, 163, 184);
     doc.setLineWidth(0.3);
     doc.line(sign1X, signY, sign1X + signColWidth, signY);
@@ -244,12 +265,19 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
     doc.setFontSize(7.3);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
-    doc.text('POR ROMÁN & DELGADO C.A.', sign1X + signColWidth / 2, signY + 3.8, { align: 'center' });
+    doc.text('POR ROMÁN & DELGADO C.A.', signCenterX, signY + 3.8, { align: 'center' });
 
-    doc.setFontSize(6.3);
+    doc.setFontSize(6.2);
     doc.setFont('helvetica', 'normal');
-    doc.setTextColor(100, 116, 139);
-    doc.text(`Abg. Receptor: ${recibo.abogadoReceptor}`, sign1X + signColWidth / 2, signY + 7.2, { align: 'center' });
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+      firmante
+        ? `${firmante.nombreCompleto} • I.P.S.A. N° ${firmante.ipsa}`
+        : `Abg. Receptor: ${recibo.abogadoReceptor}`,
+      signCenterX,
+      signY + 7.2,
+      { align: 'center' }
+    );
 
     const sign2X = pageWidth - marginX - signColWidth - 10;
     doc.line(sign2X, signY, sign2X + signColWidth, signY);

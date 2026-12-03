@@ -1,5 +1,8 @@
 import type { jsPDF } from 'jspdf';
 import type { TipoLogoDocumento } from '../types/recibos';
+import firmaVictorUrl from '../assets/firmas/firma_victor.png';
+import firmaLuisUrl from '../assets/firmas/firma_luis.png';
+import selloRdUrl from '../assets/firmas/sello_rd.png';
 
 export const EMPRESA_CORPORATE_INFO = {
   razonSocial: 'ROMÁN & DELGADO C.A.',
@@ -7,6 +10,132 @@ export const EMPRESA_CORPORATE_INFO = {
   direccion: 'Centro Comercial Multicentro Paseo El Parral, 4 Avenidas de Prebo, piso 8, oficina 86D, Valencia.',
   contacto: 'contacto@romanydelgado.com',
 };
+
+export type SocioFirmanteId = 'victor' | 'luis';
+
+export interface SocioFirmanteAssets {
+  id: SocioFirmanteId;
+  nombreCompleto: string;
+  nombreCorto: string;
+  ipsa: string;
+  firmaBase64: string | null;
+  selloBase64: string | null;
+  firmaRatio: number; // width / height
+  selloRatio: number; // width / height
+}
+
+const SOCIOS_CONFIG: Record<SocioFirmanteId, { nombreCompleto: string; nombreCorto: string; ipsa: string; firmaUrl: string }> = {
+  victor: {
+    nombreCompleto: 'Dr. Víctor Alfonso Román Acosta',
+    nombreCorto: 'Dr. Víctor A. Román A.',
+    ipsa: '141.841',
+    firmaUrl: firmaVictorUrl,
+  },
+  luis: {
+    nombreCompleto: 'Dr. Luis Martin Delgado Niño',
+    nombreCorto: 'Dr. Luis M. Delgado N.',
+    ipsa: '297.554',
+    firmaUrl: firmaLuisUrl,
+  },
+};
+
+export function detectSocioFirmante(nameOrEmail?: string | null): SocioFirmanteId | null {
+  if (!nameOrEmail) return null;
+  const norm = String(nameOrEmail)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  if (!norm) return null;
+
+  // Nunca confundir empleadas (p. ej. Carmen Luisa o Carmen Delgado) con los socios directores
+  const employeeMarkers = ['carmen', 'mariela', 'hector', 'david', 'doris', 'castillo'];
+  if (employeeMarkers.some(m => norm.includes(m))) {
+    return null;
+  }
+
+  if (norm.includes('victor') || /\broman\b/.test(norm)) {
+    return 'victor';
+  }
+  if (norm === 'info@romanydelgado.com' || /\bluis\b/.test(norm) || norm.startsWith('luis') || /\bdelgado\b/.test(norm)) {
+    return 'luis';
+  }
+  return null;
+}
+
+const cachedPngAssets = new Map<string, { dataUrl: string; ratio: number }>();
+
+async function loadRawPngAsDataUrl(srcPath: string): Promise<{ dataUrl: string; ratio: number } | null> {
+  const existing = cachedPngAssets.get(srcPath);
+  if (existing) return existing;
+
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), 1500);
+    try {
+      const img = new Image();
+      img.onload = () => {
+        clearTimeout(timer);
+        try {
+          const w = img.naturalWidth || img.width || 200;
+          const h = img.naturalHeight || img.height || 100;
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, w, h);
+            const entry = { dataUrl: canvas.toDataURL('image/png'), ratio: w / Math.max(1, h) };
+            cachedPngAssets.set(srcPath, entry);
+            resolve(entry);
+            return;
+          }
+        } catch (e) {
+          console.warn('No se pudo cargar PNG de firma/sello:', e);
+        }
+        resolve(null);
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        resolve(null);
+      };
+      img.src = srcPath;
+    } catch {
+      clearTimeout(timer);
+      resolve(null);
+    }
+  });
+}
+
+export async function getSocioFirmanteAssets(docAuthorName?: string): Promise<SocioFirmanteAssets | null> {
+  let activeName = '';
+  let activeEmail = '';
+  try {
+    activeName = localStorage.getItem('rd_user_name') || '';
+    activeEmail = localStorage.getItem('rd_user_email') || '';
+  } catch {}
+
+  const activeSocio = detectSocioFirmante(activeName) || detectSocioFirmante(activeEmail);
+  const docSocio = detectSocioFirmante(docAuthorName);
+  const socioId = activeSocio || docSocio;
+  if (!socioId) return null;
+
+  const cfg = SOCIOS_CONFIG[socioId];
+  const [firmaLoaded, selloLoaded] = await Promise.all([
+    loadRawPngAsDataUrl(cfg.firmaUrl),
+    loadRawPngAsDataUrl(selloRdUrl),
+  ]);
+
+  return {
+    id: socioId,
+    nombreCompleto: cfg.nombreCompleto,
+    nombreCorto: cfg.nombreCorto,
+    ipsa: cfg.ipsa,
+    firmaBase64: firmaLoaded?.dataUrl || null,
+    selloBase64: selloLoaded?.dataUrl || null,
+    firmaRatio: firmaLoaded?.ratio || 1.6,
+    selloRatio: selloLoaded?.ratio || 0.89,
+  };
+}
 
 const cachedLogos: Partial<Record<TipoLogoDocumento, string>> = {};
 

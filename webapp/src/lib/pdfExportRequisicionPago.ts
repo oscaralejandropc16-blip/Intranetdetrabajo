@@ -5,6 +5,7 @@ import {
   EMPRESA_CORPORATE_INFO,
   formatMontoPdf,
   getCorporateLogoBase64,
+  getSocioFirmanteAssets,
   numeroALetrasPdf,
   triggerPdfDownload,
 } from './pdfCorporateHeader';
@@ -15,7 +16,10 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
   const marginX = 14;
   const contentWidth = pageWidth - marginX * 2;
   const logoTipo = req.logoTipo || 'empresa';
-  const logoBase64 = await getCorporateLogoBase64(logoTipo);
+  const [logoBase64, firmante] = await Promise.all([
+    getCorporateLogoBase64(logoTipo),
+    getSocioFirmanteAssets(req.emisorNombre),
+  ]);
 
   const notaTexto = (req.ajusteCambiario?.activo && req.ajusteCambiario.notaDiferencia)
     ? req.ajusteCambiario.notaDiferencia
@@ -209,17 +213,32 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
 
     // 1. Firma Solicitante / Emisor
     const f1X = marginX + 6;
+    const f1CenterX = f1X + colW / 2;
+    if (firmante?.firmaBase64) {
+      try {
+        const sigH = 12.2;
+        const sigW = sigH * firmante.firmaRatio;
+        doc.addImage(firmante.firmaBase64, 'PNG', f1CenterX - sigW / 2, bottomAreaTop + 13 - 11.4, sigW, sigH);
+      } catch {}
+    }
     doc.setDrawColor(148, 163, 184);
     doc.setLineWidth(0.3);
     doc.line(f1X, bottomAreaTop + 13, f1X + colW, bottomAreaTop + 13);
     doc.setFontSize(7);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
-    doc.text('POR ROMÁN & DELGADO C.A.', f1X + colW / 2, bottomAreaTop + 16.5, { align: 'center' });
-    doc.setFontSize(6);
+    doc.text('POR ROMÁN & DELGADO C.A.', f1CenterX, bottomAreaTop + 16.5, { align: 'center' });
+    doc.setFontSize(5.7);
     doc.setFont('helvetica', 'normal');
-    doc.setTextColor(100, 116, 139);
-    doc.text(`Solicita / Autoriza: ${req.emisorNombre}`, f1X + colW / 2, bottomAreaTop + 19.8, { align: 'center' });
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+      firmante
+        ? `${firmante.nombreCorto} • IPSA ${firmante.ipsa}`
+        : `Solicita / Autoriza: ${req.emisorNombre}`,
+      f1CenterX,
+      bottomAreaTop + 19.8,
+      { align: 'center' }
+    );
 
     // 2. Espacio formal de Sello
     const sealW = 42;
@@ -228,13 +247,21 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
     doc.setLineDashPattern([1.2, 1.2], 0);
     doc.roundedRect(sealX, bottomAreaTop + 1, sealW, 19, 1.5, 1.5);
     doc.setLineDashPattern([], 0);
-    doc.setFontSize(6.2);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(71, 85, 105);
-    doc.text('SELLO OFICIAL', sealX + sealW / 2, bottomAreaTop + 10.5, { align: 'center' });
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(5.4);
-    doc.text('ROMÁN & DELGADO C.A.', sealX + sealW / 2, bottomAreaTop + 13.8, { align: 'center' });
+    if (firmante?.selloBase64) {
+      try {
+        const stampH = 16.4;
+        const stampW = stampH * firmante.selloRatio;
+        doc.addImage(firmante.selloBase64, 'PNG', sealX + (sealW - stampW) / 2, bottomAreaTop + 2.3, stampW, stampH);
+      } catch {}
+    } else {
+      doc.setFontSize(6.2);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(71, 85, 105);
+      doc.text('SELLO OFICIAL', sealX + sealW / 2, bottomAreaTop + 10.5, { align: 'center' });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(5.4);
+      doc.text('ROMÁN & DELGADO C.A.', sealX + sealW / 2, bottomAreaTop + 13.8, { align: 'center' });
+    }
 
     // 3. Firma Aprobación / Beneficiario
     const f2X = pageWidth - marginX - colW - 6;
