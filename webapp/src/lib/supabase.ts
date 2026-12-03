@@ -83,6 +83,9 @@ const WRITE_ACTIONS = new Set([
   'delete',
   'emit_recibo_honorario',
   'delete_recibo_honorario',
+  'emit_requisicion_pago',
+  'delete_requisicion_pago',
+  'update_requisicion_estado',
 ]);
 
 async function postDbRequest<T = any>(body: Record<string, unknown>, timeoutMs = 0): Promise<DbResponse<T>> {

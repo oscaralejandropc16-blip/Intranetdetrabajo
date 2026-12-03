@@ -641,14 +641,64 @@ function normalizeResponseRow(row, tableMeta) {
   return out;
 }
 
-function formatCorrelativoCode(year, seq) {
-  return `RD-REC-${year}-${String(seq).padStart(3, '0')}`;
+const FINANCE_SERIES_CONFIG = {
+  honorarios: {
+    prefix: 'RD-REC',
+    counterTitlePrefix: 'CORRELATIVO_RECIBOS_',
+    counterCategory: 'correlativo_honorario',
+    itemCategory: 'recibo_honorario',
+    numberField: 'numeroRecibo',
+    payloadKey: 'recibo',
+    listKey: 'recibos',
+    personField: 'clienteNombre',
+    idNumberField: 'clienteCedula',
+    requireIdNumber: true,
+    authorField: 'abogadoReceptor',
+    typeField: 'tipoRecibo',
+    defaultTag: 'recibo',
+    counterTags: ['correlativo', 'honorarios'],
+    defaultAuthor: 'Román & Delgado',
+  },
+  requisiciones: {
+    prefix: 'RD-REQ',
+    counterTitlePrefix: 'CORRELATIVO_REQUISICIONES_',
+    counterCategory: 'correlativo_requisicion',
+    itemCategory: 'requisicion_pago',
+    numberField: 'numeroRequisicion',
+    payloadKey: 'requisicion',
+    listKey: 'requisiciones',
+    personField: 'beneficiarioNombre',
+    idNumberField: 'beneficiarioCedulaRif',
+    requireIdNumber: false,
+    authorField: 'emisorNombre',
+    typeField: 'conceptoCategoria',
+    defaultTag: 'requisicion',
+    counterTags: ['correlativo', 'requisiciones'],
+    defaultAuthor: 'Jefatura Román & Delgado',
+  },
+};
+
+function formatSeriesCode(seriesCfg, year, seq) {
+  return `${seriesCfg.prefix}-${year}-${String(seq).padStart(3, '0')}`;
 }
 
-async function computeHonorariosSeqState(queryFn, rawYear) {
+function parseDocYear(rawDoc, rawYear, rawCode, prefix) {
+  let targetYear = Number(rawYear) || 0;
+  const codeCandidate = String(rawCode || rawDoc || '').trim();
+  if (!targetYear && codeCandidate) {
+    const m = codeCandidate.match(new RegExp(`^${prefix}-(\\d{4})-`, 'i'));
+    if (m) targetYear = parseInt(m[1], 10);
+  }
+  if (!targetYear || targetYear < 2000 || targetYear > 2100) {
+    targetYear = new Date().getFullYear();
+  }
+  return targetYear;
+}
+
+async function computeSeriesSeqState(queryFn, rawYear, seriesCfg = FINANCE_SERIES_CONFIG.honorarios) {
   const targetYear = Number(rawYear) || new Date().getFullYear();
-  const prefix = `RD-REC-${targetYear}-`;
-  const correlativoTitulo = `CORRELATIVO_RECIBOS_${targetYear}`;
+  const prefix = `${seriesCfg.prefix}-${targetYear}-`;
+  const correlativoTitulo = `${seriesCfg.counterTitlePrefix}${targetYear}`;
 
   const counterRows = await queryFn(
     `SELECT id, contenido, created_at
@@ -656,7 +706,7 @@ async function computeHonorariosSeqState(queryFn, rawYear) {
      WHERE categoria = $1 AND titulo = $2
      ORDER BY created_at DESC
      LIMIT 10`,
-    ['correlativo_honorario', correlativoTitulo]
+    [seriesCfg.counterCategory, correlativoTitulo]
   );
 
   let storedLastSeq = 0;
@@ -677,8 +727,8 @@ async function computeHonorariosSeqState(queryFn, rawYear) {
     }
   }
 
-  const titlePattern = `^RD-REC-${targetYear}-([0-9]{1,9})`;
-  const jsonPattern = `"numeroRecibo"\\s*:\\s*"RD-REC-${targetYear}-([0-9]{1,9})"`;
+  const titlePattern = `^${seriesCfg.prefix}-${targetYear}-([0-9]{1,9})`;
+  const jsonPattern = `"${seriesCfg.numberField}"\\s*:\\s*"${seriesCfg.prefix}-${targetYear}-([0-9]{1,9})"`;
   const maxRows = await queryFn(
     `SELECT COALESCE(MAX(
        GREATEST(
@@ -688,14 +738,13 @@ async function computeHonorariosSeqState(queryFn, rawYear) {
      ), 0)::int AS max_seq
      FROM public.investigaciones_kant
      WHERE categoria = $1`,
-    ['recibo_honorario', titlePattern, jsonPattern]
+    [seriesCfg.itemCategory, titlePattern, jsonPattern]
   );
 
   const maxExistingSeq = Number(maxRows?.[0]?.max_seq) || 0;
 
-  // Usar el mayor correlativo entre recibos vigentes para que al anular el último recibo
-  // (ej. pruebas o errores recién emitidos) el correlativo retroceda sin dejar huecos finales,
-  // manteniendo sin cambios los números posteriores si se anula uno intermedio.
+  // Usar el mayor correlativo entre documentos vigentes para que al anular el último
+  // el correlativo retroceda sin dejar huecos finales ni modificar los ya emitidos.
   const currentMax = maxExistingSeq;
   return {
     year: targetYear,
@@ -722,7 +771,7 @@ async function insertInvestigacionesRow(queryFn, colInfoMap, rowObj, returning =
   return await queryFn(query, params);
 }
 
-async function updateHonorariosCounterRow(queryFn, colInfoMap, counterRowId, counterJson, autor, nowIso) {
+async function updateSeriesCounterRow(queryFn, colInfoMap, counterRowId, counterJson, autor, nowIso) {
   const fields = { contenido: counterJson };
   if (colInfoMap?.autor) fields.autor = autor;
   if (colInfoMap?.created_at) fields.created_at = nowIso;
@@ -737,30 +786,111 @@ async function updateHonorariosCounterRow(queryFn, colInfoMap, counterRowId, cou
   await queryFn(query, params);
 }
 
-async function handleEmitReciboHonorario(sql, dbUrl, body) {
-  const rawRecibo = body?.recibo;
-  if (!rawRecibo || typeof rawRecibo !== 'object') {
-    return { status: 400, body: { data: null, error: { message: 'Datos del recibo inválidos o vacíos.' } } };
+async function handleLoadFinanceSeriesData(sql, body, seriesCfg) {
+  const targetYear = Number(body?.year) || new Date().getFullYear();
+  const prefix = `${seriesCfg.prefix}-${targetYear}-`;
+  const correlativoTitulo = `${seriesCfg.counterTitlePrefix}${targetYear}`;
+
+  await sql.query(
+    `SELECT id, contenido, created_at
+     FROM public.investigaciones_kant
+     WHERE categoria = $1 AND titulo = $2
+     ORDER BY created_at DESC
+     LIMIT 10`,
+    [seriesCfg.counterCategory, correlativoTitulo]
+  );
+
+  const itemRows = await sql.query(
+    `SELECT id, contenido
+     FROM public.investigaciones_kant
+     WHERE categoria = $1
+     ORDER BY created_at DESC
+     LIMIT 500`,
+    [seriesCfg.itemCategory]
+  );
+
+  let maxExistingSeq = 0;
+  for (const r of itemRows || []) {
+    if (!r?.contenido) continue;
+    try {
+      const parsed = typeof r.contenido === 'string' ? JSON.parse(r.contenido) : r.contenido;
+      const numStr = String(parsed?.[seriesCfg.numberField] || '').trim();
+      if (numStr.startsWith(prefix)) {
+        const seq = parseInt(numStr.slice(prefix.length).split('-')[0], 10);
+        if (!isNaN(seq) && seq > maxExistingSeq) maxExistingSeq = seq;
+      }
+    } catch {
+      // Ignorar fila malformada
+    }
   }
-  if (!String(rawRecibo.clienteNombre || '').trim() || !String(rawRecibo.clienteCedula || '').trim()) {
-    return { status: 400, body: { data: null, error: { message: 'El recibo requiere nombre y cédula/RIF del cliente.' } } };
+
+  if ((itemRows?.length || 0) >= 500) {
+    const seqState = await computeSeriesSeqState((t, p) => sql.query(t, p), targetYear, seriesCfg);
+    maxExistingSeq = Math.max(maxExistingSeq, seqState.currentMax);
   }
-  const montoNum = Number(rawRecibo.monto);
+
+  const currentMax = maxExistingSeq;
+  const nextSeq = currentMax + 1;
+  return {
+    status: 200,
+    body: {
+      data: {
+        [seriesCfg.listKey]: itemRows || [],
+        year: targetYear,
+        lastSeq: currentMax,
+        nextSeq,
+        nextCorrelativo: formatSeriesCode(seriesCfg, targetYear, nextSeq),
+      },
+      error: null,
+    },
+  };
+}
+
+async function handleGetSeriesCorrelativo(sql, body, seriesCfg) {
+  const seqState = await computeSeriesSeqState((t, p) => sql.query(t, p), body?.year, seriesCfg);
+  const nextSeq = seqState.currentMax + 1;
+  return {
+    status: 200,
+    body: {
+      data: {
+        year: seqState.year,
+        lastSeq: seqState.currentMax,
+        nextSeq,
+        nextCorrelativo: formatSeriesCode(seriesCfg, seqState.year, nextSeq),
+      },
+      error: null,
+    },
+  };
+}
+
+async function handleEmitFinanceDoc(sql, dbUrl, body, seriesCfg) {
+  const rawDoc = body?.[seriesCfg.payloadKey];
+  if (!rawDoc || typeof rawDoc !== 'object') {
+    return { status: 400, body: { data: null, error: { message: 'Datos del documento inválidos o vacíos.' } } };
+  }
+  const personName = String(rawDoc[seriesCfg.personField] || '').trim();
+  const idNumber = String(rawDoc[seriesCfg.idNumberField] || '').trim();
+  if (!personName || (seriesCfg.requireIdNumber && !idNumber)) {
+    return {
+      status: 400,
+      body: {
+        data: null,
+        error: {
+          message: seriesCfg.requireIdNumber
+            ? 'El recibo requiere nombre y cédula/RIF del cliente.'
+            : 'La requisición requiere nombre del beneficiario o responsable.',
+        },
+      },
+    };
+  }
+  const montoNum = Number(rawDoc.monto);
   if (!Number.isFinite(montoNum) || montoNum <= 0) {
-    return { status: 400, body: { data: null, error: { message: 'El monto del recibo debe ser mayor a cero.' } } };
+    return { status: 400, body: { data: null, error: { message: 'El monto debe ser mayor a cero.' } } };
   }
 
-  let targetYear = Number(body?.year) || 0;
-  if (!targetYear && rawRecibo.numeroRecibo) {
-    const m = String(rawRecibo.numeroRecibo).match(/^RD-REC-(\d{4})-/i);
-    if (m) targetYear = parseInt(m[1], 10);
-  }
-  if (!targetYear || targetYear < 2000 || targetYear > 2100) {
-    targetYear = new Date().getFullYear();
-  }
-
+  const targetYear = parseDocYear(rawDoc[seriesCfg.numberField], body?.year, null, seriesCfg.prefix);
   const effectiveUrl = dbUrl || process.env.DATABASE_URL;
-  const correlativoTitulo = `CORRELATIVO_RECIBOS_${targetYear}`;
+  const correlativoTitulo = `${seriesCfg.counterTitlePrefix}${targetYear}`;
 
   const persistWithinQueryFn = async (queryFn, useAdvisoryLock) => {
     const colInfoMap = await getTableColumnInfo(queryFn, effectiveUrl, 'investigaciones_kant');
@@ -768,21 +898,21 @@ async function handleEmitReciboHonorario(sql, dbUrl, body) {
       await queryFn('SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint)', [correlativoTitulo]);
     }
 
-    const seqState = await computeHonorariosSeqState(queryFn, targetYear);
+    const seqState = await computeSeriesSeqState(queryFn, targetYear, seriesCfg);
     const assignedSeq = seqState.currentMax + 1;
-    const assignedNumero = formatCorrelativoCode(targetYear, assignedSeq);
-    const nextCorrelativo = formatCorrelativoCode(targetYear, assignedSeq + 1);
+    const assignedNumero = formatSeriesCode(seriesCfg, targetYear, assignedSeq);
+    const nextCorrelativo = formatSeriesCode(seriesCfg, targetYear, assignedSeq + 1);
     const nowIso = new Date().toISOString();
 
-    const finalRecibo = {
-      ...rawRecibo,
+    const finalDoc = {
+      ...rawDoc,
       monto: montoNum,
-      numeroRecibo: assignedNumero,
-      estado: rawRecibo.estado || 'Emitido',
-      created_at: rawRecibo.created_at || nowIso,
+      [seriesCfg.numberField]: assignedNumero,
+      estado: rawDoc.estado || (seriesCfg.defaultTag === 'requisicion' ? 'Emitida' : 'Emitido'),
+      created_at: rawDoc.created_at || nowIso,
     };
 
-    const autor = finalRecibo.abogadoReceptor || 'Román & Delgado';
+    const autor = finalDoc[seriesCfg.authorField] || seriesCfg.defaultAuthor;
     const counterJson = JSON.stringify({
       year: targetYear,
       prefix: seqState.prefix,
@@ -796,44 +926,43 @@ async function handleEmitReciboHonorario(sql, dbUrl, body) {
 
     const saveCounter = async () => {
       if (seqState.counterRowId) {
-        await updateHonorariosCounterRow(queryFn, colInfoMap, seqState.counterRowId, counterJson, autor, nowIso);
+        await updateSeriesCounterRow(queryFn, colInfoMap, seqState.counterRowId, counterJson, autor, nowIso);
       } else {
         await insertInvestigacionesRow(queryFn, colInfoMap, {
           titulo: correlativoTitulo,
-          categoria: 'correlativo_honorario',
+          categoria: seriesCfg.counterCategory,
           contenido: counterJson,
           autor,
           archivos_url: [],
-          tags: ['correlativo', 'honorarios', String(targetYear)],
+          tags: [...seriesCfg.counterTags, String(targetYear)],
           created_at: nowIso,
         });
       }
     };
 
-    const receiptRowPayload = {
-      titulo: `${assignedNumero} - ${finalRecibo.clienteNombre} (${finalRecibo.moneda} ${finalRecibo.monto})`,
-      categoria: 'recibo_honorario',
-      contenido: JSON.stringify(finalRecibo),
+    const rowPayload = {
+      titulo: `${assignedNumero} - ${personName} (${finalDoc.moneda} ${finalDoc.monto})`,
+      categoria: seriesCfg.itemCategory,
+      contenido: JSON.stringify(finalDoc),
       autor,
       archivos_url: [],
-      tags: ['recibo', finalRecibo.moneda, finalRecibo.tipoRecibo, finalRecibo.clienteNombre]
+      tags: [seriesCfg.defaultTag, finalDoc.moneda, finalDoc[seriesCfg.typeField], personName]
         .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
         .map(String),
-      created_at: finalRecibo.created_at,
+      created_at: finalDoc.created_at,
     };
 
     if (useAdvisoryLock) {
       await saveCounter();
-      const insertedRows = await insertInvestigacionesRow(queryFn, colInfoMap, receiptRowPayload, true);
+      const insertedRows = await insertInvestigacionesRow(queryFn, colInfoMap, rowPayload, true);
       if (!insertedRows || insertedRows.length === 0) {
-        throw new Error('PostgreSQL no devolvió el recibo insertado tras la confirmación.');
+        throw new Error('PostgreSQL no devolvió el registro insertado tras la confirmación.');
       }
-      finalRecibo.cloudId = insertedRows[0].id;
+      finalDoc.cloudId = insertedRows[0].id;
     } else {
-      // Driver HTTP sin transacción interactiva: insertar primero el recibo y compensar si falla el correlativo
-      const insertedRows = await insertInvestigacionesRow(queryFn, colInfoMap, receiptRowPayload, true);
+      const insertedRows = await insertInvestigacionesRow(queryFn, colInfoMap, rowPayload, true);
       if (!insertedRows || insertedRows.length === 0) {
-        throw new Error('La base de datos no confirmó la inserción del recibo.');
+        throw new Error('La base de datos no confirmó la inserción del documento.');
       }
       const insertedId = insertedRows[0].id;
       try {
@@ -842,15 +971,15 @@ async function handleEmitReciboHonorario(sql, dbUrl, body) {
         try {
           await queryFn('DELETE FROM public."investigaciones_kant" WHERE "id" = $1', [insertedId]);
         } catch (cleanupErr) {
-          console.error('[NeonDB emit_recibo_honorario] Error en rollback compensatorio:', cleanupErr);
+          console.error(`[NeonDB emit_${seriesCfg.defaultTag}] Error en rollback compensatorio:`, cleanupErr);
         }
         throw counterErr;
       }
-      finalRecibo.cloudId = insertedId;
+      finalDoc.cloudId = insertedId;
     }
 
     return {
-      recibo: finalRecibo,
+      [seriesCfg.payloadKey]: finalDoc,
       correlativoAsignado: assignedNumero,
       nextCorrelativo,
       seq: assignedSeq,
@@ -868,27 +997,19 @@ function isUuidString(val) {
   return typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
 }
 
-async function handleDeleteReciboHonorario(sql, dbUrl, body) {
+async function handleDeleteFinanceDoc(sql, dbUrl, body, seriesCfg) {
   const cloudId = String(body?.cloudId || '').trim();
-  const numeroRecibo = String(body?.numeroRecibo || '').trim();
-  const reciboId = String(body?.reciboId || '').trim();
+  const numeroDoc = String(body?.[seriesCfg.numberField] || body?.numeroDoc || '').trim();
+  const docId = String(body?.docId || body?.reciboId || body?.requisicionId || '').trim();
   const autor = String(body?.autor || 'Jefatura').trim() || 'Jefatura';
 
-  if (!cloudId && !numeroRecibo && !reciboId) {
-    return { status: 400, body: { data: null, error: { message: 'Identificador del recibo requerido para anular.' } } };
+  if (!cloudId && !numeroDoc && !docId) {
+    return { status: 400, body: { data: null, error: { message: 'Identificador requerido para anular.' } } };
   }
 
-  let targetYear = Number(body?.year) || 0;
-  if (!targetYear && numeroRecibo) {
-    const m = numeroRecibo.match(/^RD-REC-(\d{4})-/i);
-    if (m) targetYear = parseInt(m[1], 10);
-  }
-  if (!targetYear || targetYear < 2000 || targetYear > 2100) {
-    targetYear = new Date().getFullYear();
-  }
-
+  const targetYear = parseDocYear(null, body?.year, numeroDoc, seriesCfg.prefix);
   const effectiveUrl = dbUrl || process.env.DATABASE_URL;
-  const correlativoTitulo = `CORRELATIVO_RECIBOS_${targetYear}`;
+  const correlativoTitulo = `${seriesCfg.counterTitlePrefix}${targetYear}`;
 
   const deleteWithinQueryFn = async (queryFn, useAdvisoryLock) => {
     const colInfoMap = await getTableColumnInfo(queryFn, effectiveUrl, 'investigaciones_kant');
@@ -902,32 +1023,32 @@ async function handleDeleteReciboHonorario(sql, dbUrl, body) {
         `DELETE FROM public."investigaciones_kant"
          WHERE "id" = $1 AND "categoria" = $2
          RETURNING "id"`,
-        [cloudId, 'recibo_honorario']
+        [cloudId, seriesCfg.itemCategory]
       );
     }
 
-    if ((!deletedRows || deletedRows.length === 0) && numeroRecibo) {
+    if ((!deletedRows || deletedRows.length === 0) && numeroDoc) {
       deletedRows = await queryFn(
         `DELETE FROM public."investigaciones_kant"
          WHERE "categoria" = $1 AND ("titulo" ILIKE $2 OR "contenido"::text ILIKE $3)
          RETURNING "id"`,
-        ['recibo_honorario', `${numeroRecibo} - %`, `%"numeroRecibo":"${numeroRecibo}"%`]
+        [seriesCfg.itemCategory, `${numeroDoc} - %`, `%"${seriesCfg.numberField}":"${numeroDoc}"%`]
       );
     }
 
-    if ((!deletedRows || deletedRows.length === 0) && reciboId) {
+    if ((!deletedRows || deletedRows.length === 0) && docId) {
       deletedRows = await queryFn(
         `DELETE FROM public."investigaciones_kant"
          WHERE "categoria" = $1 AND "contenido"::text ILIKE $2
          RETURNING "id"`,
-        ['recibo_honorario', `%"id":"${reciboId}"%`]
+        [seriesCfg.itemCategory, `%"id":"${docId}"%`]
       );
     }
 
-    const seqState = await computeHonorariosSeqState(queryFn, targetYear);
+    const seqState = await computeSeriesSeqState(queryFn, targetYear, seriesCfg);
     const currentMax = seqState.currentMax;
     const nextSeq = currentMax + 1;
-    const nextCorrelativo = formatCorrelativoCode(targetYear, nextSeq);
+    const nextCorrelativo = formatSeriesCode(seriesCfg, targetYear, nextSeq);
     const nowIso = new Date().toISOString();
 
     if (seqState.counterRowId) {
@@ -935,13 +1056,13 @@ async function handleDeleteReciboHonorario(sql, dbUrl, body) {
         year: targetYear,
         prefix: seqState.prefix,
         lastSeq: currentMax,
-        lastNumero: currentMax > 0 ? formatCorrelativoCode(targetYear, currentMax) : null,
+        lastNumero: currentMax > 0 ? formatSeriesCode(seriesCfg, targetYear, currentMax) : null,
         nextSeq,
         nextNumero: nextCorrelativo,
         updatedAt: nowIso,
         updatedBy: autor,
       });
-      await updateHonorariosCounterRow(queryFn, colInfoMap, seqState.counterRowId, counterJson, autor, nowIso);
+      await updateSeriesCounterRow(queryFn, colInfoMap, seqState.counterRowId, counterJson, autor, nowIso);
     }
 
     return {
@@ -958,6 +1079,33 @@ async function handleDeleteReciboHonorario(sql, dbUrl, body) {
     : await deleteWithinQueryFn((t, p) => sql.query(t, p), false);
 
   return { status: 200, body: { data, error: null } };
+}
+
+async function handleUpdateRequisicionEstado(sql, body) {
+  const cloudId = String(body?.cloudId || '').trim();
+  const estado = String(body?.estado || '').trim();
+  if (!isUuidString(cloudId) || !['Emitida', 'Pagada'].includes(estado)) {
+    return { status: 400, body: { data: null, error: { message: 'Parámetros inválidos para actualizar estado.' } } };
+  }
+  const rows = await sql.query(
+    `SELECT id, contenido FROM public.investigaciones_kant WHERE id = $1 AND categoria = $2 LIMIT 1`,
+    [cloudId, FINANCE_SERIES_CONFIG.requisiciones.itemCategory]
+  );
+  if (!rows || rows.length === 0) {
+    return { status: 404, body: { data: null, error: { message: 'Requisición no encontrada.' } } };
+  }
+  let parsed = {};
+  try {
+    parsed = typeof rows[0].contenido === 'string' ? JSON.parse(rows[0].contenido) : (rows[0].contenido || {});
+  } catch {
+    parsed = {};
+  }
+  const updated = { ...parsed, estado };
+  await sql.query(
+    `UPDATE public.investigaciones_kant SET contenido = $1 WHERE id = $2`,
+    [JSON.stringify(updated), cloudId]
+  );
+  return { status: 200, body: { data: { requisicion: { ...updated, cloudId } }, error: null } };
 }
 
 async function executeSelectWithSql(sql, table, tableMeta, body) {
@@ -1018,116 +1166,23 @@ export async function executeDbRequest(body, dbUrl) {
   try {
     return await runWithConnection(dbUrl, async (sql) => {
 
-    if (action === 'load_honorarios_data') {
+    const CUSTOM_FINANCE_DISPATCH = {
+      load_honorarios_data: () => handleLoadFinanceSeriesData(sql, body, FINANCE_SERIES_CONFIG.honorarios),
+      load_requisiciones_data: () => handleLoadFinanceSeriesData(sql, body, FINANCE_SERIES_CONFIG.requisiciones),
+      get_honorarios_correlativo: () => handleGetSeriesCorrelativo(sql, body, FINANCE_SERIES_CONFIG.honorarios),
+      get_requisiciones_correlativo: () => handleGetSeriesCorrelativo(sql, body, FINANCE_SERIES_CONFIG.requisiciones),
+      emit_recibo_honorario: () => handleEmitFinanceDoc(sql, dbUrl, body, FINANCE_SERIES_CONFIG.honorarios),
+      emit_requisicion_pago: () => handleEmitFinanceDoc(sql, dbUrl, body, FINANCE_SERIES_CONFIG.requisiciones),
+      delete_recibo_honorario: () => handleDeleteFinanceDoc(sql, dbUrl, body, FINANCE_SERIES_CONFIG.honorarios),
+      delete_requisicion_pago: () => handleDeleteFinanceDoc(sql, dbUrl, body, FINANCE_SERIES_CONFIG.requisiciones),
+      update_requisicion_estado: () => handleUpdateRequisicionEstado(sql, body),
+    };
+
+    if (CUSTOM_FINANCE_DISPATCH[action]) {
       if (table !== 'investigaciones_kant') {
         return { status: 400, body: { data: null, error: { message: 'Acción inválida para esta tabla.' } } };
       }
-      const targetYear = Number(body?.year) || new Date().getFullYear();
-      const prefix = `RD-REC-${targetYear}-`;
-      const correlativoTitulo = `CORRELATIVO_RECIBOS_${targetYear}`;
-
-      const counterRows = await sql.query(
-        `SELECT id, contenido, created_at
-         FROM public.investigaciones_kant
-         WHERE categoria = $1 AND titulo = $2
-         ORDER BY created_at DESC
-         LIMIT 10`,
-        ['correlativo_honorario', correlativoTitulo]
-      );
-      const reciboRows = await sql.query(
-        `SELECT id, contenido
-         FROM public.investigaciones_kant
-         WHERE categoria = $1
-         ORDER BY created_at DESC
-         LIMIT 500`,
-        ['recibo_honorario']
-      );
-
-      let storedLastSeq = 0;
-      for (const row of counterRows || []) {
-        if (!row?.contenido) continue;
-        try {
-          const parsed = typeof row.contenido === 'string' ? JSON.parse(row.contenido) : row.contenido;
-          const candidate = Number(parsed?.lastSeq ?? parsed?.ultimoCorrelativo ?? 0);
-          if (!isNaN(candidate) && candidate > storedLastSeq) storedLastSeq = candidate;
-        } catch {
-          const m = String(row.contenido).match(/"lastSeq"\s*:\s*(\d+)/);
-          if (m) {
-            const candidate = parseInt(m[1], 10);
-            if (!isNaN(candidate) && candidate > storedLastSeq) storedLastSeq = candidate;
-          }
-        }
-      }
-
-      let maxExistingSeq = 0;
-      for (const r of reciboRows || []) {
-        if (!r?.contenido) continue;
-        try {
-          const parsed = typeof r.contenido === 'string' ? JSON.parse(r.contenido) : r.contenido;
-          const numStr = String(parsed?.numeroRecibo || '').trim();
-          if (numStr.startsWith(prefix)) {
-            const seq = parseInt(numStr.slice(prefix.length).split('-')[0], 10);
-            if (!isNaN(seq) && seq > maxExistingSeq) maxExistingSeq = seq;
-          }
-        } catch {
-          // Ignorar fila malformada
-        }
-      }
-
-      if ((reciboRows?.length || 0) >= 500) {
-        const seqState = await computeHonorariosSeqState((t, p) => sql.query(t, p), targetYear);
-        maxExistingSeq = Math.max(maxExistingSeq, seqState.currentMax);
-      }
-
-      const currentMax = maxExistingSeq;
-      const nextSeq = currentMax + 1;
-      return {
-        status: 200,
-        body: {
-          data: {
-            recibos: reciboRows || [],
-            year: targetYear,
-            lastSeq: currentMax,
-            nextSeq,
-            nextCorrelativo: formatCorrelativoCode(targetYear, nextSeq),
-          },
-          error: null,
-        },
-      };
-    }
-
-    if (action === 'get_honorarios_correlativo') {
-      if (table !== 'investigaciones_kant') {
-        return { status: 400, body: { data: null, error: { message: 'Acción inválida para esta tabla.' } } };
-      }
-      const seqState = await computeHonorariosSeqState((t, p) => sql.query(t, p), body?.year);
-      const nextSeq = seqState.currentMax + 1;
-      return {
-        status: 200,
-        body: {
-          data: {
-            year: seqState.year,
-            lastSeq: seqState.currentMax,
-            nextSeq,
-            nextCorrelativo: formatCorrelativoCode(seqState.year, nextSeq),
-          },
-          error: null,
-        },
-      };
-    }
-
-    if (action === 'emit_recibo_honorario') {
-      if (table !== 'investigaciones_kant') {
-        return { status: 400, body: { data: null, error: { message: 'Acción inválida para esta tabla.' } } };
-      }
-      return await handleEmitReciboHonorario(sql, dbUrl, body);
-    }
-
-    if (action === 'delete_recibo_honorario') {
-      if (table !== 'investigaciones_kant') {
-        return { status: 400, body: { data: null, error: { message: 'Acción inválida para esta tabla.' } } };
-      }
-      return await handleDeleteReciboHonorario(sql, dbUrl, body);
+      return await CUSTOM_FINANCE_DISPATCH[action]();
     }
 
     if (action === 'select') {

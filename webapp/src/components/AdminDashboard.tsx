@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, Filter, AlertCircle, FileText, CheckCircle2, MessageSquare, X, Clock, Calendar as CalendarIcon, CheckCircle, Activity, MapPin, BookOpen, History, Send, Download, ChevronDown, ChevronUp, Zap, Loader2, Trash2, ShieldCheck, Lock, Paperclip, File, Scale, RotateCcw, ChevronLeft, ChevronRight, Receipt, FolderSearch, Wallet, Cpu, Eye, Briefcase, CheckSquare } from 'lucide-react';
+import { Search, Filter, AlertCircle, FileText, CheckCircle2, MessageSquare, X, Clock, Calendar as CalendarIcon, CheckCircle, Activity, MapPin, BookOpen, History, Send, Download, ChevronDown, ChevronUp, Zap, Loader2, Trash2, ShieldCheck, Lock, Paperclip, File, Scale, RotateCcw, ChevronLeft, ChevronRight, Receipt, FolderSearch, Wallet, Cpu, Eye, Briefcase, CheckSquare, FileCheck2 } from 'lucide-react';
 import { format, subDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import api, { uploadPdfInChunks, uploadEvidenceFile, submitToServer, dataUrlToFile } from '../lib/api';
@@ -18,6 +18,7 @@ import ModuloControlUsuarios from './sistemas/ModuloControlUsuarios';
 import ModuloBolsaEmpleo from './talento/ModuloBolsaEmpleo';
 import ModuloAsignacionTareas from './tareas/ModuloAsignacionTareas';
 import ModuloRecibosHonorarios from './recibos/ModuloRecibosHonorarios';
+import ModuloRequisicionesPago from './recibos/ModuloRequisicionesPago';
 import LiveStatusBar from './common/LiveStatusBar';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -336,7 +337,7 @@ export default function AdminDashboard() {
   const currentLoggedUserName = localStorage.getItem('rd_user_name') || '';
   const isSistemas = checkIsSistemas(currentLoggedUserName);
 
-  const [activeView, setActiveView] = useState<'bitacoras' | 'chat' | 'buzon' | 'agenda' | 'expedientes' | 'gastos' | 'recibos_honorarios' | 'mis_libros' | 'historial' | 'biblioteca' | 'nomina' | 'usuarios' | 'bolsa_empleo' | 'tareas_asignadas'>(() => {
+  const [activeView, setActiveView] = useState<'bitacoras' | 'chat' | 'buzon' | 'agenda' | 'expedientes' | 'gastos' | 'recibos_honorarios' | 'requisiciones_pago' | 'mis_libros' | 'historial' | 'biblioteca' | 'nomina' | 'usuarios' | 'bolsa_empleo' | 'tareas_asignadas'>(() => {
     const isSistemasUser = checkIsSistemas(localStorage.getItem('rd_user_name'));
     const saved = sessionStorage.getItem('rd_admin_active_view');
     // Jefatura (Víctor / Luis) JAMÁS debe entrar a la vista de usuarios & roles
@@ -1758,6 +1759,12 @@ export default function AdminDashboard() {
           shortLabel: 'Honorarios',
           icon: <Receipt className="w-5 h-5 text-indigo-300" />,
         },
+        {
+          id: 'requisiciones_pago',
+          label: 'Requisiciones de Pago',
+          shortLabel: 'Requisiciones',
+          icon: <FileCheck2 className="w-5 h-5 text-amber-300" />,
+        },
       ],
     },
     {
@@ -3156,6 +3163,16 @@ export default function AdminDashboard() {
           <ModuloRecibosHonorarios 
             currentUser={currentLoggedUserName || 'Luis Delgado'} 
             isJefatura={true}
+            globalExpedientes={globalExpedientes}
+          />
+        </div>
+      )}
+
+      {/* VISTA: REQUISICIONES DE PAGO FORMALES (SOLO JEFATURA Y SISTEMAS) */}
+      {activeView === 'requisiciones_pago' && (
+        <div className="animate-in fade-in duration-200">
+          <ModuloRequisicionesPago
+            currentUser={currentLoggedUserName || 'Víctor Román'}
             globalExpedientes={globalExpedientes}
           />
         </div>

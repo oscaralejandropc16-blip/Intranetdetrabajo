@@ -1,6 +1,6 @@
 import { supabase, executeCustomDbAction, executeDbBatch, getAuthHeaders, bumpTableVersion, type DbBatchSubQuery } from './supabase';
 import { type ReciboNomina, type PlantillaEmpleadoNomina, EMPLEADOS_NOMINA_DEFAULT } from '../types/nomina';
-import type { ReciboCliente } from '../types/recibos';
+import type { ReciboCliente, RequisicionPago } from '../types/recibos';
 
 export interface UserSession {
   token: string;
@@ -1768,7 +1768,7 @@ export async function supabaseGetInvestigaciones(): Promise<any[]> {
     const { data, error } = await supabase
       .from('investigaciones_kant')
       .select('id, titulo, categoria, contenido, autor, tags, created_at, archivos_url')
-      .not('categoria', 'in', '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","system_users_directory","system_deleted_users_history","nomina_plantilla")')
+      .not('categoria', 'in', '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","requisicion_pago","correlativo_requisicion","system_users_directory","system_deleted_users_history","nomina_plantilla")')
       .order('created_at', { ascending: false })
       .limit(30);
 
@@ -3534,6 +3534,238 @@ export async function supabaseGetNextCorrelativoRecibo(targetYear?: number): Pro
 }
 
 // -------------------------------------------------------------
+// 14B. REQUISICIONES DE PAGO (JEFATURA - RD-REQ-YYYY-NNN)
+// -------------------------------------------------------------
+const STORAGE_KEY_REQUISICIONES_PAGO = 'rd_requisiciones_pago_v1';
+const STORAGE_KEY_CORRELATIVO_REQUISICIONES = 'rd_correlativo_requisiciones_v1';
+
+export interface RequisicionesSyncData {
+  requisiciones: RequisicionPago[];
+  nextCorrelativo: string;
+  cloudSynced: boolean;
+  error?: string;
+}
+
+export interface EmitirRequisicionResult {
+  requisicion: RequisicionPago;
+  correlativoAsignado: string;
+  nextCorrelativo: string;
+  seq: number;
+}
+
+function readLocalRequisiciones(): RequisicionPago[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_REQUISICIONES_PAGO);
+    if (raw) {
+      const parsed: RequisicionPago[] = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter(r => Boolean(r && (r.id || r.numeroRequisicion)));
+      }
+    }
+  } catch {}
+  return [];
+}
+
+function computeNextRequisicionFromList(list: RequisicionPago[], year: number): string {
+  const prefix = `RD-REQ-${year}-`;
+  let maxNum = 0;
+  list.forEach(r => {
+    const numStr = r.numeroRequisicion || '';
+    if (numStr.startsWith(prefix)) {
+      const tail = numStr.slice(prefix.length).split('-')[0];
+      const num = parseInt(tail, 10);
+      if (!isNaN(num) && num > maxNum) maxNum = num;
+    }
+  });
+  return `${prefix}${(maxNum + 1).toString().padStart(3, '0')}`;
+}
+
+function sortRequisicionesDesc(list: RequisicionPago[]): RequisicionPago[] {
+  return [...list].sort((a, b) => {
+    const tA = new Date(a.created_at || a.fecha).getTime() || 0;
+    const tB = new Date(b.created_at || b.fecha).getTime() || 0;
+    return tB - tA;
+  });
+}
+
+export async function supabaseLoadRequisicionesData(targetYear?: number, forceRefresh = false): Promise<RequisicionesSyncData> {
+  const year = targetYear || new Date().getFullYear();
+  const cacheKey = `requisiciones:load:${year}`;
+  if (forceRefresh === true) invalidateMemCache('requisiciones:');
+  const cached = getCachedValue<RequisicionesSyncData>(cacheKey, 60000);
+  if (cached) return cached;
+
+  return runDeduplicated(cacheKey, async () => {
+    const loadRes = await executeCustomDbAction<{
+      requisiciones: Array<{ id: string; contenido: string }>;
+      year: number;
+      lastSeq: number;
+      nextSeq: number;
+      nextCorrelativo: string;
+    }>({
+      table: 'investigaciones_kant',
+      action: 'load_requisiciones_data',
+      year,
+    });
+
+    if (loadRes.error) {
+      console.error('Error cargando Requisiciones desde Postgres:', loadRes.error.message);
+      const localList = sortRequisicionesDesc(readLocalRequisiciones());
+      return {
+        requisiciones: localList,
+        nextCorrelativo: computeNextRequisicionFromList(localList, year),
+        cloudSynced: false,
+        error: loadRes.error.message,
+      };
+    }
+
+    const cloudMap = new Map<string, RequisicionPago>();
+    const rows = Array.isArray(loadRes.data?.requisiciones) ? loadRes.data.requisiciones : [];
+    rows.forEach((item: any) => {
+      try {
+        if (!item?.contenido) return;
+        const parsed = typeof item.contenido === 'string' ? JSON.parse(item.contenido) : item.contenido;
+        if (parsed && (parsed.id || parsed.numeroRequisicion)) {
+          const key = String(parsed.id || parsed.numeroRequisicion);
+          cloudMap.set(key, { ...parsed, cloudId: item.id || parsed.cloudId });
+        }
+      } catch {}
+    });
+
+    const lista = sortRequisicionesDesc(Array.from(cloudMap.values()));
+    const nextCorrelativo = loadRes.data?.nextCorrelativo || computeNextRequisicionFromList(lista, year);
+
+    try {
+      localStorage.setItem(STORAGE_KEY_REQUISICIONES_PAGO, JSON.stringify(lista));
+      localStorage.setItem(STORAGE_KEY_CORRELATIVO_REQUISICIONES, nextCorrelativo);
+    } catch {}
+
+    return setCachedValue(cacheKey, {
+      requisiciones: lista,
+      nextCorrelativo,
+      cloudSynced: true,
+    });
+  });
+}
+
+export async function supabaseEmitirRequisicionPago(
+  requisicion: RequisicionPago,
+  targetYear?: number
+): Promise<EmitirRequisicionResult> {
+  const res = await executeCustomDbAction<EmitirRequisicionResult>(
+    {
+      table: 'investigaciones_kant',
+      action: 'emit_requisicion_pago',
+      requisicion,
+      year: targetYear,
+    },
+    25000
+  );
+
+  if (res.error || !res.data?.requisicion) {
+    throw new Error(res.error?.message || 'La base de datos no confirmó la emisión de la requisición.');
+  }
+
+  invalidateMemCache('requisiciones:');
+  bumpTableVersion('investigaciones_kant');
+
+  const saved = res.data.requisicion;
+  const nextCorrelativo = res.data.nextCorrelativo;
+
+  try {
+    const current = readLocalRequisiciones().filter(
+      r => r.id !== saved.id && r.numeroRequisicion !== saved.numeroRequisicion
+    );
+    current.unshift(saved);
+    localStorage.setItem(STORAGE_KEY_REQUISICIONES_PAGO, JSON.stringify(current));
+    if (nextCorrelativo) {
+      localStorage.setItem(STORAGE_KEY_CORRELATIVO_REQUISICIONES, nextCorrelativo);
+    }
+  } catch {}
+
+  return res.data;
+}
+
+export async function supabaseUpdateRequisicionEstado(
+  cloudId: string,
+  estado: 'Emitida' | 'Pagada'
+): Promise<RequisicionPago> {
+  const res = await executeCustomDbAction<{ requisicion: RequisicionPago }>(
+    {
+      table: 'investigaciones_kant',
+      action: 'update_requisicion_estado',
+      cloudId,
+      estado,
+    },
+    15000
+  );
+
+  if (res.error || !res.data?.requisicion) {
+    throw new Error(res.error?.message || 'No se pudo actualizar el estado de la requisición.');
+  }
+
+  invalidateMemCache('requisiciones:');
+  bumpTableVersion('investigaciones_kant');
+  return res.data.requisicion;
+}
+
+export async function supabaseAnularRequisicionPago(
+  requisicionId: string,
+  numeroRequisicion?: string,
+  cloudId?: string,
+  autor?: string
+): Promise<AnularReciboResult> {
+  let targetYear = new Date().getFullYear();
+  if (numeroRequisicion) {
+    const m = String(numeroRequisicion).match(/^RD-REQ-(\d{4})-/i);
+    if (m) targetYear = parseInt(m[1], 10);
+  }
+
+  const res = await executeCustomDbAction<{
+    deletedCount: number;
+    year: number;
+    lastSeq: number;
+    nextSeq: number;
+    nextCorrelativo: string;
+  }>(
+    {
+      table: 'investigaciones_kant',
+      action: 'delete_requisicion_pago',
+      requisicionId,
+      numeroRequisicion,
+      cloudId,
+      year: targetYear,
+      autor,
+    },
+    25000
+  );
+
+  if (res.error || !res.data?.nextCorrelativo) {
+    throw new Error(res.error?.message || 'La base de datos no confirmó la anulación de la requisición.');
+  }
+
+  invalidateMemCache('requisiciones:');
+  bumpTableVersion('investigaciones_kant');
+
+  try {
+    const filtered = readLocalRequisiciones().filter(
+      r => r.id !== requisicionId && (!numeroRequisicion || r.numeroRequisicion !== numeroRequisicion)
+    );
+    localStorage.setItem(STORAGE_KEY_REQUISICIONES_PAGO, JSON.stringify(filtered));
+    localStorage.setItem(STORAGE_KEY_CORRELATIVO_REQUISICIONES, res.data.nextCorrelativo);
+  } catch {}
+
+  return {
+    deleted: true,
+    deletedCount: Number(res.data.deletedCount) || 0,
+    year: res.data.year || targetYear,
+    lastSeq: Number(res.data.lastSeq) || 0,
+    nextSeq: Number(res.data.nextSeq) || 1,
+    nextCorrelativo: res.data.nextCorrelativo,
+  };
+}
+
+// -------------------------------------------------------------
 // 15. TAREAS ASIGNADAS, CANDIDATOS, BIBLIOTECA Y CARGA AGRUPADA (BATCH)
 // -------------------------------------------------------------
 export function invalidateTareasCache() {
@@ -3639,7 +3871,7 @@ export async function supabaseBootstrapAdmin(isSistemas = false): Promise<{
         type: 'not',
         col: 'categoria',
         op: 'in',
-        val: '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","system_users_directory","system_deleted_users_history","nomina_plantilla")'
+        val: '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","requisicion_pago","correlativo_requisicion","system_users_directory","system_deleted_users_history","nomina_plantilla")'
       }],
       order: [{ col: 'created_at', ascending: false }],
       limit: 30,

@@ -1,0 +1,1239 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Briefcase,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Download,
+  FileCheck2,
+  FileText,
+  History,
+  Lightbulb,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Share2,
+  ShieldCheck,
+  Stamp,
+  Trash2,
+  User,
+  X,
+} from 'lucide-react';
+import type { AjusteTasaCambiaria, MetodoPagoCliente, RequisicionPago, TipoLogoDocumento } from '../../types/recibos';
+import {
+  checkIsJefatura,
+  supabaseAnularRequisicionPago,
+  supabaseEmitirRequisicionPago,
+  supabaseGetExpedientes,
+  supabaseLoadRequisicionesData,
+  supabaseUpdateRequisicionEstado,
+} from '../../lib/supabaseAdapter';
+import { exportarRequisicionPagoPDF } from '../../lib/pdfExportRequisicionPago';
+import { EMPRESA_CORPORATE_INFO } from '../../lib/pdfCorporateHeader';
+import { fetchOfficialBcvByDate, formatMoneyEs } from '../../lib/exchangeRates';
+import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
+import AjusteTasaCambiariaCard from './AjusteTasaCambiariaCard';
+
+interface ModuloRequisicionesPagoProps {
+  currentUser: string;
+  globalExpedientes?: any[];
+}
+
+const CATEGORIAS_REQUISICION = [
+  'Viáticos',
+  'Diferencial Cambiario',
+  'Gastos de Tribunal / Aranceles',
+  'Honorarios / Servicios Externos',
+  'Proveedores / Suministros',
+  'Otro',
+];
+
+const METODOS_PAGO: MetodoPagoCliente[] = [
+  'Transferencia Bancaria',
+  'Pago Móvil',
+  'Efectivo Divisas ($)',
+  'Efectivo Bolívares (Bs.)',
+  'Zelle',
+  'Otro',
+];
+
+const STORAGE_MEMBRETE_KEY = 'rd_requisicion_membrete_v1';
+
+export default function ModuloRequisicionesPago({ currentUser, globalExpedientes }: ModuloRequisicionesPagoProps) {
+  const loggedUser = currentUser || localStorage.getItem('rd_user_name') || 'Jefatura';
+  const isAdminUser = checkIsJefatura(loggedUser);
+
+  const savedMembrete = (() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_MEMBRETE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  })();
+
+  const [subTab, setSubTab] = useState<'emitir' | 'historial'>('emitir');
+  const [requisiciones, setRequisiciones] = useState<RequisicionPago[]>([]);
+  const [nextCorrelativo, setNextCorrelativo] = useState(() => `RD-REQ-${new Date().getFullYear()}-001`);
+  const [correlativoLoaded, setCorrelativoLoaded] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [expedientesList, setExpedientesList] = useState<any[]>(globalExpedientes || []);
+  const [isCustomExpediente, setIsCustomExpediente] = useState(false);
+  const [loadingBcv, setLoadingBcv] = useState(false);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterEstado, setFilterEstado] = useState<'todos' | 'Emitida' | 'Pagada'>('todos');
+  const [filterMoneda, setFilterMoneda] = useState<'todas' | 'USD' | 'VES'>('todas');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(5);
+
+  const defaultDueDate = () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 3);
+    return d.toISOString().split('T')[0];
+  };
+
+  const [formData, setFormData] = useState({
+    conceptoCategoria: 'Viáticos',
+    beneficiarioNombre: '',
+    beneficiarioCedulaRif: '',
+    beneficiarioTelefono: '',
+    expedienteRelacionado: '',
+    concepto: '',
+    monto: '',
+    moneda: 'USD' as 'USD' | 'VES',
+    tasaBcv: localStorage.getItem('rd_bcv_usd') || localStorage.getItem('rd_live_bcv_rate') || '',
+    fecha: new Date().toISOString().split('T')[0],
+    fechaLimitePago: defaultDueDate(),
+    metodoPagoSugerido: 'Transferencia Bancaria' as MetodoPagoCliente,
+    bancoDestino: '',
+    referenciaPago: '',
+    notaVisible: '',
+    logoTipo: (savedMembrete.logoTipo === 'kant' ? 'kant' : 'empresa') as TipoLogoDocumento,
+    empresaRazonSocial: savedMembrete.empresaRazonSocial || EMPRESA_CORPORATE_INFO.razonSocial,
+    empresaRif: savedMembrete.empresaRif || EMPRESA_CORPORATE_INFO.rif,
+    empresaDireccion: savedMembrete.empresaDireccion || EMPRESA_CORPORATE_INFO.direccion,
+  });
+
+  const [ajusteCambiario, setAjusteCambiario] = useState<AjusteTasaCambiaria | undefined>(undefined);
+  const [showMembreteConfig, setShowMembreteConfig] = useState(false);
+
+  const [alert, setAlert] = useState<{
+    isOpen: boolean;
+    type: AlertType;
+    title: string;
+    message: string;
+    showCancel?: boolean;
+    onConfirm?: () => void;
+  }>({
+    isOpen: false,
+    type: 'info',
+    title: '',
+    message: '',
+  });
+
+  const loadInFlightRef = useRef<Promise<void> | null>(null);
+  const expedientesFetchedRef = useRef(false);
+
+  const loadRequisiciones = useCallback(async (forceRefresh = false, showErrorModal = false) => {
+    if (loadInFlightRef.current && !forceRefresh) return loadInFlightRef.current;
+
+    const run = async () => {
+      setLoading(true);
+      try {
+        const res = await supabaseLoadRequisicionesData(undefined, forceRefresh);
+        setRequisiciones(res.requisiciones);
+        setNextCorrelativo(res.nextCorrelativo);
+        if (res.cloudSynced) {
+          setCorrelativoLoaded(true);
+          setSyncError(null);
+        } else {
+          const msg = res.error || 'No se pudo sincronizar el correlativo RD-REQ con la base de datos.';
+          setCorrelativoLoaded(false);
+          setSyncError(msg);
+          if (showErrorModal) {
+            setAlert({ isOpen: true, type: 'error', title: 'Error de Sincronización', message: msg });
+          }
+        }
+      } catch (e: any) {
+        setCorrelativoLoaded(false);
+        setSyncError(e?.message || 'Error cargando requisiciones');
+      } finally {
+        if (loadInFlightRef.current === promise) loadInFlightRef.current = null;
+        setLoading(false);
+      }
+    };
+
+    const promise = run();
+    loadInFlightRef.current = promise;
+    return promise;
+  }, []);
+
+  useEffect(() => {
+    loadRequisiciones(false, false);
+  }, [loadRequisiciones]);
+
+  useEffect(() => {
+    if (Array.isArray(globalExpedientes) && globalExpedientes.length > 0) {
+      setExpedientesList(globalExpedientes);
+      return;
+    }
+    if (expedientesFetchedRef.current) return;
+    expedientesFetchedRef.current = true;
+    supabaseGetExpedientes().then(r => {
+      if (r?.expedientes && Array.isArray(r.expedientes)) setExpedientesList(r.expedientes);
+    }).catch(() => {});
+  }, [globalExpedientes]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_MEMBRETE_KEY, JSON.stringify({
+        logoTipo: formData.logoTipo,
+        empresaRazonSocial: formData.empresaRazonSocial,
+        empresaRif: formData.empresaRif,
+        empresaDireccion: formData.empresaDireccion,
+      }));
+    } catch {}
+  }, [formData.logoTipo, formData.empresaRazonSocial, formData.empresaRif, formData.empresaDireccion]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, filterEstado, filterMoneda]);
+
+  const refreshLiveBcv = async () => {
+    setLoadingBcv(true);
+    try {
+      const res = await fetchOfficialBcvByDate(formData.fecha, true);
+      if (res?.rate) {
+        setFormData(prev => ({ ...prev, tasaBcv: res.rate.toFixed(2) }));
+      }
+    } finally {
+      setLoadingBcv(false);
+    }
+  };
+
+  const validMonto = parseFloat(String(formData.monto || '0').replace(',', '.')) || 0;
+  const parsedTasa = parseFloat(String(formData.tasaBcv || '0').replace(',', '.')) || 0;
+  const equivBs = formData.moneda === 'USD' && validMonto > 0 && parsedTasa > 0 ? validMonto * parsedTasa : 0;
+
+  const isEfectivo =
+    formData.metodoPagoSugerido === 'Efectivo Divisas ($)' ||
+    formData.metodoPagoSugerido === 'Efectivo Bolívares (Bs.)';
+
+  const handleEmitir = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.beneficiarioNombre.trim() || !formData.concepto.trim() || !formData.monto || !formData.fechaLimitePago) {
+      setAlert({
+        isOpen: true,
+        type: 'warning',
+        title: 'Campos Requeridos',
+        message: 'Completa beneficiario, monto, concepto detallado y fecha límite de pago ("Debe ser pagado antes de").',
+      });
+      return;
+    }
+
+    if (!Number.isFinite(validMonto) || validMonto <= 0) {
+      setAlert({
+        isOpen: true,
+        type: 'warning',
+        title: 'Monto Inválido',
+        message: 'El monto de la requisición debe ser mayor a cero.',
+      });
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      let correlativoParaEmitir = nextCorrelativo;
+      if (!correlativoLoaded) {
+        const syncCheck = await supabaseLoadRequisicionesData(undefined, true);
+        setRequisiciones(syncCheck.requisiciones);
+        setNextCorrelativo(syncCheck.nextCorrelativo);
+        if (!syncCheck.cloudSynced) {
+          setAlert({
+            isOpen: true,
+            type: 'error',
+            title: 'Sin Conexión con Base de Datos',
+            message: syncCheck.error || 'No se pudo confirmar el correlativo en Postgres.',
+          });
+          return;
+        }
+        setCorrelativoLoaded(true);
+        correlativoParaEmitir = syncCheck.nextCorrelativo;
+      }
+
+      const now = new Date();
+      const nuevaReq: RequisicionPago = {
+        id: `req_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        numeroRequisicion: correlativoParaEmitir,
+        conceptoCategoria: formData.conceptoCategoria,
+        beneficiarioNombre: formData.beneficiarioNombre.trim(),
+        beneficiarioCedulaRif: formData.beneficiarioCedulaRif.trim().toUpperCase() || undefined,
+        beneficiarioTelefono: formData.beneficiarioTelefono.trim() || undefined,
+        expedienteRelacionado: formData.expedienteRelacionado.trim() || undefined,
+        concepto: formData.concepto.trim(),
+        monto: validMonto,
+        moneda: formData.moneda,
+        tasaBcv: parsedTasa > 0 ? parsedTasa : undefined,
+        montoEquivalente: equivBs > 0 ? equivBs : undefined,
+        fecha: formData.fecha || now.toISOString().split('T')[0],
+        fechaLimitePago: formData.fechaLimitePago,
+        metodoPagoSugerido: formData.metodoPagoSugerido,
+        bancoDestino: isEfectivo ? undefined : (formData.bancoDestino.trim() || undefined),
+        referenciaPago: isEfectivo ? undefined : (formData.referenciaPago.trim() || undefined),
+        notaVisible: formData.notaVisible.trim() || undefined,
+        ajusteCambiario: ajusteCambiario
+          ? {
+              ...ajusteCambiario,
+              notaDiferencia: formData.notaVisible.trim() || ajusteCambiario.notaDiferencia,
+            }
+          : undefined,
+        logoTipo: formData.logoTipo,
+        emisorNombre: loggedUser,
+        empresaRazonSocial: formData.empresaRazonSocial.trim() || EMPRESA_CORPORATE_INFO.razonSocial,
+        empresaRif: formData.empresaRif.trim() || EMPRESA_CORPORATE_INFO.rif,
+        empresaDireccion: formData.empresaDireccion.trim() || EMPRESA_CORPORATE_INFO.direccion,
+        estado: 'Emitida',
+        created_at: now.toISOString(),
+      };
+
+      const saved = await supabaseEmitirRequisicionPago(nuevaReq);
+      setRequisiciones(prev => [
+        saved.requisicion,
+        ...prev.filter(r => r.id !== saved.requisicion.id && r.numeroRequisicion !== saved.requisicion.numeroRequisicion),
+      ]);
+      setNextCorrelativo(saved.nextCorrelativo);
+      setCorrelativoLoaded(true);
+      setSyncError(null);
+
+      setFormData(prev => ({
+        ...prev,
+        beneficiarioNombre: '',
+        beneficiarioCedulaRif: '',
+        beneficiarioTelefono: '',
+        expedienteRelacionado: '',
+        concepto: '',
+        monto: '',
+        bancoDestino: '',
+        referenciaPago: '',
+        notaVisible: '',
+      }));
+      setIsCustomExpediente(false);
+
+      setAlert({
+        isOpen: true,
+        type: 'success',
+        title: '¡Requisición Emitida!',
+        message: `Se registró ${saved.requisicion.numeroRequisicion} y se descargó el PDF oficial con membrete de ${saved.requisicion.empresaRazonSocial}.`,
+      });
+
+      exportarRequisicionPagoPDF(saved.requisicion).catch(() => {});
+    } catch (err: any) {
+      setAlert({
+        isOpen: true,
+        type: 'error',
+        title: 'Error al Emitir Requisición',
+        message: err?.message || 'Error guardando en PostgreSQL.',
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleToggleEstado = async (req: RequisicionPago) => {
+    if (!req.cloudId) return;
+    const nextEstado = req.estado === 'Pagada' ? 'Emitida' : 'Pagada';
+    try {
+      const updated = await supabaseUpdateRequisicionEstado(req.cloudId, nextEstado);
+      setRequisiciones(prev => prev.map(r => (r.cloudId === req.cloudId ? updated : r)));
+    } catch (err: any) {
+      setAlert({ isOpen: true, type: 'error', title: 'Error', message: err?.message || 'No se pudo actualizar.' });
+    }
+  };
+
+  const handleAnular = (req: RequisicionPago) => {
+    if (!isAdminUser) return;
+    setAlert({
+      isOpen: true,
+      type: 'warning',
+      title: '¿Anular Requisición?',
+      message: `¿Deseas eliminar definitivamente la requisición ${req.numeroRequisicion} (${req.beneficiarioNombre})?`,
+      showCancel: true,
+      onConfirm: async () => {
+        try {
+          const res = await supabaseAnularRequisicionPago(req.id, req.numeroRequisicion, req.cloudId, loggedUser);
+          setRequisiciones(prev => prev.filter(r => r.id !== req.id && r.numeroRequisicion !== req.numeroRequisicion));
+          if (res.nextCorrelativo) setNextCorrelativo(res.nextCorrelativo);
+        } catch (err: any) {
+          setAlert({ isOpen: true, type: 'error', title: 'Error', message: err?.message || 'No se pudo anular.' });
+        }
+      },
+    });
+  };
+
+  const handleShareWhatsApp = (req: RequisicionPago) => {
+    const montoTxt = req.moneda === 'USD' ? `$${formatMoneyEs(req.monto)}` : `Bs. ${formatMoneyEs(req.monto)}`;
+    const text =
+      `*REQUISICIÓN DE PAGO — ${req.empresaRazonSocial || EMPRESA_CORPORATE_INFO.razonSocial}*\n` +
+      `*Nº:* ${req.numeroRequisicion}\n` +
+      `*Concepto:* ${req.conceptoCategoria} — ${req.concepto}\n` +
+      `*Beneficiario:* ${req.beneficiarioNombre}\n` +
+      `*Monto:* ${montoTxt}\n` +
+      `*Fecha:* ${req.fecha}\n` +
+      `*Pagar antes de:* ${req.fechaLimitePago}\n` +
+      (req.notaVisible ? `*Nota:* ${req.notaVisible}\n` : '') +
+      `*RIF:* ${req.empresaRif || EMPRESA_CORPORATE_INFO.rif}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+  };
+
+  const kpis = useMemo(() => {
+    let totalUsd = 0;
+    let totalVes = 0;
+    let pendientes = 0;
+    let pagadas = 0;
+    requisiciones.forEach(r => {
+      if (r.estado === 'Pagada') pagadas++;
+      else if (r.estado !== 'Anulada') pendientes++;
+      if (r.moneda === 'USD') totalUsd += r.monto;
+      else totalVes += r.monto;
+    });
+    return { total: requisiciones.length, pendientes, pagadas, totalUsd, totalVes };
+  }, [requisiciones]);
+
+  const filteredList = useMemo(() => {
+    return requisiciones.filter(r => {
+      if (filterEstado !== 'todos' && r.estado !== filterEstado) return false;
+      if (filterMoneda !== 'todas' && r.moneda !== filterMoneda) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim();
+        return (
+          r.numeroRequisicion.toLowerCase().includes(q) ||
+          r.beneficiarioNombre.toLowerCase().includes(q) ||
+          r.conceptoCategoria.toLowerCase().includes(q) ||
+          r.concepto.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [requisiciones, filterEstado, filterMoneda, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredList.length / itemsPerPage));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIdx = (safePage - 1) * itemsPerPage;
+  const paginatedList = itemsPerPage >= 9999 ? filteredList : filteredList.slice(startIdx, startIdx + itemsPerPage);
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-300">
+      {/* Encabezado Ejecutivo */}
+      <div className="bg-white rounded-3xl border border-blue-200 shadow-md shadow-blue-950/8 p-6 lg:p-7">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-5 border-b border-blue-100">
+          <div>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-100/80 text-[#1e3a8a] border border-indigo-200 text-xs font-bold uppercase tracking-wider mb-2">
+              <FileCheck2 className="w-3.5 h-3.5 text-indigo-700" />
+              <span>Órdenes &amp; Requisiciones Administrativas</span>
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+              Requisiciones de Pago
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 font-medium mt-1">
+              Emisión formal con RIF, dirección corporativa, fecha límite de pago, diferencial cambiario y espacios de sello/firma.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="px-3.5 py-2 rounded-2xl bg-slate-900 text-white font-mono text-xs font-extrabold flex items-center gap-2">
+              <span className="text-sky-300">Siguiente:</span>
+              <span>{nextCorrelativo}</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSubTab('emitir')}
+              className={`px-4 py-2.5 rounded-2xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-2 ${
+                subTab === 'emitir'
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nueva Requisición</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSubTab('historial')}
+              className={`px-4 py-2.5 rounded-2xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-2 ${
+                subTab === 'historial'
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <History className="w-4 h-4" />
+              <span>Historial ({requisiciones.length})</span>
+            </button>
+          </div>
+        </div>
+
+        {/* KPIs */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-5">
+          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Total Emitidas</span>
+            <p className="text-xl font-black text-slate-900 mt-0.5 tabular-nums">{kpis.total}</p>
+          </div>
+          <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 block">Pendientes de Pago</span>
+            <p className="text-xl font-black text-amber-950 mt-0.5 tabular-nums">{kpis.pendientes}</p>
+          </div>
+          <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/80">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 block">Pagadas</span>
+            <p className="text-xl font-black text-emerald-950 mt-0.5 tabular-nums">{kpis.pagadas}</p>
+          </div>
+          <div className="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200/80">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-blue-800 block">Acumulado USD / Bs.</span>
+            <p className="text-base font-black text-blue-950 mt-0.5 tabular-nums">
+              $ {formatMoneyEs(kpis.totalUsd)}
+            </p>
+            {kpis.totalVes > 0 && (
+              <span className="text-[11px] font-bold text-slate-600 block">Bs. {formatMoneyEs(kpis.totalVes)}</span>
+            )}
+          </div>
+        </div>
+
+        {syncError && (
+          <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-semibold">
+            {syncError}
+          </div>
+        )}
+      </div>
+
+      {/* PESTAÑA 1: FORMULARIO + VISTA PREVIA */}
+      {subTab === 'emitir' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          <div className="xl:col-span-8 bg-white rounded-3xl p-5 sm:p-7 border border-slate-200/90 shadow-2xs">
+            <form onSubmit={handleEmitir} className="space-y-5">
+              {/* Membrete / Logo Corporativo */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Building2 className="w-4 h-4 text-blue-700" />
+                    <span className="text-xs font-black text-slate-800 uppercase tracking-wide">
+                      Membrete Oficial: {formData.empresaRazonSocial} • RIF {formData.empresaRif}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowMembreteConfig(prev => !prev)}
+                    className="text-xs font-bold text-blue-700 hover:text-blue-900 cursor-pointer"
+                  >
+                    {showMembreteConfig ? 'Ocultar datos fiscales' : 'Cambiar logo / editar membrete'}
+                  </button>
+                </div>
+
+                {showMembreteConfig && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">Logo en el PDF</label>
+                      <select
+                        value={formData.logoTipo}
+                        onChange={(e) => setFormData(prev => ({ ...prev, logoTipo: e.target.value as TipoLogoDocumento }))}
+                        className="w-full px-3 py-2 bg-white rounded-xl border border-slate-200 text-xs font-bold text-slate-800 outline-none focus:border-blue-500"
+                      >
+                        <option value="empresa">Logo Oficial Román &amp; Delgado (Balanza)</option>
+                        <option value="kant">Logo Plataforma KANT</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">R.I.F.</label>
+                      <input
+                        type="text"
+                        value={formData.empresaRif}
+                        onChange={(e) => setFormData(prev => ({ ...prev, empresaRif: e.target.value }))}
+                        className="w-full px-3 py-2 bg-white rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-800 outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">Razón Social</label>
+                      <input
+                        type="text"
+                        value={formData.empresaRazonSocial}
+                        onChange={(e) => setFormData(prev => ({ ...prev, empresaRazonSocial: e.target.value }))}
+                        className="w-full px-3 py-2 bg-white rounded-xl border border-slate-200 text-xs font-bold text-slate-800 outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">Dirección Fiscal</label>
+                      <input
+                        type="text"
+                        value={formData.empresaDireccion}
+                        onChange={(e) => setFormData(prev => ({ ...prev, empresaDireccion: e.target.value }))}
+                        className="w-full px-3 py-2 bg-white rounded-xl border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 1. Beneficiario y Categoría */}
+              <div className="bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4">
+                <span className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
+                    <User className="w-3.5 h-3.5" />
+                  </span>
+                  <span>1. Beneficiario, Partida y Caso</span>
+                </span>
+
+                <div className="flex flex-wrap gap-2">
+                  {CATEGORIAS_REQUISICION.map(cat => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, conceptoCategoria: cat }))}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                        formData.conceptoCategoria === cat
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  <div className="sm:col-span-2">
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Beneficiario / Pagadero a *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Nombre completo del abogado, proveedor o cliente"
+                      value={formData.beneficiarioNombre}
+                      onChange={(e) => setFormData(prev => ({ ...prev, beneficiarioNombre: e.target.value }))}
+                      className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Cédula / R.I.F.</label>
+                    <input
+                      type="text"
+                      placeholder="V-00000000 / J-..."
+                      value={formData.beneficiarioCedulaRif}
+                      onChange={(e) => setFormData(prev => ({ ...prev, beneficiarioCedulaRif: e.target.value }))}
+                      className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-mono font-semibold text-slate-900 outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Teléfono</label>
+                    <input
+                      type="text"
+                      placeholder="0414-..."
+                      value={formData.beneficiarioTelefono}
+                      onChange={(e) => setFormData(prev => ({ ...prev, beneficiarioTelefono: e.target.value }))}
+                      className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-medium text-slate-900 outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Expediente / Asunto Relacionado</label>
+                    {!isCustomExpediente ? (
+                      <select
+                        value={formData.expedienteRelacionado}
+                        onChange={(e) => {
+                          if (e.target.value === '__custom__') {
+                            setIsCustomExpediente(true);
+                            setFormData(prev => ({ ...prev, expedienteRelacionado: '' }));
+                          } else {
+                            setFormData(prev => ({ ...prev, expedienteRelacionado: e.target.value }));
+                          }
+                        }}
+                        className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500"
+                      >
+                        <option value="">-- Administrativo / General --</option>
+                        {expedientesList.map((exp, idx) => {
+                          const num = exp.numeroExpediente || exp.numero || '';
+                          const tit = exp.partes || exp.titulo || exp.cliente || '';
+                          const label = num ? `${num} • ${tit}` : tit;
+                          return <option key={exp.id || idx} value={label}>{label}</option>;
+                        })}
+                        <option value="__custom__">+ Escribir asunto manual...</option>
+                      </select>
+                    ) : (
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          placeholder="Asunto o referencia manual"
+                          value={formData.expedienteRelacionado}
+                          onChange={(e) => setFormData(prev => ({ ...prev, expedienteRelacionado: e.target.value }))}
+                          className="flex-1 px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold outline-none focus:border-blue-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setIsCustomExpediente(false)}
+                          className="px-3 py-2 rounded-xl bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                        >
+                          Lista
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Montos, Fechas y Calculadora de Diferencial */}
+              <div className="bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4">
+                <span className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center">
+                    <Calendar className="w-3.5 h-3.5" />
+                  </span>
+                  <span>2. Fechas, Monto y Canal de Pago</span>
+                </span>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Fecha de Emisión *</label>
+                    <input
+                      type="date"
+                      required
+                      value={formData.fecha}
+                      onChange={(e) => setFormData(prev => ({ ...prev, fecha: e.target.value }))}
+                      className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-amber-800 block mb-1">Debe ser pagado antes de *</label>
+                    <input
+                      type="date"
+                      required
+                      value={formData.fechaLimitePago}
+                      onChange={(e) => setFormData(prev => ({ ...prev, fechaLimitePago: e.target.value }))}
+                      className="w-full px-3 py-2.5 bg-amber-50/70 rounded-xl border border-amber-300 text-xs font-bold text-slate-900 outline-none focus:border-amber-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Moneda *</label>
+                    <select
+                      value={formData.moneda}
+                      onChange={(e) => setFormData(prev => ({ ...prev, moneda: e.target.value as 'USD' | 'VES' }))}
+                      className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold text-slate-900 outline-none focus:border-blue-500"
+                    >
+                      <option value="USD">Dólares ($ USD)</option>
+                      <option value="VES">Bolívares (Bs.)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Monto Requerido *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="0.00"
+                      value={formData.monto}
+                      onChange={(e) => setFormData(prev => ({ ...prev, monto: e.target.value }))}
+                      className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-200 text-sm font-black font-mono text-slate-900 outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Vía / Modalidad Sugerida</label>
+                    <select
+                      value={formData.metodoPagoSugerido}
+                      onChange={(e) => setFormData(prev => ({ ...prev, metodoPagoSugerido: e.target.value as MetodoPagoCliente }))}
+                      className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500"
+                    >
+                      {METODOS_PAGO.map(m => <option key={m} value={m}>{m}</option>)}
+                    </select>
+                  </div>
+
+                  {!isEfectivo && (
+                    <>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-700 block mb-1">Banco / Cuenta</label>
+                        <input
+                          type="text"
+                          placeholder="Banesco / Pago Móvil / Zelle"
+                          value={formData.bancoDestino}
+                          onChange={(e) => setFormData(prev => ({ ...prev, bancoDestino: e.target.value }))}
+                          className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-700 block mb-1">Dato de Pago / Referencia</label>
+                        <input
+                          type="text"
+                          placeholder="Teléfono / Cuenta / Ref."
+                          value={formData.referenciaPago}
+                          onChange={(e) => setFormData(prev => ({ ...prev, referenciaPago: e.target.value }))}
+                          className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-mono font-semibold text-slate-800 outline-none focus:border-blue-500"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  {formData.moneda === 'USD' && (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[11px] font-bold text-slate-700">Tasa BCV Referencia</label>
+                        <button
+                          type="button"
+                          onClick={refreshLiveBcv}
+                          disabled={loadingBcv}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                        >
+                          <RefreshCw className={`w-3 h-3 ${loadingBcv ? 'animate-spin' : ''}`} />
+                          <span>{loadingBcv ? 'Buscando...' : 'Actualizar BCV'}</span>
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="934.30"
+                        value={formData.tasaBcv}
+                        onChange={(e) => setFormData(prev => ({ ...prev, tasaBcv: e.target.value }))}
+                        className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 outline-none focus:border-blue-500"
+                      />
+                      {equivBs > 0 && (
+                        <span className="text-[11px] text-emerald-700 font-bold block mt-1">
+                          Equiv: Bs. {formatMoneyEs(equivBs)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Calculadora de Diferencial Cambiario BCV vs Binance */}
+                <AjusteTasaCambiariaCard
+                  mode="requisicion"
+                  defaultDate={formData.fecha}
+                  onChange={setAjusteCambiario}
+                  onApplyToDocument={({ montoUsd, tasaBcvReferencia, notaTexto }) => {
+                    setFormData(prev => ({
+                      ...prev,
+                      moneda: 'USD',
+                      monto: montoUsd.toFixed(2),
+                      tasaBcv: tasaBcvReferencia ? tasaBcvReferencia.toFixed(2) : prev.tasaBcv,
+                      notaVisible: notaTexto,
+                    }));
+                  }}
+                />
+              </div>
+
+              {/* 3. Concepto y Nota Visible */}
+              <div className="bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                      <FileText className="w-3.5 h-3.5" />
+                    </span>
+                    <span>3. Descripción y Nota Formal</span>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider flex items-center gap-1">
+                    <Lightbulb className="w-3.5 h-3.5 text-blue-600" /> Plantillas rápidas:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setFormData(prev => ({ ...prev, conceptoCategoria: 'Viáticos', concepto: 'Asignación de viáticos y traslados para diligencias en tribunales / registros.' }))}
+                    className="px-3 py-1.5 bg-white hover:bg-blue-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold cursor-pointer"
+                  >
+                    Viáticos / Traslados
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormData(prev => ({ ...prev, conceptoCategoria: 'Diferencial Cambiario', concepto: 'Diferencial cambiario por pago de honorarios profesionales calculado frente a tasa de mercado.' }))}
+                    className="px-3 py-1.5 bg-white hover:bg-amber-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold cursor-pointer"
+                  >
+                    Diferencial Cambiario
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormData(prev => ({ ...prev, conceptoCategoria: 'Gastos de Tribunal / Aranceles', concepto: 'Requisición de fondos para aranceles judiciales, timbres fiscales y copias certificadas.' }))}
+                    className="px-3 py-1.5 bg-white hover:bg-emerald-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold cursor-pointer"
+                  >
+                    Aranceles / Copias
+                  </button>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 block mb-1">Concepto / Detalle * (se imprime en el formato)</label>
+                  <textarea
+                    rows={3}
+                    required
+                    placeholder="Describe detalladamente la requisición de pago (ej. Viáticos traslado a Caracas...)"
+                    value={formData.concepto}
+                    onChange={(e) => setFormData(prev => ({ ...prev, concepto: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-800 outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                    Nota / Observación visible en PDF <span className="text-slate-400 font-normal">(opcional; incluye cálculo de tasa si aplicaste la calculadora)</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="Ej: Pago sujeto a compensación de diferencia cambiaria o instrucción administrativa..."
+                    value={formData.notaVisible}
+                    onChange={(e) => setFormData(prev => ({ ...prev, notaVisible: e.target.value }))}
+                    className="w-full px-3.5 py-2 bg-white rounded-xl border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:border-amber-500"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Emitido por: <strong className="text-slate-800">{loggedUser}</strong></span>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSaving || (loading && !correlativoLoaded)}
+                  className="w-full sm:w-auto px-7 py-3.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm rounded-2xl shadow-md shadow-blue-600/20 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2.5"
+                >
+                  {isSaving ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>Emitiendo Requisición...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-4 h-4" />
+                      <span>Emitir Requisición y Descargar PDF</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Vista Previa en Vivo */}
+          <div className="xl:col-span-4 xl:sticky xl:top-6">
+            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
+              <div className="bg-slate-900 px-5 py-4 text-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={formData.logoTipo === 'kant' ? '/dog_logo.png' : '/logo.png'}
+                    alt="Logo corporativo"
+                    className={`w-10 h-8 object-contain rounded-lg shrink-0 ${formData.logoTipo === 'kant' ? 'bg-blue-50 p-1' : 'bg-slate-800 p-1'}`}
+                  />
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-sky-300 block">
+                      Requisición de Pago
+                    </span>
+                    <h4 className="text-xs font-black tracking-tight truncate">{formData.empresaRazonSocial}</h4>
+                    <span className="text-[10px] text-slate-300 font-mono block">RIF: {formData.empresaRif}</span>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/20 text-amber-300 font-mono text-[11px] font-bold whitespace-nowrap">
+                  {nextCorrelativo}
+                </span>
+              </div>
+
+              <div className="p-5 space-y-3.5 text-xs">
+                <p className="text-[10px] text-slate-500 leading-snug border-b border-slate-100 pb-2.5">
+                  {formData.empresaDireccion}
+                </p>
+
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                    {formData.conceptoCategoria}
+                  </span>
+                  <span className="font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    <span>Antes de: {formData.fechaLimitePago}</span>
+                  </span>
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-center space-y-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Monto Requerido</span>
+                  <p className="text-3xl font-black text-slate-900 tabular-nums">
+                    {formData.moneda === 'USD' ? `$ ${formatMoneyEs(validMonto)}` : `Bs. ${formatMoneyEs(validMonto)}`}
+                  </p>
+                  {equivBs > 0 && (
+                    <span className="text-[11px] font-bold text-emerald-700 block">
+                      Equiv: Bs. {formatMoneyEs(equivBs)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-2 divide-y divide-slate-100">
+                  <div className="flex justify-between pt-1">
+                    <span className="text-slate-500">Beneficiario:</span>
+                    <strong className="text-slate-900 truncate max-w-[180px]">{formData.beneficiarioNombre || 'Por definir'}</strong>
+                  </div>
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-500">Emisión:</span>
+                    <strong className="text-slate-800">{formData.fecha}</strong>
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1">Concepto:</span>
+                  <p className="text-slate-700 italic line-clamp-3">
+                    &ldquo;{formData.concepto || 'Descripción pendiente...'}&rdquo;
+                  </p>
+                </div>
+
+                {formData.notaVisible && (
+                  <div className="bg-amber-50/90 rounded-xl p-3 border border-amber-200 text-[11px] text-amber-950">
+                    <strong className="block mb-0.5">Nota visible en PDF:</strong>
+                    {formData.notaVisible}
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                  <span className="inline-flex items-center gap-1 text-blue-700 font-bold">
+                    <Stamp className="w-3.5 h-3.5" />
+                    <span>Incluye Sello &amp; Firmas</span>
+                  </span>
+                  <span>PDF Dual</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PESTAÑA 2: HISTORIAL DE REQUISICIONES */}
+      {subTab === 'historial' && (
+        <div className="bg-white rounded-3xl p-5 sm:p-7 border border-slate-200/90 shadow-2xs space-y-5">
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 pb-5 border-b border-slate-100">
+            <div>
+              <h3 className="text-lg sm:text-xl font-black text-slate-900 flex items-center gap-2.5">
+                <FileCheck2 className="w-5 h-5 text-blue-600" />
+                <span>Historial de Requisiciones de Pago</span>
+              </h3>
+              <p className="text-xs text-slate-500 font-medium mt-1">
+                Control de órdenes pendientes y pagadas con correlativo {nextCorrelativo.slice(0, 11)}.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto">
+              <div className="relative flex-1 sm:w-64">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Buscar Nº, beneficiario o concepto..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-10 pr-8 py-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <select
+                value={filterEstado}
+                onChange={(e) => setFilterEstado(e.target.value as any)}
+                className="px-3 py-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                <option value="todos">Estado: Todos</option>
+                <option value="Emitida">Pendiente (Emitida)</option>
+                <option value="Pagada">Pagada</option>
+              </select>
+
+              <select
+                value={filterMoneda}
+                onChange={(e) => setFilterMoneda(e.target.value as any)}
+                className="px-3 py-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                <option value="todas">Moneda: Todas</option>
+                <option value="USD">USD ($)</option>
+                <option value="VES">VES (Bs.)</option>
+              </select>
+
+              {(searchQuery || filterEstado !== 'todos' || filterMoneda !== 'todas') && (
+                <button
+                  type="button"
+                  onClick={() => { setSearchQuery(''); setFilterEstado('todos'); setFilterMoneda('todas'); }}
+                  className="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Limpiar</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => loadRequisiciones(true, true)}
+                className="p-2.5 bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-600 rounded-xl border border-slate-200 cursor-pointer"
+                title="Recargar historial"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : ''}`} />
+              </button>
+            </div>
+          </div>
+
+          {paginatedList.length === 0 ? (
+            <div className="py-12 text-center text-slate-500 bg-slate-50/70 rounded-2xl border border-slate-200/70">
+              <p className="text-sm font-bold text-slate-700">No hay requisiciones registradas con esos filtros.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {paginatedList.map(req => (
+                <div
+                  key={req.id}
+                  className="p-4 rounded-2xl border border-slate-200/80 hover:border-blue-200 bg-white hover:bg-slate-50/50 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-xs font-black text-blue-800 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-lg">
+                        {req.numeroRequisicion}
+                      </span>
+                      <span className="text-sm font-extrabold text-slate-900">{req.beneficiarioNombre}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        {req.conceptoCategoria}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                        req.estado === 'Pagada'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}>
+                        {req.estado === 'Pagada' ? 'Pagada' : 'Pendiente'}
+                      </span>
+                      {req.expedienteRelacionado && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                          <Briefcase className="w-3 h-3" />
+                          <span className="truncate max-w-[150px]">{req.expedienteRelacionado}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-xs text-slate-700 font-medium line-clamp-2">{req.concepto}</p>
+                    {req.notaVisible && (
+                      <p className="text-[11px] text-amber-800 font-semibold line-clamp-1">{req.notaVisible}</p>
+                    )}
+
+                    <div className="flex items-center gap-2.5 text-[11px] text-slate-500 font-medium flex-wrap">
+                      <span>Emisión: <strong className="text-slate-700">{req.fecha}</strong></span>
+                      <span>&bull;</span>
+                      <span>Pagar antes de: <strong className="text-amber-800">{req.fechaLimitePago}</strong></span>
+                      <span>&bull;</span>
+                      <span>Por: <strong className="text-slate-700">{req.emisorNombre}</strong></span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between md:justify-end gap-3 shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-slate-100">
+                    <div className="text-left md:text-right">
+                      <span className="text-lg font-black text-slate-900 tabular-nums block">
+                        {req.moneda === 'USD' ? `$ ${formatMoneyEs(req.monto)}` : `Bs. ${formatMoneyEs(req.monto)}`}
+                      </span>
+                      {req.ajusteCambiario?.activo && req.ajusteCambiario.diferenciaPendienteUsd > 0 && (
+                        <span className="text-[11px] font-bold text-amber-800 block">
+                          Dif: $ {formatMoneyEs(req.ajusteCambiario.diferenciaPendienteUsd)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {req.cloudId && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleEstado(req)}
+                          className={`px-2.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-colors flex items-center gap-1 ${
+                            req.estado === 'Pagada'
+                              ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                              : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                          }`}
+                          title={req.estado === 'Pagada' ? 'Marcar como pendiente' : 'Marcar como pagada'}
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">{req.estado === 'Pagada' ? 'Pagada' : 'Pagar'}</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => exportarRequisicionPagoPDF(req)}
+                        className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>PDF</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleShareWhatsApp(req)}
+                        className="p-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-700 border border-emerald-200/70 cursor-pointer"
+                        title="Compartir por WhatsApp"
+                      >
+                        <Share2 className="w-4 h-4" />
+                      </button>
+
+                      {isAdminUser && (
+                        <button
+                          type="button"
+                          onClick={() => handleAnular(req)}
+                          className="p-2.5 rounded-xl bg-slate-50 hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200/70 cursor-pointer"
+                          title="Anular requisición"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3 flex-wrap text-xs text-slate-500">
+            <select
+              value={itemsPerPage}
+              onChange={(e) => { setItemsPerPage(Number(e.target.value)); setCurrentPage(1); }}
+              className="bg-slate-50 border border-slate-200 text-slate-800 font-bold px-2.5 py-1.5 rounded-xl outline-none cursor-pointer"
+            >
+              <option value={5}>5 por página</option>
+              <option value={10}>10 por página</option>
+              <option value={20}>20 por página</option>
+              <option value={9999}>Ver todas ({filteredList.length})</option>
+            </select>
+
+            {totalPages > 1 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white disabled:opacity-50 font-bold cursor-pointer"
+                >
+                  Anterior
+                </button>
+                <span className="font-bold text-slate-700">Página {safePage} / {totalPages}</span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white disabled:opacity-50 font-bold cursor-pointer"
+                >
+                  Siguiente
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <SystemAlertModal
+        isOpen={alert.isOpen}
+        type={alert.type}
+        title={alert.title}
+        message={alert.message}
+        showCancel={alert.showCancel}
+        onConfirm={alert.onConfirm}
+        onClose={() => setAlert(prev => ({ ...prev, isOpen: false }))}
+      />
+    </div>
+  );
+}

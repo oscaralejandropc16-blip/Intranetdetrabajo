@@ -13,6 +13,22 @@ export type MetodoPagoCliente =
   | 'Zelle' 
   | 'Otro';
 
+export type TipoLogoDocumento = 'empresa' | 'kant';
+
+export interface AjusteTasaCambiaria {
+  activo: boolean;
+  fechaPago?: string;            // YYYY-MM-DD fecha en que pagó el cliente
+  montoBolivaresPagado: number;  // Monto pagado en Bs. (ej. 464270)
+  tasaBcvReferencia: number;     // Tasa BCV usada para el equivalente pactado
+  tasaMercadoAlta: number;       // Tasa alta de mercado / Binance P2P usada
+  montoPactadoUsd: number;       // Monto pactado o equivalente en BCV ($500)
+  montoRealUsd: number;          // Valor real a tasa alta (Bs / tasaMercadoAlta)
+  diferenciaPendienteUsd: number;// Diferencia pendiente en USD (montoPactadoUsd - montoRealUsd)
+  diferenciaPendienteBs?: number;// Diferencia equivalente en Bs. a la tasa alta
+  etiquetaTasaAlta?: string;     // ej. "Binance P2P", "Paralelo Mercado"
+  notaDiferencia?: string;       // Nota legible generada/editable para imprimir en documento
+}
+
 export interface ReciboCliente {
   id: string;
   cloudId?: string;              // UUID del registro en la base de datos (investigaciones_kant.id)
@@ -37,6 +53,37 @@ export interface ReciboCliente {
   abogadoReceptor: string;       // Abogado que atendió y recibió el dinero
   estado: 'Emitido' | 'Anulado';
   notasInternas?: string;
+  ajusteCambiario?: AjusteTasaCambiaria;
+  created_at: string;
+}
+
+export interface RequisicionPago {
+  id: string;
+  cloudId?: string;              // UUID en investigaciones_kant
+  numeroRequisicion: string;     // ej: "RD-REQ-2026-001"
+  conceptoCategoria: string;     // ej: "Viáticos", "Gastos de Tribunal", "Diferencial Cambiario", "Honorarios", "Otro"
+  beneficiarioNombre: string;    // Persona/entidad a pagar o responsable del gasto
+  beneficiarioCedulaRif?: string;
+  beneficiarioTelefono?: string;
+  expedienteRelacionado?: string;
+  concepto: string;              // Detalle formal de la requisición
+  monto: number;
+  moneda: 'USD' | 'VES';
+  tasaBcv?: number;
+  montoEquivalente?: number;
+  fecha: string;                 // Fecha de emisión YYYY-MM-DD
+  fechaLimitePago: string;       // Fecha "Debe ser pagado antes de" YYYY-MM-DD
+  metodoPagoSugerido?: MetodoPagoCliente;
+  bancoDestino?: string;
+  referenciaPago?: string;
+  notaVisible?: string;          // Nota impresa en la requisición (diferencial/observaciones)
+  ajusteCambiario?: AjusteTasaCambiaria;
+  logoTipo?: TipoLogoDocumento;
+  emisorNombre: string;
+  empresaRazonSocial?: string;
+  empresaRif?: string;
+  empresaDireccion?: string;
+  estado: 'Emitida' | 'Pagada' | 'Anulada';
   created_at: string;
 }
 

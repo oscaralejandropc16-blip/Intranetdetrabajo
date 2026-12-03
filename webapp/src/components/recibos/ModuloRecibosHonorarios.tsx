@@ -33,7 +33,7 @@ import {
   Phone,
   Briefcase
 } from 'lucide-react';
-import type { ReciboCliente, TipoReciboCliente, MetodoPagoCliente } from '../../types/recibos';
+import type { ReciboCliente, TipoReciboCliente, MetodoPagoCliente, AjusteTasaCambiaria } from '../../types/recibos';
 import {
   supabaseLoadHonorariosData,
   supabaseEmitirReciboCliente,
@@ -45,6 +45,7 @@ import {
 } from '../../lib/supabaseAdapter';
 import { exportarReciboClientePDF } from '../../lib/pdfExportReciboCliente';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
+import AjusteTasaCambiariaCard from './AjusteTasaCambiariaCard';
 
 interface ModuloRecibosHonorariosProps {
   currentUser?: string;
@@ -376,6 +377,7 @@ export default function ModuloRecibosHonorarios({
     fecha: new Date().toISOString().split('T')[0],
     notasInternas: ''
   });
+  const [ajusteCambiario, setAjusteCambiario] = useState<AjusteTasaCambiaria | undefined>(undefined);
 
   // Alerta modal
   const [alert, setAlert] = useState<{
@@ -620,6 +622,12 @@ export default function ModuloRecibosHonorarios({
         abogadoReceptor: loggedUser,
         estado: 'Emitido',
         notasInternas: formData.notasInternas.trim() || undefined,
+        ajusteCambiario: ajusteCambiario
+          ? {
+              ...ajusteCambiario,
+              notaDiferencia: formData.notasInternas.trim() || ajusteCambiario.notaDiferencia,
+            }
+          : undefined,
         created_at: now.toISOString()
       };
 
@@ -653,6 +661,7 @@ export default function ModuloRecibosHonorarios({
         fecha: new Date().toISOString().split('T')[0],
         notasInternas: ''
       });
+      setAjusteCambiario(undefined);
       setIsCustomExpediente(false);
 
       // 3. Mostrar alerta de éxito confirmada
@@ -1383,6 +1392,22 @@ export default function ModuloRecibosHonorarios({
                       </div>
                     )}
                   </div>
+
+                  {/* Calculadora de Diferencial Cambiario (BCV vs. Binance / Mercado) */}
+                  <AjusteTasaCambiariaCard
+                    mode="recibo"
+                    defaultDate={formData.fecha}
+                    onChange={setAjusteCambiario}
+                    onApplyToDocument={({ montoUsd, tasaBcvReferencia, notaTexto }) => {
+                      setFormData(prev => ({
+                        ...prev,
+                        moneda: 'USD',
+                        monto: montoUsd.toFixed(2),
+                        tasaBcv: tasaBcvReferencia ? tasaBcvReferencia.toFixed(2) : prev.tasaBcv,
+                        notasInternas: notaTexto,
+                      }));
+                    }}
+                  />
                 </div>
 
                 {/* SECCIÓN 3: CONCEPTO DETALLADO Y SUGERENCIAS RÁPIDAS */}
@@ -1432,6 +1457,19 @@ export default function ModuloRecibosHonorarios({
                     onChange={(e) => setFormData(prev => ({ ...prev, concepto: e.target.value }))}
                     className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all leading-relaxed"
                   />
+
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                      Nota / Diferencia de Pago visible en el Recibo <span className="text-slate-400 font-normal">(opcional; se imprime en el PDF)</span>
+                    </label>
+                    <textarea
+                      rows={2}
+                      placeholder="Ej: Pago recibido en Bs. 464.270 a tasa mercado; diferencia pendiente de $ XX,XX USD..."
+                      value={formData.notasInternas}
+                      onChange={(e) => setFormData(prev => ({ ...prev, notasInternas: e.target.value }))}
+                      className="w-full px-3.5 py-2 bg-white rounded-xl border border-slate-200 text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all"
+                    />
+                  </div>
                 </div>
 
                 {/* BOTÓN DE ACCIÓN FINAL (VISIBLE EN FORMULARIO) */}
@@ -1564,6 +1602,13 @@ export default function ModuloRecibosHonorarios({
                       "{formData.concepto.trim() || (formData.tipoRecibo === 'Honorarios Profesionales' ? 'Honorarios profesionales por asesoría y servicios jurídicos.' : 'Provisión para gastos de tramitación y aranceles judiciales.')}"
                     </p>
                   </div>
+
+                  {formData.notasInternas.trim() && (
+                    <div className="bg-amber-50/90 rounded-xl p-3 border border-amber-200 text-[11px] text-amber-950">
+                      <span className="font-bold block mb-0.5">Nota en Recibo:</span>
+                      <span className="line-clamp-3">{formData.notasInternas}</span>
+                    </div>
+                  )}
 
                   {/* Sello inferior */}
                   <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
@@ -1719,6 +1764,12 @@ export default function ModuloRecibosHonorarios({
                           <p className="text-xs text-slate-700 line-clamp-2 sm:line-clamp-1 font-medium">
                             {recibo.concepto}
                           </p>
+
+                          {(recibo.ajusteCambiario?.notaDiferencia || recibo.notasInternas) && (
+                            <p className="text-[11px] text-amber-800 font-semibold line-clamp-1">
+                              {recibo.ajusteCambiario?.notaDiferencia || recibo.notasInternas}
+                            </p>
+                          )}
 
                           <div className="flex items-center gap-2.5 text-[11px] text-slate-500 font-medium flex-wrap">
                             <span>Fecha: <strong className="text-slate-700">{recibo.fecha}</strong></span>
