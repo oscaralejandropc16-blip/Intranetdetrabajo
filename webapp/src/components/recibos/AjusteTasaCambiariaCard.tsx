@@ -164,28 +164,41 @@ export default function AjusteTasaCambiariaCard({
       </button>
 
       {activo && (
-        <div className="p-4 pt-3 border-t border-amber-200/80 bg-white/80 space-y-3.5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="p-4 pt-3 border-t border-amber-200/80 bg-white/85 space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="text-[11px] font-bold text-slate-700 block mb-1">Fecha real del pago en Bs.</label>
-              <div className="flex gap-1.5">
-                <input
-                  type="date"
-                  value={fechaPago}
-                  onChange={(e) => setFechaPago(e.target.value)}
-                  className="flex-1 min-w-0 px-3 py-2 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
-                />
+              <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                Fecha real del pago en Bs.
+              </label>
+              <input
+                type="date"
+                value={fechaPago}
+                onChange={(e) => setFechaPago(e.target.value)}
+                className="w-full min-w-[170px] px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="text-[11px] font-bold text-slate-700">Tasa BCV de esa fecha (Bs./$)</label>
                 <button
                   type="button"
                   onClick={handleLookupBcvDate}
                   disabled={loadingBcvFecha}
                   title="Consultar tasa oficial BCV de esa fecha"
-                  className="px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold cursor-pointer disabled:opacity-60 shrink-0"
                 >
-                  <RefreshCw className={`w-3 h-3 ${loadingBcvFecha ? 'animate-spin' : ''}`} />
-                  <span>BCV</span>
+                  <RefreshCw className={`w-2.5 h-2.5 ${loadingBcvFecha ? 'animate-spin' : ''}`} />
+                  <span>{loadingBcvFecha ? 'Buscando...' : 'Buscar BCV fecha'}</span>
                 </button>
               </div>
+              <input
+                type="text"
+                placeholder="ej: 928.54"
+                value={tasaBcvStr}
+                onChange={(e) => setTasaBcvStr(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+              />
               {bcvStatusMsg && <p className="text-[10px] text-blue-700 font-semibold mt-1">{bcvStatusMsg}</p>}
             </div>
 
@@ -196,18 +209,7 @@ export default function AjusteTasaCambiariaCard({
                 placeholder="ej: 464270"
                 value={montoBsStr}
                 onChange={(e) => setMontoBsStr(e.target.value)}
-                className="w-full px-3 py-2 bg-white rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
-              />
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold text-slate-700 block mb-1">Tasa BCV del día (Bs./$)</label>
-              <input
-                type="text"
-                placeholder="ej: 928.54"
-                value={tasaBcvStr}
-                onChange={(e) => setTasaBcvStr(e.target.value)}
-                className="w-full px-3 py-2 bg-white rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
               />
             </div>
 
@@ -220,19 +222,19 @@ export default function AjusteTasaCambiariaCard({
                 placeholder={tasaBcvReferencia > 0 && montoBolivaresPagado > 0 ? formatMoneyEs(montoBolivaresPagado / tasaBcvReferencia) : 'ej: 500.00'}
                 value={montoPactadoUsdStr}
                 onChange={(e) => setMontoPactadoUsdStr(e.target.value)}
-                className="w-full px-3 py-2 bg-white rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
               />
             </div>
 
             <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label className="text-[11px] font-bold text-slate-700 block">Tasa alta / Binance (Bs./$) *</label>
-                <div className="flex items-center gap-2">
+              <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
+                <label className="text-[11px] font-bold text-slate-700">Tasa alta / Binance (Bs./$) *</label>
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={handleLookupLiveParallel}
                     disabled={loadingParalelo}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 hover:text-blue-900 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 hover:text-blue-900 cursor-pointer whitespace-nowrap"
                   >
                     <RefreshCw className={`w-2.5 h-2.5 ${loadingParalelo ? 'animate-spin' : ''}`} />
                     <span>Paralelo vivo</span>
@@ -241,7 +243,7 @@ export default function AjusteTasaCambiariaCard({
                     href="https://p2p.binance.com/es/trade/all-payments/USDT?fiat=VES"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-800 hover:underline"
+                    className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-800 hover:underline whitespace-nowrap"
                     title="Abrir cotización en vivo de Binance P2P"
                   >
                     <span>Binance</span>
@@ -254,7 +256,7 @@ export default function AjusteTasaCambiariaCard({
                 placeholder="ej: 1082.80"
                 value={tasaAltaStr}
                 onChange={(e) => setTasaAltaStr(e.target.value)}
-                className="w-full px-3 py-2 bg-white rounded-xl border border-amber-300 text-xs font-bold font-mono text-slate-900 outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-500/20"
+                className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-amber-300 text-xs font-bold font-mono text-slate-900 outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-500/20"
               />
               {paraleloStatusMsg && <p className="text-[10px] text-amber-800 font-semibold mt-1">{paraleloStatusMsg}</p>}
             </div>
@@ -266,7 +268,7 @@ export default function AjusteTasaCambiariaCard({
                 placeholder="Binance P2P"
                 value={etiquetaTasaAlta}
                 onChange={(e) => setEtiquetaTasaAlta(e.target.value)}
-                className="w-full px-3 py-2 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:border-amber-500"
+                className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:border-amber-500"
               />
             </div>
           </div>
