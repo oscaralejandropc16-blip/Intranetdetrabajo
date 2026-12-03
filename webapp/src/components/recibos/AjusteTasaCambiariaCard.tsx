@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRightLeft, Calculator, ExternalLink, RefreshCw, ChevronDown, ChevronUp, CheckCircle2 } from 'lucide-react';
 import type { AjusteTasaCambiaria } from '../../types/recibos';
 import {
@@ -43,6 +43,7 @@ export default function AjusteTasaCambiariaCard({
   const [bcvStatusMsg, setBcvStatusMsg] = useState('');
   const [mercadoStatusMsg, setMercadoStatusMsg] = useState('');
   const [appliedNotice, setAppliedNotice] = useState('');
+  const lastAutoBcvDateRef = useRef<string>('');
 
   useEffect(() => {
     if (defaultDate && !montoBsStr) {
@@ -54,8 +55,9 @@ export default function AjusteTasaCambiariaCard({
   const tasaBcvReferencia = parseNumericInput(tasaBcvStr);
   const montoPactadoManual = parseNumericInput(montoPactadoUsdStr);
   const tasaMercadoAlta = parseNumericInput(tasaAltaStr);
+  // No considerar tasaBcvStr auto-cargada como entrada del usuario al calcular validación
   const hasAnyInput = Boolean(
-    montoBsStr.trim() || tasaAltaStr.trim() || tasaBcvStr.trim() || montoPactadoUsdStr.trim()
+    montoBsStr.trim() || tasaAltaStr.trim() || montoPactadoUsdStr.trim()
   );
 
   const calculo = useMemo(() => {
@@ -110,25 +112,55 @@ export default function AjusteTasaCambiariaCard({
     onValidationErrorChange?.(validationError);
   }, [validationError, onValidationErrorChange]);
 
+  const applyBcvResult = (res: Awaited<ReturnType<typeof fetchOfficialBcvByDate>>, targetDate: string) => {
+    if (res && res.rate > 0) {
+      lastAutoBcvDateRef.current = targetDate;
+      setTasaBcvStr(res.rate.toFixed(4));
+      setBcvStatusMsg(
+        res.exactMatch
+          ? `BCV oficial (${res.effectiveDate}): ${res.rate.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} Bs./$`
+          : `Último día hábil BCV (${res.effectiveDate}): ${res.rate.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} Bs./$`
+      );
+    } else {
+      setBcvStatusMsg('No se pudo consultar histórico automático; ingresa la tasa BCV manualmente.');
+    }
+  };
+
   const handleLookupBcvDate = async () => {
     setLoadingBcvFecha(true);
     setBcvStatusMsg('');
     try {
       const res = await fetchOfficialBcvByDate(fechaPago, true);
-      if (res && res.rate > 0) {
-        setTasaBcvStr(res.rate.toFixed(4));
-        setBcvStatusMsg(
-          res.exactMatch
-            ? `BCV oficial (${res.effectiveDate}): ${res.rate.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} Bs./$`
-            : `Último día hábil BCV (${res.effectiveDate}): ${res.rate.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} Bs./$`
-        );
-      } else {
-        setBcvStatusMsg('No se pudo consultar histórico automático; ingresa la tasa BCV manualmente.');
-      }
+      applyBcvResult(res, fechaPago);
     } finally {
       setLoadingBcvFecha(false);
     }
   };
+
+  useEffect(() => {
+    if (!activo) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaPago)) return;
+    const year = Number(fechaPago.slice(0, 4));
+    if (year < 2020 || year > 2035) return;
+    if (lastAutoBcvDateRef.current === fechaPago) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setLoadingBcvFecha(true);
+      try {
+        const res = await fetchOfficialBcvByDate(fechaPago, false);
+        if (cancelled) return;
+        applyBcvResult(res, fechaPago);
+      } finally {
+        if (!cancelled) setLoadingBcvFecha(false);
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activo, fechaPago]);
 
   const handleLookupLiveMarket = async () => {
     setLoadingMercado(true);
@@ -214,11 +246,11 @@ export default function AjusteTasaCambiariaCard({
                   type="button"
                   onClick={handleLookupBcvDate}
                   disabled={loadingBcvFecha}
-                  title="Consultar tasa oficial BCV de esa fecha"
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold cursor-pointer disabled:opacity-60 shrink-0"
+                  title="Volver a consultar tasa oficial BCV de esa fecha"
+                  className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 hover:text-blue-900 cursor-pointer disabled:opacity-60 shrink-0"
                 >
                   <RefreshCw className={`w-2.5 h-2.5 ${loadingBcvFecha ? 'animate-spin' : ''}`} />
-                  <span>{loadingBcvFecha ? 'Buscando...' : 'Buscar BCV fecha'}</span>
+                  <span>{loadingBcvFecha ? 'Consultando BCV...' : 'Actualizar BCV'}</span>
                 </button>
               </div>
               <input

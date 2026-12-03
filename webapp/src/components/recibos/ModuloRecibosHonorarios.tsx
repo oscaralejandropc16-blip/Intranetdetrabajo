@@ -46,6 +46,7 @@ import {
 import { exportarReciboClientePDF } from '../../lib/pdfExportReciboCliente';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 import AjusteTasaCambiariaCard from './AjusteTasaCambiariaCard';
+import { fetchOfficialBcvByDate } from '../../lib/exchangeRates';
 
 interface ModuloRecibosHonorariosProps {
   currentUser?: string;
@@ -459,36 +460,33 @@ export default function ModuloRecibosHonorarios({
     return promise;
   }, []);
 
-  // Refrescar Tasa Oficial BCV en vivo (con timeout seguro para evitar bloqueos)
-  const refreshLiveBcv = useCallback(async () => {
+  // Refrescar Tasa Oficial BCV para la fecha del recibo (sin bloquear si no hay red)
+  const syncBcvForDate = useCallback(async (targetDate: string, forceRefresh = false) => {
     setLoadingBcv(true);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
     try {
-      const res = await fetch('https://ve.dolarapi.com/v1/dolares/oficial', { signal: controller.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.promedio) {
-          const rateStr = Number(data.promedio).toFixed(2);
-          setFormData(prev => ({ ...prev, tasaBcv: rateStr }));
+      const res = await fetchOfficialBcvByDate(targetDate, forceRefresh);
+      if (res && res.rate > 0) {
+        const rateStr = res.rate.toFixed(2);
+        setFormData(prev => (prev.fecha === targetDate ? { ...prev, tasaBcv: rateStr } : prev));
+        const todayStr = new Date().toISOString().split('T')[0];
+        if (!targetDate || targetDate >= todayStr) {
           try {
-            localStorage.setItem('rd_bcv_usd', data.promedio.toString());
-            localStorage.setItem('rd_live_bcv_rate', data.promedio.toString());
+            localStorage.setItem('rd_bcv_usd', res.rate.toString());
+            localStorage.setItem('rd_live_bcv_rate', res.rate.toString());
           } catch { }
         }
       }
-    } catch {
-      // Si hay timeout o error de red, conserva la tasa actual sin bloquear la UI
     } finally {
-      clearTimeout(timer);
       setLoadingBcv(false);
     }
   }, []);
 
+  const refreshLiveBcv = useCallback(() => {
+    return syncBcvForDate(formData.fecha, true);
+  }, [formData.fecha, syncBcvForDate]);
+
   useEffect(() => {
     loadRecibos();
-    refreshLiveBcv();
 
     const handleBcvUpdate = (e: any) => {
       const rate = e.detail;
@@ -498,7 +496,26 @@ export default function ModuloRecibosHonorarios({
     };
     window.addEventListener('rd_bcv_updated', handleBcvUpdate);
     return () => window.removeEventListener('rd_bcv_updated', handleBcvUpdate);
-  }, [loadRecibos, refreshLiveBcv]);
+  }, [loadRecibos]);
+
+  // Actualizar BCV automáticamente al abrir o cambiar la fecha del recibo
+  useEffect(() => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(formData.fecha)) return;
+    const year = Number(formData.fecha.slice(0, 4));
+    if (year < 2020 || year > 2035) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (!cancelled) {
+        await syncBcvForDate(formData.fecha, false);
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [formData.fecha, syncBcvForDate]);
 
   useEffect(() => {
     if (Array.isArray(globalExpedientes) && globalExpedientes.length > 0) {

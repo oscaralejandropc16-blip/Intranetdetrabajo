@@ -206,17 +206,37 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
     setCurrentPage(1);
   }, [searchQuery, filterEstado, filterMoneda]);
 
-  const refreshLiveBcv = async () => {
+  const syncBcvForDate = useCallback(async (targetDate: string, forceRefresh = false) => {
     setLoadingBcv(true);
     try {
-      const res = await fetchOfficialBcvByDate(formData.fecha, true);
+      const res = await fetchOfficialBcvByDate(targetDate, forceRefresh);
       if (res?.rate) {
-        setFormData(prev => ({ ...prev, tasaBcv: res.rate.toFixed(2) }));
+        setFormData(prev => (prev.fecha === targetDate ? { ...prev, tasaBcv: res.rate.toFixed(2) } : prev));
       }
     } finally {
       setLoadingBcv(false);
     }
-  };
+  }, []);
+
+  const refreshLiveBcv = () => syncBcvForDate(formData.fecha, true);
+
+  useEffect(() => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(formData.fecha)) return;
+    const year = Number(formData.fecha.slice(0, 4));
+    if (year < 2020 || year > 2035) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (!cancelled) {
+        await syncBcvForDate(formData.fecha, false);
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [formData.fecha, syncBcvForDate]);
 
   const validMonto = parseFloat(String(formData.monto || '0').replace(',', '.')) || 0;
   const parsedTasa = parseFloat(String(formData.tasaBcv || '0').replace(',', '.')) || 0;
