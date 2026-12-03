@@ -40,14 +40,16 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
       accentRgb: [15, 23, 42],
     });
 
-    // Sección: Datos del Cliente y Expediente
+    // Sección: Datos del Cliente y Expediente (fondo blanco con borde limpio para impresión B/N)
     currentY += 3;
-    doc.setFillColor(241, 245, 249);
-    doc.roundedRect(marginX + 3, currentY, contentWidth - 6, 16, 1.5, 1.5, 'F');
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(marginX + 3, currentY, contentWidth - 6, 16, 1.5, 1.5, 'FD');
 
     doc.setFontSize(7.5);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(51, 65, 85);
+    doc.setTextColor(30, 41, 59);
     doc.text('HEMOS RECIBIDO DE:', marginX + 5, currentY + 4.5);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
@@ -56,23 +58,19 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
 
     doc.setFontSize(7.5);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(51, 65, 85);
+    doc.setTextColor(30, 41, 59);
     doc.text('C.I. / R.I.F.:', marginX + 120, currentY + 4.5);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
     doc.text(recibo.clienteCedula, marginX + 140, currentY + 4.5);
 
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(51, 65, 85);
+    doc.setTextColor(30, 41, 59);
     doc.text('TIPO DE INGRESO:', marginX + 5, currentY + 9.5);
-    doc.setTextColor(
-      recibo.tipoRecibo === 'Honorarios Profesionales' ? 180 : 16,
-      recibo.tipoRecibo === 'Honorarios Profesionales' ? 83 : 185,
-      recibo.tipoRecibo === 'Honorarios Profesionales' ? 9 : 129
-    );
+    doc.setTextColor(15, 23, 42);
     doc.text(recibo.tipoRecibo.toUpperCase(), marginX + 38, currentY + 9.5);
 
-    doc.setTextColor(51, 65, 85);
+    doc.setTextColor(30, 41, 59);
     doc.text('EXPEDIENTE / CASO:', marginX + 120, currentY + 9.5);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
@@ -92,12 +90,13 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
     currentY += 18.5;
     const conceptHeight = notaTexto ? 19 : 23;
     doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(226, 232, 240);
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.25);
     doc.roundedRect(marginX + 3, currentY, contentWidth - 65, conceptHeight, 1.5, 1.5, 'FD');
 
     doc.setFontSize(6.8);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(100, 116, 139);
+    doc.setTextColor(51, 65, 85);
     doc.text('POR CONCEPTO DE:', marginX + 5, currentY + 4);
 
     doc.setFont('helvetica', 'normal');
@@ -107,14 +106,14 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
     doc.text(splitConcepto, marginX + 5, currentY + 8.2);
 
     const boxMontoX = pageWidth - marginX - 58;
-    doc.setFillColor(248, 250, 252);
-    doc.setDrawColor(180, 83, 9);
-    doc.setLineWidth(0.4);
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(15, 23, 42);
+    doc.setLineWidth(0.45);
     doc.roundedRect(boxMontoX, currentY, 55, conceptHeight, 2, 2, 'FD');
 
     doc.setFontSize(6.8);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(100, 116, 139);
+    doc.setTextColor(51, 65, 85);
     doc.text('TOTAL RECIBIDO', boxMontoX + 27.5, currentY + 4, { align: 'center' });
 
     doc.setFontSize(12.5);
@@ -123,7 +122,7 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
 
     doc.setFontSize(6.2);
     doc.setFont('helvetica', 'normal');
-    doc.setTextColor(71, 85, 105);
+    doc.setTextColor(30, 41, 59);
     if (recibo.ajusteCambiario?.activo) {
       doc.text(
         recibo.moneda === 'VES'
@@ -135,7 +134,7 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
       );
       if (recibo.ajusteCambiario.diferenciaPendienteUsd > 0) {
         doc.setFont('helvetica', 'bold');
-        doc.setTextColor(185, 28, 28);
+        doc.setTextColor(15, 23, 42);
         doc.text(
           `ADEUDA / SALDO: $ ${recibo.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
           boxMontoX + 27.5,
@@ -175,31 +174,35 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
     if (recibo.referenciaPago) detallePago += ` • Ref: ${recibo.referenciaPago}`;
     doc.text(detallePago.slice(0, 95), marginX + 37, currentY);
 
-    // Nota de diferencial cambiario / constancia de saldo pendiente
+    // Nota de diferencial cambiario / constancia de saldo pendiente (nítida en B/N)
     if (notaTexto) {
       currentY += 3;
       const tieneSaldoPendiente = Boolean(
         recibo.ajusteCambiario?.activo && recibo.ajusteCambiario.diferenciaPendienteUsd > 0
       );
       const notaBoxH = 14.5;
-      doc.setFillColor(255, 251, 235);
-      doc.setDrawColor(245, 158, 11);
-      doc.setLineWidth(0.25);
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(15, 23, 42);
+      doc.setLineWidth(0.35);
       doc.roundedRect(marginX + 3, currentY, contentWidth - 6, notaBoxH, 1.2, 1.2, 'FD');
+
+      // Barra lateral oscura para resaltar la constancia sin fondos amarillos/naranjas
+      doc.setFillColor(15, 23, 42);
+      doc.rect(marginX + 3, currentY, 1.6, notaBoxH, 'F');
 
       doc.setFontSize(6.2);
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(146, 64, 14);
+      doc.setTextColor(15, 23, 42);
       doc.text(
         tieneSaldoPendiente
           ? 'CONSTANCIA DE PAGO PARCIAL Y SALDO PENDIENTE:'
           : 'NOTA / REFERENCIA DE PAGO:',
-        marginX + 5,
+        marginX + 6.5,
         currentY + 3.5
       );
 
       if (tieneSaldoPendiente && recibo.ajusteCambiario) {
-        doc.setTextColor(185, 28, 28);
+        doc.setTextColor(15, 23, 42);
         doc.text(
           `QUEDA DEBIENDO: $ ${recibo.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`,
           pageWidth - marginX - 5,
@@ -210,16 +213,16 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.1);
-      doc.setTextColor(120, 53, 15);
-      const notaLines = doc.splitTextToSize(notaTexto, contentWidth - 10).slice(0, 3);
-      doc.text(notaLines, marginX + 5, currentY + 7);
+      doc.setTextColor(30, 41, 59);
+      const notaLines = doc.splitTextToSize(notaTexto, contentWidth - 11.5).slice(0, 3);
+      doc.text(notaLines, marginX + 6.5, currentY + 7);
       currentY += notaBoxH + 1.5;
     } else {
       currentY += 5.5;
     }
 
     doc.setFontSize(6);
-    doc.setTextColor(148, 163, 184);
+    doc.setTextColor(71, 85, 105);
     doc.text(
       'Constancia oficial de recepción económica sujeta a la Ley de Abogados y normas de ética profesional.',
       marginX + 5,

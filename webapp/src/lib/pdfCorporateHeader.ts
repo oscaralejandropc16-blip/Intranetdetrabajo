@@ -15,21 +15,74 @@ export async function getCorporateLogoBase64(logoTipo: TipoLogoDocumento = 'empr
   const srcPath = logoTipo === 'kant' ? '/dog_logo.png' : '/logo.png';
 
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), 1000);
+    const timer = setTimeout(() => resolve(null), 1500);
     try {
       const img = new Image();
       img.onload = () => {
         clearTimeout(timer);
         try {
+          const natW = img.naturalWidth || img.width || 256;
+          const natH = img.naturalHeight || img.height || 256;
+
+          // Analizar en lienzo auxiliar para recortar márgenes transparentes excesivos sin deformar proporción
+          const probeSize = 256;
+          const probeScale = Math.min(probeSize / natW, probeSize / natH);
+          const pw = Math.max(1, Math.round(natW * probeScale));
+          const ph = Math.max(1, Math.round(natH * probeScale));
+          const probeCanvas = document.createElement('canvas');
+          probeCanvas.width = pw;
+          probeCanvas.height = ph;
+          const probeCtx = probeCanvas.getContext('2d');
+
+          let sx = 0;
+          let sy = 0;
+          let sw = natW;
+          let sh = natH;
+
+          if (probeCtx) {
+            probeCtx.drawImage(img, 0, 0, pw, ph);
+            const pixels = probeCtx.getImageData(0, 0, pw, ph).data;
+            let minX = pw;
+            let minY = ph;
+            let maxX = -1;
+            let maxY = -1;
+            for (let y = 0; y < ph; y++) {
+              for (let x = 0; x < pw; x++) {
+                if (pixels[(y * pw + x) * 4 + 3] > 12) {
+                  if (x < minX) minX = x;
+                  if (y < minY) minY = y;
+                  if (x > maxX) maxX = x;
+                  if (y > maxY) maxY = y;
+                }
+              }
+            }
+            if (maxX >= minX && maxY >= minY) {
+              sx = Math.floor(minX / probeScale);
+              sy = Math.floor(minY / probeScale);
+              sw = Math.max(1, Math.ceil((maxX - minX + 1) / probeScale));
+              sh = Math.max(1, Math.ceil((maxY - minY + 1) / probeScale));
+            }
+          }
+
+          // Lienzo final cuadrado de alta nitidez preservando 100% la relación de aspecto original
+          const targetSize = 320;
+          const padding = 20;
+          const avail = targetSize - padding * 2;
+          const fitScale = Math.min(avail / sw, avail / sh);
+          const drawW = sw * fitScale;
+          const drawH = sh * fitScale;
+          const dx = (targetSize - drawW) / 2;
+          const dy = (targetSize - drawH) / 2;
+
           const canvas = document.createElement('canvas');
-          const targetW = logoTipo === 'kant' ? 140 : 180;
-          const targetH = logoTipo === 'kant' ? 140 : 120;
-          canvas.width = targetW;
-          canvas.height = targetH;
+          canvas.width = targetSize;
+          canvas.height = targetSize;
           const ctx = canvas.getContext('2d');
           if (ctx) {
-            ctx.drawImage(img, 0, 0, targetW, targetH);
-            const dataUrl = canvas.toDataURL('image/png', 0.9);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, sx, sy, sw, sh, dx, dy, drawW, drawH);
+            const dataUrl = canvas.toDataURL('image/png', 0.92);
             cachedLogos[logoTipo] = dataUrl;
             resolve(dataUrl);
             return;
@@ -161,20 +214,21 @@ export function drawCorporateVoucherHeader(doc: jsPDF, opts: CorporateHeaderOpti
   if (logoBase64) {
     try {
       if (isKantLogo) {
-        doc.setFillColor(239, 246, 255);
-        doc.setDrawColor(191, 219, 254);
-        doc.roundedRect(marginX + 3, currentY, 16, 16, 2, 2, 'FD');
-        doc.addImage(logoBase64, 'PNG', marginX + 4, currentY + 1, 14, 14);
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(71, 85, 105);
+        doc.setLineWidth(0.3);
+        doc.roundedRect(marginX + 3, currentY, 16, 16, 1.8, 1.8, 'FD');
+        doc.addImage(logoBase64, 'PNG', marginX + 3.8, currentY + 0.8, 14.4, 14.4);
       } else {
-        // Placa oscura para que /logo.png (mitad izquierda blanca + mitad dorada) sea 100% nítido
+        // Placa oscura cuadrada (1:1) sin estiramiento para nitidez tanto en color como en blanco y negro
         doc.setFillColor(15, 23, 42);
-        doc.roundedRect(marginX + 3, currentY, 22, 15.5, 1.8, 1.8, 'F');
-        doc.addImage(logoBase64, 'PNG', marginX + 4, currentY + 1.2, 20, 13);
+        doc.roundedRect(marginX + 3, currentY, 16, 16, 1.8, 1.8, 'F');
+        doc.addImage(logoBase64, 'PNG', marginX + 3.6, currentY + 0.6, 14.8, 14.8);
       }
     } catch {}
   }
 
-  const textHeaderX = logoBase64 ? (isKantLogo ? marginX + 21.5 : marginX + 27.5) : marginX + 3.5;
+  const textHeaderX = logoBase64 ? marginX + 21.5 : marginX + 3.5;
   const maxHeaderTextW = pageWidth - marginX - 66 - textHeaderX;
 
   doc.setTextColor(15, 23, 42);
@@ -184,41 +238,41 @@ export function drawCorporateVoucherHeader(doc: jsPDF, opts: CorporateHeaderOpti
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.2);
-  doc.setTextColor(71, 85, 105);
+  doc.setTextColor(30, 41, 59);
   doc.text(`R.I.F.: ${rif}`, textHeaderX, currentY + 7.6);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.5);
-  doc.setTextColor(100, 116, 139);
+  doc.setTextColor(51, 65, 85);
   const addrLines = doc.splitTextToSize(direccion, Math.max(50, maxHeaderTextW)).slice(0, 2);
   doc.text(addrLines, textHeaderX, currentY + 11.2);
 
-  // Caja derecha de correlativo y fecha
+  // Caja derecha de correlativo y fecha (tinta oscura nítida apta para impresión B/N)
   const boxWidth = 60;
   const boxReciboX = pageWidth - marginX - boxWidth - 3;
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(203, 213, 225);
-  doc.setLineWidth(0.25);
-  doc.roundedRect(boxReciboX, currentY, boxWidth, 15.5, 1.5, 1.5, 'FD');
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(71, 85, 105);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(boxReciboX, currentY, boxWidth, 16, 1.5, 1.5, 'FD');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.setTextColor(180, 83, 9);
+  doc.setTextColor(15, 23, 42);
   doc.text(rightTitle, boxReciboX + boxWidth / 2, currentY + 4.8, { align: 'center' });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.8);
-  doc.setTextColor(71, 85, 105);
-  doc.text(rightSubtitle, boxReciboX + boxWidth / 2, currentY + 9.2, { align: 'center' });
+  doc.setTextColor(51, 65, 85);
+  doc.text(rightSubtitle, boxReciboX + boxWidth / 2, currentY + 9.4, { align: 'center' });
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.3);
-  doc.setTextColor(100, 116, 139);
-  doc.text(rightBadge, boxReciboX + boxWidth / 2, currentY + 13.3, { align: 'center' });
+  doc.setTextColor(30, 41, 59);
+  doc.text(rightBadge, boxReciboX + boxWidth / 2, currentY + 13.6, { align: 'center' });
 
-  currentY += 17.5;
-  doc.setDrawColor(226, 232, 240);
-  doc.setLineWidth(0.2);
+  currentY += 18;
+  doc.setDrawColor(148, 163, 184);
+  doc.setLineWidth(0.25);
   doc.line(marginX + 3, currentY, pageWidth - marginX - 3, currentY);
 
   return currentY;

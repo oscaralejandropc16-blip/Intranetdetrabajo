@@ -41,17 +41,19 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
       rightTitle: `REQUISICIÓN Nº: ${req.numeroRequisicion}`,
       rightSubtitle: `Fecha: ${req.fecha} • Límite: ${req.fechaLimitePago}`,
       rightBadge: isCopy ? '[ COPIA ARCHIVO / SOLICITANTE ]' : '[ ORIGINAL ADMINISTRACIÓN ]',
-      accentRgb: [30, 58, 138],
+      accentRgb: [15, 23, 42],
     });
 
-    // Bloque formal de Beneficiario / Categoría / Fecha Límite
+    // Bloque formal de Beneficiario / Categoría / Fecha Límite (nítido en B/N)
     currentY += 3;
-    doc.setFillColor(241, 245, 249);
-    doc.roundedRect(marginX + 3, currentY, contentWidth - 6, 16, 1.5, 1.5, 'F');
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(marginX + 3, currentY, contentWidth - 6, 16, 1.5, 1.5, 'FD');
 
     doc.setFontSize(7.2);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(51, 65, 85);
+    doc.setTextColor(30, 41, 59);
     doc.text('BENEFICIARIO / PAGAR A:', marginX + 5, currentY + 4.5);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
@@ -60,33 +62,32 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
 
     doc.setFontSize(7.2);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(51, 65, 85);
+    doc.setTextColor(30, 41, 59);
     doc.text('C.I. / R.I.F.:', marginX + 122, currentY + 4.5);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
     doc.text((req.beneficiarioCedulaRif || 'N/A').slice(0, 22), marginX + 142, currentY + 4.5);
 
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(51, 65, 85);
+    doc.setTextColor(30, 41, 59);
     doc.text('CONCEPTO / PARTIDA:', marginX + 5, currentY + 9.5);
-    doc.setTextColor(30, 58, 138);
+    doc.setTextColor(15, 23, 42);
     doc.text(req.conceptoCategoria.toUpperCase().slice(0, 35), marginX + 43, currentY + 9.5);
 
-    doc.setTextColor(51, 65, 85);
+    doc.setTextColor(30, 41, 59);
     doc.text('EXPEDIENTE / REF.:', marginX + 122, currentY + 9.5);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
     doc.text((req.expedienteRelacionado || 'Administración').slice(0, 24), marginX + 153, currentY + 9.5);
 
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(180, 83, 9);
-    doc.text('DEBE SER PAGADO ANTES DE:', marginX + 5, currentY + 14);
     doc.setTextColor(15, 23, 42);
+    doc.text('DEBE SER PAGADO ANTES DE:', marginX + 5, currentY + 14);
     doc.text(req.fechaLimitePago, marginX + 48, currentY + 14);
 
     if (req.beneficiarioTelefono) {
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(51, 65, 85);
+      doc.setTextColor(30, 41, 59);
       doc.text('TELÉFONO:', marginX + 122, currentY + 14);
       doc.setFont('helvetica', 'normal');
       doc.text(req.beneficiarioTelefono.slice(0, 22), marginX + 142, currentY + 14);
@@ -96,12 +97,13 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
     currentY += 18.5;
     const conceptHeight = notaTexto ? 18 : 22;
     doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(226, 232, 240);
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.25);
     doc.roundedRect(marginX + 3, currentY, contentWidth - 65, conceptHeight, 1.5, 1.5, 'FD');
 
     doc.setFontSize(6.8);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(100, 116, 139);
+    doc.setTextColor(51, 65, 85);
     doc.text('DESCRIPCIÓN DE LA REQUISICIÓN DE PAGO:', marginX + 5, currentY + 4);
 
     doc.setFont('helvetica', 'normal');
@@ -111,14 +113,14 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
     doc.text(splitConcepto, marginX + 5, currentY + 8);
 
     const boxMontoX = pageWidth - marginX - 58;
-    doc.setFillColor(239, 246, 255);
-    doc.setDrawColor(30, 58, 138);
-    doc.setLineWidth(0.4);
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(15, 23, 42);
+    doc.setLineWidth(0.45);
     doc.roundedRect(boxMontoX, currentY, 55, conceptHeight, 2, 2, 'FD');
 
     doc.setFontSize(6.6);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(30, 58, 138);
+    doc.setTextColor(51, 65, 85);
     doc.text('MONTO REQUERIDO', boxMontoX + 27.5, currentY + 4, { align: 'center' });
 
     doc.setFontSize(12.2);
@@ -127,12 +129,12 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
 
     doc.setFontSize(6.1);
     doc.setFont('helvetica', 'normal');
-    doc.setTextColor(71, 85, 105);
+    doc.setTextColor(30, 41, 59);
     if (req.ajusteCambiario?.activo && req.ajusteCambiario.diferenciaPendienteUsd > 0) {
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(180, 83, 9);
+      doc.setTextColor(15, 23, 42);
       doc.text(
-        `Dif. Pendiente: $ ${req.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2 })}`,
+        `ADEUDA / DIF.: $ ${req.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         boxMontoX + 27.5,
         currentY + 15,
         { align: 'center' }
@@ -169,20 +171,23 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
 
     if (notaTexto) {
       currentY += 3;
-      doc.setFillColor(255, 251, 235);
-      doc.setDrawColor(245, 158, 11);
-      doc.setLineWidth(0.25);
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(15, 23, 42);
+      doc.setLineWidth(0.35);
       doc.roundedRect(marginX + 3, currentY, contentWidth - 6, 14, 1.2, 1.2, 'FD');
+
+      doc.setFillColor(15, 23, 42);
+      doc.rect(marginX + 3, currentY, 1.6, 14, 'F');
 
       doc.setFontSize(6.2);
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(146, 64, 14);
-      doc.text('NOTA / CONSTANCIA DE CÁLCULO:', marginX + 5, currentY + 3.4);
+      doc.setTextColor(15, 23, 42);
+      doc.text('NOTA / CONSTANCIA DE CÁLCULO:', marginX + 6.5, currentY + 3.4);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.0);
-      doc.setTextColor(120, 53, 15);
-      doc.text(doc.splitTextToSize(notaTexto, contentWidth - 10).slice(0, 3), marginX + 5, currentY + 6.7);
+      doc.setTextColor(30, 41, 59);
+      doc.text(doc.splitTextToSize(notaTexto, contentWidth - 11.5).slice(0, 3), marginX + 6.5, currentY + 6.7);
     }
 
     // Pie formal: Firma Emisor | Recuadro Sello Oficial | Firma Autorizada / Recibido
@@ -206,13 +211,13 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
     // 2. Espacio formal de Sello
     const sealW = 42;
     const sealX = marginX + contentWidth / 2 - sealW / 2;
-    doc.setDrawColor(148, 163, 184);
+    doc.setDrawColor(100, 116, 139);
     doc.setLineDashPattern([1.2, 1.2], 0);
     doc.roundedRect(sealX, bottomAreaTop + 1, sealW, 19, 1.5, 1.5);
     doc.setLineDashPattern([], 0);
     doc.setFontSize(6.2);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(148, 163, 184);
+    doc.setTextColor(71, 85, 105);
     doc.text('SELLO OFICIAL', sealX + sealW / 2, bottomAreaTop + 10.5, { align: 'center' });
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(5.4);
