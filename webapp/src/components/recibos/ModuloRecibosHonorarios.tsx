@@ -46,6 +46,8 @@ import {
 import { exportarReciboClientePDF } from '../../lib/pdfExportReciboCliente';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 import AjusteTasaCambiariaCard from './AjusteTasaCambiariaCard';
+import CedulaRifInput from './CedulaRifInput';
+import { validateCedulaRif } from '../../lib/cedulaRif';
 import { fetchOfficialBcvByDate } from '../../lib/exchangeRates';
 
 interface ModuloRecibosHonorariosProps {
@@ -237,56 +239,6 @@ const getInitialBcvRate = (): string => {
     }
   } catch { }
   return '887.30';
-};
-
-// Formateador inteligente de Cédula y RIF (V-, J-, E-, G-)
-const formatCedulaRifInput = (raw: string, prev: string = ''): string => {
-  if (!raw) return '';
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-
-  // Si el usuario está borrando hacia atrás y quedó solo el prefijo, permitir vaciarlo
-  if (trimmed.length < prev.length) {
-    if (['V', 'J', 'E', 'G', 'P'].includes(trimmed.toUpperCase())) {
-      return '';
-    }
-    return trimmed.toUpperCase();
-  }
-
-  const upper = trimmed.toUpperCase();
-
-  // Si escribió una sola letra válida: V, J, E, G, P -> autocolocar guión
-  if (['V', 'J', 'E', 'G', 'P'].includes(upper)) {
-    return `${upper}-`;
-  }
-
-  // Si empezó escribiendo números directamente -> asumir V-
-  if (/^[0-9]/.test(upper)) {
-    const digits = upper.replace(/[^0-9]/g, '');
-    return `V-${digits}`;
-  }
-
-  // Si tiene prefijo
-  const match = upper.match(/^([VJEGP])[-_\s]*(.*)$/);
-  if (match) {
-    const prefix = match[1];
-    let digits = match[2].replace(/[^0-9]/g, '');
-    if (!digits) return `${prefix}-`;
-
-    // Si es RIF jurídico (J o G) y tiene 9 dígitos -> J-40892839-1
-    if ((prefix === 'J' || prefix === 'G' || prefix === 'P') && digits.length >= 9) {
-      const cuerpo = digits.slice(0, 8);
-      const verificador = digits.slice(8, 9);
-      return `${prefix}-${cuerpo}-${verificador}`;
-    }
-
-    if (digits.length > 9) {
-      digits = digits.slice(0, 9);
-    }
-    return `${prefix}-${digits}`;
-  }
-
-  return upper;
 };
 
 // Formateador inteligente de Teléfono
@@ -622,6 +574,17 @@ export default function ModuloRecibosHonorarios({
         type: 'warning',
         title: 'Campos Requeridos',
         message: 'Por favor ingresa el nombre del cliente, la cédula y el monto del recibo.'
+      });
+      return;
+    }
+
+    const cedulaCheck = validateCedulaRif(formData.clienteCedula, true);
+    if (!cedulaCheck.valid) {
+      setAlert({
+        isOpen: true,
+        type: 'warning',
+        title: 'Cédula / R.I.F. Inválido',
+        message: cedulaCheck.error || 'Verifica la cantidad exacta de dígitos de la Cédula o RIF.'
       });
       return;
     }
@@ -1164,20 +1127,12 @@ export default function ModuloRecibosHonorarios({
                       />
                     </div>
 
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-700 block mb-1.5">Cédula o RIF *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="V-14566378 / J-40182938-1"
-                        value={formData.clienteCedula}
-                        onChange={(e) => {
-                          const formatted = formatCedulaRifInput(e.target.value, formData.clienteCedula);
-                          setFormData(prev => ({ ...prev, clienteCedula: formatted }));
-                        }}
-                        className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all font-mono"
-                      />
-                    </div>
+                    <CedulaRifInput
+                      label="Cédula o RIF"
+                      required
+                      value={formData.clienteCedula}
+                      onChange={(next) => setFormData(prev => ({ ...prev, clienteCedula: next }))}
+                    />
 
                     <div>
                       <label className="text-[11px] font-bold text-slate-700 block mb-1.5">Teléfono / WhatsApp</label>

@@ -35,6 +35,8 @@ import { EMPRESA_CORPORATE_INFO } from '../../lib/pdfCorporateHeader';
 import { fetchMarketParallelRate, fetchOfficialBcvByDate, formatMoneyEs } from '../../lib/exchangeRates';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 import AjusteTasaCambiariaCard from './AjusteTasaCambiariaCard';
+import CedulaRifInput from './CedulaRifInput';
+import { validateCedulaRif } from '../../lib/cedulaRif';
 
 interface ModuloRequisicionesPagoProps {
   currentUser: string;
@@ -289,6 +291,17 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         type: 'warning',
         title: 'Campos Requeridos',
         message: 'Completa beneficiario, monto, concepto detallado y fecha límite de pago ("Debe ser pagado antes de").',
+      });
+      return;
+    }
+
+    const cedulaCheck = validateCedulaRif(formData.beneficiarioCedulaRif, false);
+    if (!cedulaCheck.valid) {
+      setAlert({
+        isOpen: true,
+        type: 'warning',
+        title: 'Cédula / R.I.F. Incompleto',
+        message: cedulaCheck.error || 'Verifica la cantidad de dígitos de la Cédula o RIF.',
       });
       return;
     }
@@ -685,16 +698,11 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                       className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
                     />
                   </div>
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Cédula / R.I.F.</label>
-                    <input
-                      type="text"
-                      placeholder="V-00000000 / J-..."
-                      value={formData.beneficiarioCedulaRif}
-                      onChange={(e) => setFormData(prev => ({ ...prev, beneficiarioCedulaRif: e.target.value }))}
-                      className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-mono font-semibold text-slate-900 outline-none focus:border-blue-500"
-                    />
-                  </div>
+                  <CedulaRifInput
+                    label="Cédula / R.I.F."
+                    value={formData.beneficiarioCedulaRif}
+                    onChange={(next) => setFormData(prev => ({ ...prev, beneficiarioCedulaRif: next }))}
+                  />
                   <div>
                     <label className="text-[11px] font-bold text-slate-700 block mb-1">Teléfono</label>
                     <input
