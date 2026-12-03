@@ -120,6 +120,8 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
   });
 
   const [ajusteCambiario, setAjusteCambiario] = useState<AjusteTasaCambiaria | undefined>(undefined);
+  const [ajusteValidationError, setAjusteValidationError] = useState<string | null>(null);
+  const [ajusteResetKey, setAjusteResetKey] = useState(0);
   const [showMembreteConfig, setShowMembreteConfig] = useState(false);
 
   const [alert, setAlert] = useState<{
@@ -226,6 +228,16 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
 
   const handleEmitir = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (ajusteValidationError) {
+      setAlert({
+        isOpen: true,
+        type: 'warning',
+        title: 'Ajuste Cambiario Incompleto',
+        message: ajusteValidationError,
+      });
+      return;
+    }
+
     if (!formData.beneficiarioNombre.trim() || !formData.concepto.trim() || !formData.monto || !formData.fechaLimitePago) {
       setAlert({
         isOpen: true,
@@ -322,6 +334,9 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         referenciaPago: '',
         notaVisible: '',
       }));
+      setAjusteCambiario(undefined);
+      setAjusteValidationError(null);
+      setAjusteResetKey(prev => prev + 1);
       setIsCustomExpediente(false);
 
       setAlert({
@@ -802,11 +817,13 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   )}
                 </div>
 
-                {/* Calculadora de Diferencial Cambiario BCV vs Binance */}
+                {/* Calculadora de Diferencial Cambiario (BCV vs. Tasa de Mayor Valor) */}
                 <AjusteTasaCambiariaCard
+                  key={ajusteResetKey}
                   mode="requisicion"
                   defaultDate={formData.fecha}
                   onChange={setAjusteCambiario}
+                  onValidationErrorChange={setAjusteValidationError}
                   onApplyToDocument={({ montoUsd, tasaBcvReferencia, notaTexto }) => {
                     setFormData(prev => ({
                       ...prev,

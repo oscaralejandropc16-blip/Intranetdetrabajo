@@ -378,6 +378,8 @@ export default function ModuloRecibosHonorarios({
     notasInternas: ''
   });
   const [ajusteCambiario, setAjusteCambiario] = useState<AjusteTasaCambiaria | undefined>(undefined);
+  const [ajusteValidationError, setAjusteValidationError] = useState<string | null>(null);
+  const [ajusteResetKey, setAjusteResetKey] = useState(0);
 
   // Alerta modal
   const [alert, setAlert] = useState<{
@@ -552,6 +554,16 @@ export default function ModuloRecibosHonorarios({
   // Guardar y emitir recibo
   const handleEmitirRecibo = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (ajusteValidationError) {
+      setAlert({
+        isOpen: true,
+        type: 'warning',
+        title: 'Ajuste Cambiario Incompleto',
+        message: ajusteValidationError,
+      });
+      return;
+    }
+
     if (!formData.clienteNombre.trim() || !formData.clienteCedula.trim() || !formData.monto) {
       setAlert({
         isOpen: true,
@@ -662,6 +674,8 @@ export default function ModuloRecibosHonorarios({
         notasInternas: ''
       });
       setAjusteCambiario(undefined);
+      setAjusteValidationError(null);
+      setAjusteResetKey(prev => prev + 1);
       setIsCustomExpediente(false);
 
       // 3. Mostrar alerta de éxito confirmada
@@ -1393,11 +1407,13 @@ export default function ModuloRecibosHonorarios({
                     )}
                   </div>
 
-                  {/* Calculadora de Diferencial Cambiario (BCV vs. Binance / Mercado) */}
+                  {/* Calculadora de Diferencial Cambiario (BCV vs. Tasa de Mayor Valor) */}
                   <AjusteTasaCambiariaCard
+                    key={ajusteResetKey}
                     mode="recibo"
                     defaultDate={formData.fecha}
                     onChange={setAjusteCambiario}
+                    onValidationErrorChange={setAjusteValidationError}
                     onApplyToDocument={({ montoUsd, tasaBcvReferencia, notaTexto }) => {
                       setFormData(prev => ({
                         ...prev,
@@ -1544,7 +1560,18 @@ export default function ModuloRecibosHonorarios({
                         : `Bs. ${validMonto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                       }
                     </p>
-                    {equivBs > 0 && (
+                    {ajusteCambiario?.activo && ajusteCambiario.montoBolivaresPagado > 0 ? (
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+                        <span className="inline-block text-[11px] font-bold text-slate-700 bg-white border border-slate-200 px-2.5 py-0.5 rounded-full">
+                          Pagado: Bs. {ajusteCambiario.montoBolivaresPagado.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                        {ajusteCambiario.diferenciaPendienteUsd > 0 && (
+                          <span className="inline-block text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
+                            Saldo Dif.: $ {ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        )}
+                      </div>
+                    ) : equivBs > 0 && (
                       <span className="inline-block text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2.5 py-0.5 rounded-full">
                         Equiv: Bs. {equivBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>

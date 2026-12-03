@@ -57,8 +57,9 @@ export function formatMontoPdf(monto?: number, moneda: string = 'USD'): string {
   return moneda === 'USD' ? `$ ${formatted}` : `Bs. ${formatted}`;
 }
 
-function enteroHasta999(n: number): string {
-  const unidades = ['', 'UN', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE'];
+function enteroHasta999(n: number, apocope = true): string {
+  const uno = apocope ? 'UN' : 'UNO';
+  const unidades = ['', uno, 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE'];
   const especiales = ['DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISÉIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE'];
   const decenas = ['', 'DIEZ', 'VEINTE', 'TREINTA', 'CUARENTA', 'CINCUENTA', 'SESENTA', 'SETENTA', 'OCHENTA', 'NOVENTA'];
   const centenas = ['', 'CIENTO', 'DOSCIENTOS', 'TRESCIENTOS', 'CUATROCIENTOS', 'QUINIENTOS', 'SEISCIENTOS', 'SETECIENTOS', 'OCHOCIENTOS', 'NOVECIENTOS'];
@@ -74,7 +75,13 @@ function enteroHasta999(n: number): string {
   } else if (resto >= 10 && resto < 20) {
     tail = especiales[resto - 10];
   } else if (resto >= 20 && resto < 30) {
-    tail = resto === 20 ? 'VEINTE' : `VEINTI${unidades[resto - 20]}`;
+    if (resto === 20) {
+      tail = 'VEINTE';
+    } else if (resto === 21) {
+      tail = apocope ? 'VEINTIÚN' : 'VEINTIUNO';
+    } else {
+      tail = `VEINTI${unidades[resto - 20]}`;
+    }
   } else if (resto >= 30) {
     const d = Math.floor(resto / 10);
     const u = resto % 10;
@@ -84,19 +91,20 @@ function enteroHasta999(n: number): string {
 }
 
 export function numeroALetrasPdf(monto: number, moneda: 'USD' | 'VES'): string {
-  const entero = Math.floor(Math.max(0, Number(monto) || 0));
-  const centavos = Math.round((Math.max(0, Number(monto) || 0) - entero) * 100);
+  const totalCentavos = Math.round(Math.max(0, Number(monto) || 0) * 100);
+  const entero = Math.floor(totalCentavos / 100);
+  const centavos = totalCentavos % 100;
 
   let textoEntero = '';
   if (entero === 0) {
     textoEntero = 'CERO';
   } else if (entero < 1000) {
-    textoEntero = enteroHasta999(entero);
+    textoEntero = enteroHasta999(entero, false);
   } else if (entero < 1_000_000) {
     const miles = Math.floor(entero / 1000);
     const resto = entero % 1000;
-    const milesTxt = miles === 1 ? 'MIL' : `${enteroHasta999(miles)} MIL`;
-    textoEntero = [milesTxt, enteroHasta999(resto)].filter(Boolean).join(' ');
+    const milesTxt = miles === 1 ? 'MIL' : `${enteroHasta999(miles, true)} MIL`;
+    textoEntero = [milesTxt, enteroHasta999(resto, false)].filter(Boolean).join(' ');
   } else {
     textoEntero = entero.toLocaleString('es-VE');
   }

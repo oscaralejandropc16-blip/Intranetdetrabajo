@@ -206,35 +206,34 @@ export function calcularDiferencialCambiario(input: CalculoDiferencialInput): Ca
   const montoBs = Math.max(0, Number(input.montoBolivaresPagado) || 0);
   const tasaBcv = Math.max(0, Number(input.tasaBcvReferencia) || 0);
   const tasaAlta = Math.max(0, Number(input.tasaMercadoAlta) || 0);
-  const etiqueta = (input.etiquetaTasaAlta || 'Binance P2P / Mercado').trim();
+  const etiqueta = (input.etiquetaTasaAlta || 'tasa más alta del mercado').trim();
+  const referenciaPhrase = /^(la\s+)?tasa\b/i.test(etiqueta) ? etiqueta : `tasa ${etiqueta}`;
 
   const montoPactadoUsd =
     input.montoPactadoUsdManual && input.montoPactadoUsdManual > 0
       ? round2(input.montoPactadoUsdManual)
-      : tasaBcv > 0
-        ? round2(montoBs / tasaBcv)
-        : 0;
+      : 0;
 
   const montoRealUsd = tasaAlta > 0 ? round2(montoBs / tasaAlta) : 0;
-  const diferenciaPendienteUsd = round2(Math.max(0, montoPactadoUsd - montoRealUsd));
-  const diferenciaPendienteBs = tasaAlta > 0 ? round2(diferenciaPendienteUsd * tasaAlta) : 0;
+  const diferenciaPendienteUsd =
+    montoPactadoUsd > 0 ? round2(Math.max(0, montoPactadoUsd - montoRealUsd)) : 0;
+  const diferenciaPendienteBs =
+    tasaAlta > 0 && diferenciaPendienteUsd > 0 ? round2(diferenciaPendienteUsd * tasaAlta) : 0;
 
   let notaSugerida = '';
-  if (montoBs > 0 && tasaAlta > 0 && montoRealUsd > 0) {
+  if (montoBs > 0 && tasaAlta > 0 && montoRealUsd > 0 && montoPactadoUsd > 0) {
     const fechaTxt = input.fechaPago ? ` el ${input.fechaPago.split('-').reverse().join('/')}` : '';
     const pactadoTxt =
       tasaBcv > 0
-        ? ` (equiv. pactado: $${formatMoneyEs(montoPactadoUsd)} a tasa BCV ${formatMoneyEs(tasaBcv)} Bs./$)`
-        : montoPactadoUsd > 0
-          ? ` (monto pactado: $${formatMoneyEs(montoPactadoUsd)})`
-          : '';
+        ? ` (monto pactado: $${formatMoneyEs(montoPactadoUsd)} • ref. BCV: ${formatMoneyEs(tasaBcv)} Bs./$)`
+        : ` (monto pactado: $${formatMoneyEs(montoPactadoUsd)})`;
     const diffTxt =
       diferenciaPendienteUsd > 0
         ? ` Diferencia / saldo pendiente de pago: $${formatMoneyEs(diferenciaPendienteUsd)} USD.`
         : ' Pago cubierto sin diferencial pendiente.';
     notaSugerida =
       `Pago recibido en Bs.${fechaTxt}: Bs. ${formatMoneyEs(montoBs)}${pactadoTxt}. ` +
-      `Valor real aplicado según tasa ${etiqueta} (${formatMoneyEs(tasaAlta)} Bs./$): $${formatMoneyEs(montoRealUsd)} USD.` +
+      `Valor real aplicado según ${referenciaPhrase} (${formatMoneyEs(tasaAlta)} Bs./$): $${formatMoneyEs(montoRealUsd)} USD.` +
       diffTxt;
   }
 
