@@ -32,7 +32,7 @@ import {
 } from '../../lib/supabaseAdapter';
 import { exportarRequisicionPagoPDF } from '../../lib/pdfExportRequisicionPago';
 import { EMPRESA_CORPORATE_INFO } from '../../lib/pdfCorporateHeader';
-import { fetchOfficialBcvByDate, formatMoneyEs } from '../../lib/exchangeRates';
+import { fetchMarketParallelRate, fetchOfficialBcvByDate, formatMoneyEs } from '../../lib/exchangeRates';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 import AjusteTasaCambiariaCard from './AjusteTasaCambiariaCard';
 
@@ -106,7 +106,8 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
     concepto: '',
     monto: '',
     moneda: 'USD' as 'USD' | 'VES',
-    tasaBcv: localStorage.getItem('rd_bcv_usd') || localStorage.getItem('rd_live_bcv_rate') || '',
+    tasaModo: 'ninguna' as 'ninguna' | 'mayor_valor' | 'bcv',
+    tasaBcv: '',
     fecha: new Date().toISOString().split('T')[0],
     fechaLimitePago: defaultDueDate(),
     metodoPagoSugerido: 'Transferencia Bancaria' as MetodoPagoCliente,
@@ -206,21 +207,45 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
     setCurrentPage(1);
   }, [searchQuery, filterEstado, filterMoneda]);
 
-  const syncBcvForDate = useCallback(async (targetDate: string, forceRefresh = false) => {
+  const syncRateForMode = useCallback(async (
+    mode: 'ninguna' | 'mayor_valor' | 'bcv',
+    targetDate: string,
+    forceRefresh = false
+  ) => {
+    if (mode === 'ninguna') {
+      setFormData(prev => ({ ...prev, tasaModo: 'ninguna', tasaBcv: '' }));
+      return;
+    }
     setLoadingBcv(true);
     try {
-      const res = await fetchOfficialBcvByDate(targetDate, forceRefresh);
+      const res = mode === 'mayor_valor'
+        ? await fetchMarketParallelRate(undefined, forceRefresh)
+        : await fetchOfficialBcvByDate(targetDate, forceRefresh);
       if (res?.rate) {
-        setFormData(prev => (prev.fecha === targetDate ? { ...prev, tasaBcv: res.rate.toFixed(2) } : prev));
+        setFormData(prev => (
+          prev.tasaModo === mode && (mode === 'mayor_valor' || prev.fecha === targetDate)
+            ? { ...prev, tasaBcv: res.rate.toFixed(2) }
+            : prev
+        ));
       }
     } finally {
       setLoadingBcv(false);
     }
   }, []);
 
-  const refreshLiveBcv = () => syncBcvForDate(formData.fecha, true);
+  const handleSelectTasaModo = (mode: 'ninguna' | 'mayor_valor' | 'bcv') => {
+    setFormData(prev => ({
+      ...prev,
+      tasaModo: mode,
+      ...(mode === 'ninguna' ? { tasaBcv: '' } : {}),
+    }));
+    syncRateForMode(mode, formData.fecha, false);
+  };
+
+  const refreshSelectedRate = () => syncRateForMode(formData.tasaModo, formData.fecha, true);
 
   useEffect(() => {
+    if (formData.tasaModo !== 'bcv') return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(formData.fecha)) return;
     const year = Number(formData.fecha.slice(0, 4));
     if (year < 2020 || year > 2035) return;
@@ -228,7 +253,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
     let cancelled = false;
     const timer = setTimeout(async () => {
       if (!cancelled) {
-        await syncBcvForDate(formData.fecha, false);
+        await syncRateForMode('bcv', formData.fecha, false);
       }
     }, 220);
 
@@ -236,10 +261,10 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [formData.fecha, syncBcvForDate]);
+  }, [formData.fecha, formData.tasaModo, syncRateForMode]);
 
   const validMonto = parseFloat(String(formData.monto || '0').replace(',', '.')) || 0;
-  const parsedTasa = parseFloat(String(formData.tasaBcv || '0').replace(',', '.')) || 0;
+  const parsedTasa = formData.tasaModo === 'ninguna' ? 0 : (parseFloat(String(formData.tasaBcv || '0').replace(',', '.')) || 0);
   const equivBs = formData.moneda === 'USD' && validMonto > 0 && parsedTasa > 0 ? validMonto * parsedTasa : 0;
 
   const isEfectivo =
@@ -310,6 +335,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         concepto: formData.concepto.trim(),
         monto: validMonto,
         moneda: formData.moneda,
+        tasaModo: formData.moneda === 'USD' ? formData.tasaModo : 'ninguna',
         tasaBcv: parsedTasa > 0 ? parsedTasa : undefined,
         montoEquivalente: equivBs > 0 ? equivBs : undefined,
         fecha: formData.fecha || now.toISOString().split('T')[0],
@@ -350,6 +376,8 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         expedienteRelacionado: '',
         concepto: '',
         monto: '',
+        tasaModo: 'ninguna' as 'ninguna' | 'mayor_valor' | 'bcv',
+        tasaBcv: '',
         bancoDestino: '',
         referenciaPago: '',
         notaVisible: '',
@@ -808,30 +836,78 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   )}
 
                   {formData.moneda === 'USD' && (
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-[11px] font-bold text-slate-700">Tasa BCV Referencia</label>
-                        <button
-                          type="button"
-                          onClick={refreshLiveBcv}
-                          disabled={loadingBcv}
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
-                        >
-                          <RefreshCw className={`w-3 h-3 ${loadingBcv ? 'animate-spin' : ''}`} />
-                          <span>{loadingBcv ? 'Buscando...' : 'Actualizar BCV'}</span>
-                        </button>
+                    <div className={isEfectivo ? 'sm:col-span-2 lg:col-span-3' : 'sm:col-span-2 lg:col-span-3'}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                        <label className="text-[11px] font-bold text-slate-700">
+                          Equivalente en Bs. / Tasa de referencia
+                        </label>
+                        <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectTasaModo('ninguna')}
+                            className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${
+                              formData.tasaModo === 'ninguna'
+                                ? 'bg-slate-900 text-white shadow-2xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Solo $ USD
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSelectTasaModo('mayor_valor')}
+                            className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${
+                              formData.tasaModo === 'mayor_valor'
+                                ? 'bg-blue-600 text-white shadow-2xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Tasa Mayor Valor
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSelectTasaModo('bcv')}
+                            className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${
+                              formData.tasaModo === 'bcv'
+                                ? 'bg-emerald-600 text-white shadow-2xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Tasa BCV
+                          </button>
+                        </div>
                       </div>
-                      <input
-                        type="text"
-                        placeholder="934.30"
-                        value={formData.tasaBcv}
-                        onChange={(e) => setFormData(prev => ({ ...prev, tasaBcv: e.target.value }))}
-                        className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 outline-none focus:border-blue-500"
-                      />
-                      {equivBs > 0 && (
-                        <span className="text-[11px] text-emerald-700 font-bold block mt-1">
-                          Equiv: Bs. {formatMoneyEs(equivBs)}
-                        </span>
+
+                      {formData.tasaModo === 'ninguna' ? (
+                        <p className="text-[11px] text-slate-600 bg-white border border-slate-200 rounded-xl px-3 py-2 font-medium">
+                          No se imprimirá equivalente en Bolívares calculado a BCV; ideal cuando es pagadero en <strong>$ o en Bs. a la tasa más alta del mercado</strong>.
+                        </p>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                          <div className="flex-1 flex items-center gap-2">
+                            <input
+                              type="text"
+                              placeholder={formData.tasaModo === 'mayor_valor' ? 'ej: 1076.47' : '934.30'}
+                              value={formData.tasaBcv}
+                              onChange={(e) => setFormData(prev => ({ ...prev, tasaBcv: e.target.value }))}
+                              className="w-full sm:w-44 px-3 py-2 bg-white rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 outline-none focus:border-blue-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={refreshSelectedRate}
+                              disabled={loadingBcv}
+                              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-700 cursor-pointer shrink-0"
+                            >
+                              <RefreshCw className={`w-3 h-3 ${loadingBcv ? 'animate-spin' : ''}`} />
+                              <span>{loadingBcv ? 'Buscando...' : 'Actualizar'}</span>
+                            </button>
+                          </div>
+                          {equivBs > 0 && (
+                            <span className="text-[11px] text-emerald-700 font-bold">
+                              Equiv. ({formData.tasaModo === 'mayor_valor' ? 'Mayor Tasa' : 'BCV'}): Bs. {formatMoneyEs(equivBs)}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}
@@ -849,6 +925,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                       ...prev,
                       moneda: moneda || 'USD',
                       monto: montoUsd.toFixed(2),
+                      tasaModo: tasaBcvReferencia ? 'bcv' : 'ninguna',
                       tasaBcv: tasaBcvReferencia ? tasaBcvReferencia.toFixed(2) : prev.tasaBcv,
                       notaVisible: notaTexto,
                     }));
@@ -891,6 +968,18 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                     className="px-3 py-1.5 bg-white hover:bg-emerald-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold cursor-pointer"
                   >
                     Aranceles / Copias
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormData(prev => ({
+                      ...prev,
+                      tasaModo: prev.tasaModo === 'bcv' ? 'ninguna' : prev.tasaModo,
+                      ...(prev.tasaModo === 'bcv' ? { tasaBcv: '' } : {}),
+                      notaVisible: 'Condición de pago: Pagadero en dólares americanos ($ USD) o su equivalente en Bolívares (Bs.) a la tasa más alta del mercado vigente para la fecha de pago.',
+                    }))}
+                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    + Pagadero en $ o Bs. (Mayor Tasa)
                   </button>
                 </div>
 
@@ -948,14 +1037,14 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
           </div>
 
           {/* Vista Previa en Vivo */}
-          <div className="xl:col-span-4 xl:sticky xl:top-6">
+          <div className="xl:col-span-4 xl:sticky xl:top-20">
             <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
               <div className="bg-slate-900 px-5 py-4 text-white flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <img
                     src={formData.logoTipo === 'kant' ? '/dog_logo.png' : '/logo.png'}
                     alt="Logo corporativo"
-                    className={`w-10 h-8 object-contain rounded-lg shrink-0 ${formData.logoTipo === 'kant' ? 'bg-blue-50 p-1' : 'bg-slate-800 p-1'}`}
+                    className={`w-10 h-10 object-contain rounded-lg shrink-0 ${formData.logoTipo === 'kant' ? 'bg-blue-50 p-1' : 'bg-slate-800 p-1'}`}
                   />
                   <div className="min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-widest text-sky-300 block">
@@ -992,7 +1081,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   </p>
                   {equivBs > 0 && (
                     <span className="text-[11px] font-bold text-emerald-700 block">
-                      Equiv: Bs. {formatMoneyEs(equivBs)}
+                      Equiv ({formData.tasaModo === 'mayor_valor' ? 'Mayor Tasa' : 'BCV'}): Bs. {formatMoneyEs(equivBs)}
                     </span>
                   )}
                 </div>

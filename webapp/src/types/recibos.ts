@@ -69,6 +69,7 @@ export interface RequisicionPago {
   concepto: string;              // Detalle formal de la requisición
   monto: number;
   moneda: 'USD' | 'VES';
+  tasaModo?: 'ninguna' | 'mayor_valor' | 'bcv';
   tasaBcv?: number;
   montoEquivalente?: number;
   fecha: string;                 // Fecha de emisión YYYY-MM-DD

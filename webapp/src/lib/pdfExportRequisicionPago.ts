@@ -46,56 +46,64 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
 
     // Bloque formal de Beneficiario / Categoría / Fecha Límite (nítido en B/N)
     currentY += 3;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    const benefLines = doc.splitTextToSize(req.beneficiarioNombre.toUpperCase(), 77).slice(0, 2);
+    const extraBenefH = benefLines.length > 1 ? 3.2 : 0;
+    const benefBoxH = 16 + extraBenefH;
+
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(148, 163, 184);
     doc.setLineWidth(0.25);
-    doc.roundedRect(marginX + 3, currentY, contentWidth - 6, 16, 1.5, 1.5, 'FD');
+    doc.roundedRect(marginX + 3, currentY, contentWidth - 6, benefBoxH, 1.5, 1.5, 'FD');
 
     doc.setFontSize(7.2);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(30, 41, 59);
-    doc.text('BENEFICIARIO / PAGAR A:', marginX + 5, currentY + 4.5);
+    doc.text('BENEFICIARIO / PAGAR A:', marginX + 5, currentY + 4.4);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
-    doc.setFontSize(8);
-    doc.text(req.beneficiarioNombre.toUpperCase().slice(0, 42), marginX + 43, currentY + 4.5);
+    doc.setFontSize(7.6);
+    doc.text(benefLines, marginX + 43, currentY + 4.4);
 
     doc.setFontSize(7.2);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(30, 41, 59);
-    doc.text('C.I. / R.I.F.:', marginX + 122, currentY + 4.5);
+    doc.text('C.I. / R.I.F.:', marginX + 122, currentY + 4.4);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
-    doc.text((req.beneficiarioCedulaRif || 'N/A').slice(0, 22), marginX + 142, currentY + 4.5);
+    doc.text((req.beneficiarioCedulaRif || 'N/A').slice(0, 22), marginX + 142, currentY + 4.4);
 
+    const row2Y = currentY + 9.4 + extraBenefH;
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(30, 41, 59);
-    doc.text('CONCEPTO / PARTIDA:', marginX + 5, currentY + 9.5);
+    doc.text('CONCEPTO / PARTIDA:', marginX + 5, row2Y);
     doc.setTextColor(15, 23, 42);
-    doc.text(req.conceptoCategoria.toUpperCase().slice(0, 35), marginX + 43, currentY + 9.5);
+    doc.text(req.conceptoCategoria.toUpperCase().slice(0, 35), marginX + 43, row2Y);
 
     doc.setTextColor(30, 41, 59);
-    doc.text('EXPEDIENTE / REF.:', marginX + 122, currentY + 9.5);
+    doc.text('EXPEDIENTE / REF.:', marginX + 122, row2Y);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
-    doc.text((req.expedienteRelacionado || 'Administración').slice(0, 24), marginX + 153, currentY + 9.5);
+    doc.text((req.expedienteRelacionado || 'Administración').slice(0, 24), marginX + 153, row2Y);
 
+    const row3Y = currentY + 13.8 + extraBenefH;
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
-    doc.text('DEBE SER PAGADO ANTES DE:', marginX + 5, currentY + 14);
-    doc.text(req.fechaLimitePago, marginX + 48, currentY + 14);
+    doc.text('DEBE SER PAGADO ANTES DE:', marginX + 5, row3Y);
+    doc.text(req.fechaLimitePago, marginX + 48, row3Y);
 
     if (req.beneficiarioTelefono) {
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(30, 41, 59);
-      doc.text('TELÉFONO:', marginX + 122, currentY + 14);
+      doc.text('TELÉFONO:', marginX + 122, row3Y);
       doc.setFont('helvetica', 'normal');
-      doc.text(req.beneficiarioTelefono.slice(0, 22), marginX + 142, currentY + 14);
+      doc.text(req.beneficiarioTelefono.slice(0, 22), marginX + 142, row3Y);
     }
 
     // Concepto detallado + Monto solicitado
-    currentY += 18.5;
-    const conceptHeight = notaTexto ? 18 : 22;
+    currentY += benefBoxH + 2.5;
+    const conceptHeight = notaTexto ? 16.5 : 21;
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(148, 163, 184);
     doc.setLineWidth(0.25);
@@ -139,10 +147,11 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
         currentY + 15,
         { align: 'center' }
       );
-    } else if (req.tasaBcv && req.moneda === 'USD') {
+    } else if (req.tasaBcv && req.moneda === 'USD' && req.tasaModo !== 'ninguna') {
       const equivBs = req.monto * req.tasaBcv;
-      doc.text(`Tasa BCV: ${req.tasaBcv.toFixed(2)} Bs./$`, boxMontoX + 27.5, currentY + 14.2, { align: 'center' });
-      doc.text(`Equiv: ${formatMontoPdf(equivBs, 'VES')}`, boxMontoX + 27.5, currentY + 17.2, { align: 'center' });
+      const rateLabel = req.tasaModo === 'mayor_valor' ? 'Ref. Mayor Tasa' : 'Tasa BCV';
+      doc.text(`${rateLabel}: ${req.tasaBcv.toFixed(2)} Bs./$`, boxMontoX + 27.5, currentY + 13.6, { align: 'center' });
+      doc.text(`Equiv: ${formatMontoPdf(equivBs, 'VES')}`, boxMontoX + 27.5, currentY + 16.4, { align: 'center' });
     } else if (req.metodoPagoSugerido) {
       doc.text(`Vía: ${req.metodoPagoSugerido}`, boxMontoX + 27.5, currentY + 15.5, { align: 'center' });
     }
