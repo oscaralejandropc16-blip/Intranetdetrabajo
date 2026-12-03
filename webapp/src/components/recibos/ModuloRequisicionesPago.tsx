@@ -427,10 +427,17 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
       message: `¿Deseas eliminar definitivamente la requisición ${req.numeroRequisicion} (${req.beneficiarioNombre})?`,
       showCancel: true,
       onConfirm: async () => {
+        setAlert(prev => ({ ...prev, isOpen: false, onConfirm: undefined, showCancel: false }));
         try {
           const res = await supabaseAnularRequisicionPago(req.id, req.numeroRequisicion, req.cloudId, loggedUser);
           setRequisiciones(prev => prev.filter(r => r.id !== req.id && r.numeroRequisicion !== req.numeroRequisicion));
           if (res.nextCorrelativo) setNextCorrelativo(res.nextCorrelativo);
+          setAlert({
+            isOpen: true,
+            type: 'info',
+            title: 'Requisición Anulada',
+            message: `La requisición ${req.numeroRequisicion} fue eliminada del sistema.${res.nextCorrelativo ? `\n\nSiguiente correlativo disponible: ${res.nextCorrelativo}` : ''}`,
+          });
         } catch (err: any) {
           setAlert({ isOpen: true, type: 'error', title: 'Error', message: err?.message || 'No se pudo anular.' });
         }
@@ -1357,6 +1364,9 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         title={alert.title}
         message={alert.message}
         showCancel={alert.showCancel}
+        confirmText={alert.showCancel ? 'Sí, Anular' : 'Entendido'}
+        cancelText="Volver"
+        isDestructive={Boolean(alert.showCancel)}
         onConfirm={alert.onConfirm}
         onClose={() => setAlert(prev => ({ ...prev, isOpen: false }))}
       />

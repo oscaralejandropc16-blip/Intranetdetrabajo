@@ -780,6 +780,7 @@ export default function ModuloRecibosHonorarios({
       message: `¿Estás seguro de que deseas anular el recibo ${recibo.numeroRecibo} de ${recibo.clienteNombre}? Esta acción eliminará el registro contable de forma definitiva.`,
       showCancel: true,
       onConfirm: async () => {
+        setAlert(prev => ({ ...prev, isOpen: false, onConfirm: undefined, showCancel: false }));
         try {
           const res = await supabaseAnularReciboCliente(recibo.id, recibo.numeroRecibo, recibo.cloudId, loggedUser);
           setRecibos(prev => prev.filter(r => r.id !== recibo.id && r.numeroRecibo !== recibo.numeroRecibo));
