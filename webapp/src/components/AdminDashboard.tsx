@@ -25,7 +25,7 @@ import autoTable from 'jspdf-autotable';
 import { WhatsAppStyleChat, checkIsFromBoss } from './chat/WhatsAppStyleChat';
 import LiveChatModule, { playNotificationSound } from './chat/LiveChatModule';
 import AttendanceReportModal from './common/AttendanceReportModal';
-import { normalizeSupervisorName, formatTime12h, checkIsSistemas, sortHistoryDesc, supabaseBootstrapAdmin, supabaseUploadFile, parseLegacyBitacoraResumen } from '../lib/supabaseAdapter';
+import { normalizeSupervisorName, formatTime12h, checkIsSistemas, sortHistoryDesc, supabaseBootstrapAdmin, supabaseUploadFile, splitAndNormalizeBitacoraBooks } from '../lib/supabaseAdapter';
 import { ensureAttachedFilesUploaded } from '../lib/fileUploadUtils';
 import { cleanLocationForPdf } from '../lib/locationUtils';
 import { AppShell, type NavGroup } from './ui/AppShell';
@@ -326,18 +326,15 @@ export default function AdminDashboard() {
   };
 
   const openReportModal = (report: any) => {
-    const rawActs = ensureArray(report.actuaciones);
-    const rawProgs = ensureArray(report.programaciones);
+    const rawActs = report.actuaciones ?? report.tareas ?? [];
     const resumenText = report.content || report.resumen || report.reporte_hoy || '';
-    const parsedLegacy = (rawActs.length === 0 || rawProgs.length === 0) && resumenText
-      ? parseLegacyBitacoraResumen(resumenText)
-      : { actuaciones: [], programaciones: [] };
+    const books = splitAndNormalizeBitacoraBooks(rawActs, report.ingresos, report.programaciones, resumenText);
 
     setSelectedReport(report);
     setAdminComment(report.comentario_admin || '');
-    setAdminProgramaciones(rawProgs.length > 0 ? rawProgs : parsedLegacy.programaciones);
-    setAdminActuaciones(rawActs.length > 0 ? rawActs : parsedLegacy.actuaciones);
-    setAdminIngresos(ensureArray(report.ingresos));
+    setAdminProgramaciones(books.programaciones);
+    setAdminActuaciones(books.actuaciones);
+    setAdminIngresos(books.ingresos);
   };
   const [showAttendanceModal, setShowAttendanceModal] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
@@ -1431,24 +1428,15 @@ export default function AdminDashboard() {
       doc.text(`Ubicación Salida: ${cleanLocOut}`, 145, finalY, { maxWidth: 125 });
       finalY += 8;
 
-      // Utility for parsing potentially stringified JSON arrays
-      const parseJsonArray = (data: any) => {
-        if (!data) return [];
-        if (Array.isArray(data)) return data;
-        if (typeof data === 'string') {
-          try {
-            const parsed = JSON.parse(data);
-            return Array.isArray(parsed) ? parsed : [];
-          } catch (e) {
-            return [];
-          }
-        }
-        return [];
-      };
-
-      const parsedActuaciones = parseJsonArray(report.actuaciones);
-      const parsedIngresos = parseJsonArray(report.ingresos);
-      const parsedProgramaciones = parseJsonArray(report.programaciones);
+      const books = splitAndNormalizeBitacoraBooks(
+        report.actuaciones,
+        report.ingresos,
+        report.programaciones,
+        report.content || report.resumen || ''
+      );
+      const parsedActuaciones = books.actuaciones;
+      const parsedIngresos = books.ingresos;
+      const parsedProgramaciones = books.programaciones;
 
       // 1. Libro de Actuaciones (Siempre mostrar)
       doc.setFontSize(10.5);
@@ -3651,8 +3639,16 @@ export default function AdminDashboard() {
                           <td className="p-2 align-top">
                             <textarea value={prog.organismoTribunal || ''} onChange={(e) => updateProgramacionField(i, 'organismoTribunal', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 bg-white resize-none" rows={3} placeholder="Órgano / Tribunal" />
                           </td>
-                          <td className="p-2 align-top">
-                            <textarea value={prog.tipoActuacion || ''} onChange={(e) => updateProgramacionField(i, 'tipoActuacion', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 bg-white resize-none" rows={3} placeholder="Descripción de la tarea" />
+                          <td className="p-2 align-top space-y-1.5">
+                            {prog.numeroAsunto && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-[10px] font-bold text-blue-800">
+                                {prog.numeroAsunto}
+                              </span>
+                            )}
+                            <textarea value={prog.tipoActuacion || ''} onChange={(e) => updateProgramacionField(i, 'tipoActuacion', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 bg-white resize-none" rows={2} placeholder="Descripción de la tarea" />
+                            {(prog.resumen || '').trim() !== '' && (
+                              <textarea value={prog.resumen || ''} onChange={(e) => updateProgramacionField(i, 'resumen', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 bg-slate-50/70 resize-none text-slate-600" rows={2} placeholder="Síntesis / detalle" />
+                            )}
                           </td>
                           <td className="p-2 align-top">
                             <textarea value={prog.observaciones || ''} onChange={(e) => updateProgramacionField(i, 'observaciones', e.target.value)} placeholder="Ej: Asegúrate de llevar el sello..." className="w-full p-2 text-xs border border-blue-200 bg-blue-50/50 rounded outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 resize-none placeholder:text-blue-700/50 text-slate-800 font-medium" rows={3} />

@@ -714,6 +714,166 @@ export function parseLegacyBitacoraResumen(resumen?: string | null): {
   return { actuaciones, programaciones };
 }
 
+const hasText = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
+
+/**
+ * Normaliza horas ('08:30 AM', '1:30 p. m.', '8:30', '14:00') a 'HH:mm' (24h)
+ * para evitar que <input type="time"> muestre '--:-- ----'.
+ */
+export function normalizeTime24h(raw: unknown): string {
+  if (!hasText(raw)) return '';
+  const cleaned = raw.trim();
+  const m = cleaned.match(/^(\d{1,2}):(\d{2})(?::\d{2})?(?:\s*([ap])\.?\s*m\.?)?$/i);
+  if (!m) {
+    return /^\d{2}:\d{2}$/.test(cleaned.slice(0, 5)) ? cleaned.slice(0, 5) : '';
+  }
+  let hh = parseInt(m[1], 10);
+  const mmNum = parseInt(m[2], 10);
+  if (Number.isNaN(hh) || Number.isNaN(mmNum) || mmNum > 59) return '';
+  const meridiem = (m[3] || '').toLowerCase();
+  if (meridiem === 'p' && hh < 12) hh += 12;
+  if (meridiem === 'a' && hh === 12) hh = 0;
+  if (hh > 23) return '';
+  return `${String(hh).padStart(2, '0')}:${m[2]}`;
+}
+
+const coerceJsonArray = (val: any): any[] => {
+  if (Array.isArray(val)) return val;
+  if (typeof val === 'string' && val.trim()) {
+    try {
+      const parsed = JSON.parse(val);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+};
+
+const normalizeLegacyIngreso = (item: any) => ({
+  ...item,
+  tipo: item.tipo || 'Judicial',
+  numeroExpediente: item.numeroExpediente || item.numeroAsunto || item.expediente || '',
+  organismoTribunal: item.organismoTribunal || item.tribunal || '',
+  partes: item.partes || item.cliente || '',
+  resumen: item.resumen || item.tipoActuacion || item.descripcion || '',
+  observaciones: item.observaciones || item.obs || '',
+});
+
+const normalizeLegacyProgramacion = (item: any) => ({
+  ...item,
+  fecha: item.fecha || '',
+  hora: normalizeTime24h(item.hora || ''),
+  organismoTribunal: item.organismoTribunal || item.tribunal || item.partes || '',
+  tipoActuacion: item.tipoActuacion || item.actuacion || item.resumen || '',
+  resumen: item.resumen || '',
+  numeroAsunto: item.numeroAsunto || item.numeroExpediente || '',
+  observaciones: item.observaciones || item.obs || '',
+});
+
+const normalizeLegacyActuacion = (item: any) => ({
+  ...item,
+  hora: normalizeTime24h(item.hora || item.horaIngreso || ''),
+  numeroAsunto: item.numeroAsunto || item.numeroExpediente || item.expediente || item.asunto || '',
+  partes: item.partes || item.cliente || item.organismoTribunal || '',
+  actuacion:
+    item.actuacion ||
+    item.descripcion ||
+    item.actividad ||
+    item.detalle ||
+    [item.tipoActuacion, item.resumen].filter(hasText).join(' — ') ||
+    '',
+  observaciones: item.observaciones || item.obs || item.notas || '',
+});
+
+const mergeUniqueByIdOrSig = (primary: any[], extra: any[], sigFn: (x: any) => string): any[] => {
+  if (extra.length === 0) return primary;
+  const seen = new Set(primary.map((x) => (hasText(x?.id) ? `id:${x.id}` : sigFn(x))));
+  const out = [...primary];
+  for (const item of extra) {
+    const key = hasText(item?.id) ? `id:${item.id}` : sigFn(item);
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(item);
+    }
+  }
+  return out;
+};
+
+/**
+ * Reclasifica objetos históricos que quedaron guardados dentro de `actuaciones`
+ * (Ingresos con fechaIngreso/numeroExpediente o Programaciones con tipoActuacion/organismoTribunal)
+ * hacia sus libros correspondientes, normaliza claves alternativas y extrae datos desde `resumen`.
+ */
+export function splitAndNormalizeBitacoraBooks(
+  rawActuaciones: any,
+  rawIngresos: any,
+  rawProgramaciones: any,
+  resumenText?: string
+): { actuaciones: any[]; ingresos: any[]; programaciones: any[] } {
+  const arrActs = coerceJsonArray(rawActuaciones);
+  const arrIng = coerceJsonArray(rawIngresos).map(normalizeLegacyIngreso);
+  const arrProg = coerceJsonArray(rawProgramaciones).map(normalizeLegacyProgramacion);
+
+  const cleanActuaciones: any[] = [];
+  const extractedIngresos: any[] = [];
+  const extractedProgs: any[] = [];
+
+  for (const item of arrActs) {
+    if (!item || typeof item !== 'object') continue;
+    const hasCanonicalAct =
+      hasText(item.actuacion) ||
+      hasText(item.descripcion) ||
+      hasText(item.actividad) ||
+      hasText(item.detalle);
+
+    if (
+      !hasCanonicalAct &&
+      (hasText(item.fechaIngreso) ||
+        hasText(item.horaIngreso) ||
+        hasText(item.numeroExpediente) ||
+        (hasText(item.tipo) && hasText(item.organismoTribunal)))
+    ) {
+      extractedIngresos.push(normalizeLegacyIngreso(item));
+    } else if (
+      !hasCanonicalAct &&
+      (hasText(item.tipoActuacion) || (hasText(item.fecha) && hasText(item.organismoTribunal)))
+    ) {
+      extractedProgs.push(normalizeLegacyProgramacion(item));
+    } else {
+      cleanActuaciones.push(normalizeLegacyActuacion(item));
+    }
+  }
+
+  const mergedIngresos = mergeUniqueByIdOrSig(
+    arrIng,
+    extractedIngresos,
+    (x) => `${x.numeroExpediente}|${x.partes}|${x.resumen}`
+  );
+  const mergedProgs = mergeUniqueByIdOrSig(
+    arrProg,
+    extractedProgs,
+    (x) => `${x.fecha}|${x.hora}|${x.organismoTribunal}|${x.tipoActuacion}`
+  );
+
+  const legacyParsed =
+    (cleanActuaciones.length === 0 || mergedProgs.length === 0) && hasText(resumenText)
+      ? parseLegacyBitacoraResumen(resumenText)
+      : { actuaciones: [], programaciones: [] };
+
+  return {
+    actuaciones:
+      cleanActuaciones.length > 0
+        ? cleanActuaciones
+        : legacyParsed.actuaciones.map(normalizeLegacyActuacion),
+    ingresos: mergedIngresos,
+    programaciones:
+      mergedProgs.length > 0
+        ? mergedProgs
+        : legacyParsed.programaciones.map(normalizeLegacyProgramacion),
+  };
+}
+
 function mapRawBitacoras(rows: any[]): any[] {
   return (rows || [])
     .map((b: any) => {
@@ -727,16 +887,15 @@ function mapRawBitacoras(rows: any[]): any[] {
         displayStatus = 'En Curso';
       }
 
-      const rawActs = (Array.isArray(b.actuaciones) && b.actuaciones.length > 0)
+      const rawActsSource = (Array.isArray(b.actuaciones) && b.actuaciones.length > 0)
         ? b.actuaciones
         : (Array.isArray(b.tareas) ? b.tareas : []);
-      const rawProgs = Array.isArray(b.programaciones) ? b.programaciones : [];
-      const legacyParsed = (rawActs.length === 0 || rawProgs.length === 0) && b.resumen
-        ? parseLegacyBitacoraResumen(b.resumen)
-        : { actuaciones: [], programaciones: [] };
-
-      const acts = rawActs.length > 0 ? rawActs : legacyParsed.actuaciones;
-      const progs = rawProgs.length > 0 ? rawProgs : legacyParsed.programaciones;
+      const books = splitAndNormalizeBitacoraBooks(
+        rawActsSource,
+        b.ingresos,
+        b.programaciones,
+        b.resumen
+      );
 
       const supervisor = normalizeSupervisorName(b.supervisado_por, b.fecha);
 
@@ -756,9 +915,9 @@ function mapRawBitacoras(rows: any[]): any[] {
         pdfBase64: b.pdf_url || b.pdf_base64 || '',
         pdf_url: b.pdf_url || '',
         cierreRetrasado: b.cierre_retrasado === true,
-        actuaciones: acts,
-        ingresos: b.ingresos || [],
-        programaciones: progs,
+        actuaciones: books.actuaciones,
+        ingresos: books.ingresos,
+        programaciones: books.programaciones,
         evidences: b.evidences || [],
         cambios_realizados: b.cambios_realizados || [],
         respuestas_hilo: b.respuestas_hilo || []

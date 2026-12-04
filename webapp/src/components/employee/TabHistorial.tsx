@@ -1,7 +1,7 @@
 import { useState, useEffect, Fragment } from 'react';
 import { History, Download, CheckCircle2, AlertCircle, Clock, MapPin, FileText, Paperclip, ExternalLink, File, ChevronDown, ChevronUp, MessageSquare, ChevronLeft, ChevronRight } from 'lucide-react';
 import api from '../../lib/api';
-import { normalizeSupervisorName, formatTime12h, checkIsJefatura, sortHistoryDesc } from '../../lib/supabaseAdapter';
+import { normalizeSupervisorName, formatTime12h, checkIsJefatura, sortHistoryDesc, splitAndNormalizeBitacoraBooks } from '../../lib/supabaseAdapter';
 import { cleanLocationForPdf } from '../../lib/locationUtils';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -103,11 +103,17 @@ export default function TabHistorial() {
               }
               return [];
             };
+            const books = splitAndNormalizeBitacoraBooks(
+              r.actuaciones ?? r.tareas,
+              r.ingresos,
+              r.programaciones,
+              r.content || r.resumen || ''
+            );
             return {
               ...r,
-              actuaciones: parseJson(r.actuaciones),
-              ingresos: parseJson(r.ingresos),
-              programaciones: parseJson(r.programaciones),
+              actuaciones: books.actuaciones,
+              ingresos: books.ingresos,
+              programaciones: books.programaciones,
               evidences: parseJson(r.evidences)
             };
           });
@@ -226,9 +232,15 @@ export default function TabHistorial() {
         return [];
       };
 
-      const parsedActuaciones = parseJsonArray(bitacora.actuaciones);
-      const parsedIngresos = parseJsonArray(bitacora.ingresos);
-      const parsedProgramaciones = parseJsonArray(bitacora.programaciones);
+      const books = splitAndNormalizeBitacoraBooks(
+        bitacora.actuaciones,
+        bitacora.ingresos,
+        bitacora.programaciones,
+        bitacora.content || ''
+      );
+      const parsedActuaciones = books.actuaciones;
+      const parsedIngresos = books.ingresos;
+      const parsedProgramaciones = books.programaciones;
       const parsedEvidences = parseJsonArray(bitacora.evidences);
 
       // 1. Libro de Actuaciones
