@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { prepareFileForUpload } from './fileUploadUtils';
 import {
   supabaseLogin,
   supabaseClockIn,
@@ -302,7 +303,8 @@ export async function uploadPdfInChunks(postId: string | number, pdfBase64: stri
 
 export async function uploadEvidenceFile(postId: string | number, file: File, note: string): Promise<any> {
   try {
-    const publicUrl = await supabaseUploadFile('evidencias', file, 'evidencias');
+    const preparedFile = await prepareFileForUpload(file);
+    const publicUrl = await supabaseUploadFile('evidencias', preparedFile, 'evidencias');
 
     // Si se suministró postId, vincular de inmediato la evidencia a la fila de la bitácora en Supabase
     if (postId) {
@@ -321,15 +323,15 @@ export async function uploadEvidenceFile(postId: string | number, file: File, no
         }
 
         const newEvItem = {
-          name: file.name,
+          name: preparedFile.name,
           url: publicUrl,
-          type: file.type || 'application/pdf',
-          size: file.size,
+          type: preparedFile.type || 'application/pdf',
+          size: preparedFile.size,
           note: note || '',
           uploaded_at: new Date().toISOString()
         };
 
-        const updatedEvs = [...currentEvs.filter((e: any) => e.name !== file.name), newEvItem];
+        const updatedEvs = [...currentEvs.filter((e: any) => e.name !== file.name && e.name !== preparedFile.name), newEvItem];
 
         await supabase
           .from('bitacoras')
@@ -343,6 +345,7 @@ export async function uploadEvidenceFile(postId: string | number, file: File, no
     return {
       success: true,
       url: publicUrl,
+      file: preparedFile,
       note,
       message: 'Evidencia subida y vinculada exitosamente.'
     };

@@ -951,17 +951,29 @@ export default function ModuloBibliotecaArchivos() {
                       <Eye className="w-4 h-4" />
                     </button>
 
-                    <a
-                      href={doc.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      download={doc.name}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-all shadow-sm shadow-blue-600/20 active:scale-95 cursor-pointer"
-                      title="Abrir o Descargar archivo"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Descargar</span>
-                    </a>
+                    {doc.url.includes('supabase.co/storage') ? (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDoc(doc)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-bold text-xs transition-all cursor-pointer"
+                        title="Archivo en servidor anterior no disponible"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Info</span>
+                      </button>
+                    ) : (
+                      <a
+                        href={doc.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        download={doc.name}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-all shadow-sm shadow-blue-600/20 active:scale-95 cursor-pointer"
+                        title="Abrir o Descargar archivo"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Descargar</span>
+                      </a>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1056,16 +1068,18 @@ export default function ModuloBibliotecaArchivos() {
                           >
                             <Eye className="w-4 h-4" />
                           </button>
-                          <a
-                            href={doc.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            download={doc.name}
-                            className="p-1.5 text-slate-700 hover:text-white hover:bg-blue-600 rounded-lg transition-colors cursor-pointer"
-                            title="Descargar archivo"
-                          >
-                            <Download className="w-4 h-4" />
-                          </a>
+                          {!doc.url.includes('supabase.co/storage') && (
+                            <a
+                              href={doc.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              download={doc.name}
+                              className="p-1.5 text-slate-700 hover:text-white hover:bg-blue-600 rounded-lg transition-colors cursor-pointer"
+                              title="Descargar archivo"
+                            >
+                              <Download className="w-4 h-4" />
+                            </a>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1246,13 +1260,13 @@ export default function ModuloBibliotecaArchivos() {
                       </div>
                       <div className="space-y-2">
                         <h4 className="text-base sm:text-lg font-extrabold text-slate-900">
-                          Archivo almacenado en el servidor anterior (Supabase Storage)
+                          Archivo histórico de servidor anterior fuera de línea
                         </h4>
                         <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                          Este adjunto histórico (<strong>{previewDoc.name}</strong>) no se perdió: sigue guardado en Supabase, pero su descarga pública quedó temporalmente pausada por la cuota gratuita mensual hasta el <strong>20 de diciembre de 2026</strong>.
+                          Este adjunto antiguo (<strong>{previewDoc.name}</strong>) apunta al almacenamiento anterior de Supabase (<code>uimuiqebgdettgmaebhi.supabase.co</code>), cuyo dominio ya no se encuentra activo ni fue migrado a la base actual.
                         </p>
                         <p className="text-xs text-slate-500 leading-relaxed">
-                          Si necesitas este archivo con urgencia hoy, el administrador puede descargarlo directamente desde <strong>Supabase Dashboard &rarr; Storage &rarr; evidencias</strong>. Los archivos nuevos subidos desde hoy ya se guardan en Neon sin bloqueo.
+                          Si el equipo aún necesita este documento disponible en línea, la persona que lo generó debe volver a adjuntarlo desde su dispositivo para guardarlo en el servidor actual.
                         </p>
                       </div>
                     </div>

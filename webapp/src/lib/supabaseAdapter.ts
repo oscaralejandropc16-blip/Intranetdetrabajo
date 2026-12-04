@@ -1,4 +1,5 @@
 import { supabase, executeCustomDbAction, executeDbBatch, getAuthHeaders, bumpTableVersion, type DbBatchSubQuery } from './supabase';
+import { prepareFileForUpload } from './fileUploadUtils';
 import { type ReciboNomina, type PlantillaEmpleadoNomina, EMPLEADOS_NOMINA_DEFAULT } from '../types/nomina';
 import type { ReciboCliente, RequisicionPago } from '../types/recibos';
 
@@ -812,28 +813,9 @@ export async function supabaseSubmitBitacora(params: Record<string, any>): Promi
   const ingresos = parseJsonField(params.ingresos);
   const programaciones = parseJsonField(params.programaciones);
   let evidences = parseJsonField(params.attachedFiles || params.evidences);
-  // Salvaguarda: si alguna evidencia tiene nombre o tamaño pero le falta la URL directa, autovincular con storage
-  if (Array.isArray(evidences) && evidences.some((e: any) => !e.url && (e.name || e.size))) {
-    try {
-      const { data: storageList } = await supabase.storage.from('evidencias').list('evidencias', {
-        limit: 10,
-        sortBy: { column: 'created_at', order: 'desc' }
-      });
-      if (storageList && storageList.length > 0) {
-        evidences = evidences.map((ev: any) => {
-          if (!ev.url) {
-            const matched = storageList.find(sf => (ev.size && sf.metadata?.size === ev.size)) || storageList[0];
-            if (matched) {
-              const { data: pubUrl } = supabase.storage.from('evidencias').getPublicUrl(`evidencias/${matched.name}`);
-              return { ...ev, url: pubUrl.publicUrl };
-            }
-          }
-          return ev;
-        });
-      }
-    } catch (e) {
-      console.warn('No se pudo autovincular URL de storage para evidencia:', e);
-    }
+  // Filtrar adjuntos rotos que no tengan URL válida (nunca vincular a storageList[0] ajeno)
+  if (Array.isArray(evidences)) {
+    evidences = evidences.filter((ev: any) => ev && (ev.url || ev.name || ev.size));
   }
 
   // Si se incluyeron ingresos de expedientes, registrarlos en la tabla expedientes
@@ -1020,6 +1002,19 @@ export async function supabaseAdminUpdateDraft(params: Record<string, any>): Pro
 // -------------------------------------------------------------
 // 4. BORRADORES (DRAFTS - SINCRONIZACIÓN EN TIEMPO REAL NUBE / MÓVIL / PC)
 // -------------------------------------------------------------
+function matchesBitacoraUserName(candidateName: string | undefined | null, currentUser: string): boolean {
+  const cleanCur = (currentUser || '').toLowerCase().trim();
+  const u = (candidateName || '').toLowerCase().trim();
+  if (!u || !cleanCur) return false;
+  if (cleanCur.includes('carmen')) return u.includes('carmen');
+  if (cleanCur.includes('mariela')) return u.includes('mariela');
+  if (cleanCur.includes('hector')) return u.includes('hector');
+  if (cleanCur.includes('oscar')) return u.includes('oscar');
+  if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen');
+  if (cleanCur.includes('victor')) return u.includes('victor');
+  return u === cleanCur;
+}
+
 export async function supabaseGetDraft(): Promise<any> {
   const currentUser = localStorage.getItem('rd_user_name') || 'Usuario';
   const cleanCur = currentUser.toLowerCase().trim();
@@ -1028,23 +1023,20 @@ export async function supabaseGetDraft(): Promise<any> {
     const utcToday = new Date().toISOString().split('T')[0];
     const candidateDates = Array.from(new Set([localToday, utcToday]));
 
-    // 1. PRIMERO: Verificar si el empleado ya cerró y envió su bitácora de la jornada
+    const twoWeeksAgoDate = new Date();
+    twoWeeksAgoDate.setDate(twoWeeksAgoDate.getDate() - 14);
+    const twoWeeksAgoStr = twoWeeksAgoDate.toISOString().split('T')[0];
+
+    // 1. PRIMERO: Verificar historial reciente y si el empleado ya cerró su bitácora hoy
     const { data: bitacoraRows } = await supabase
       .from('bitacoras')
       .select('id, user_name, fecha, hora_entrada, hora_salida, created_at')
-      .in('fecha', candidateDates)
+      .gte('fecha', twoWeeksAgoStr)
       .order('created_at', { ascending: false });
 
-    const existingBitacora = (bitacoraRows || []).find(b => {
-      const u = (b.user_name || '').toLowerCase().trim();
-      if (cleanCur.includes('carmen')) return u.includes('carmen');
-      if (cleanCur.includes('mariela')) return u.includes('mariela');
-      if (cleanCur.includes('hector')) return u.includes('hector');
-      if (cleanCur.includes('oscar')) return u.includes('oscar');
-      if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen');
-      if (cleanCur.includes('victor')) return u.includes('victor');
-      return u === cleanCur;
-    });
+    const userBitacoras = (bitacoraRows || []).filter(b => matchesBitacoraUserName(b.user_name, currentUser));
+    const submittedDates = Array.from(new Set(userBitacoras.map(b => b.fecha).filter(Boolean)));
+    const existingBitacora = userBitacoras.find(b => candidateDates.includes(b.fecha));
 
     if (existingBitacora) {
       const inDate = parseDateAndTime(existingBitacora.fecha, existingBitacora.hora_entrada);
@@ -1054,6 +1046,7 @@ export async function supabaseGetDraft(): Promise<any> {
         dayClosed: true,
         clockIn: inDate ? inDate.toISOString() : null,
         clockOut: outDate ? outDate.toISOString() : new Date().toISOString(),
+        submittedDates,
         draft: null
       };
     }
@@ -1075,25 +1068,16 @@ export async function supabaseGetDraft(): Promise<any> {
       .order('updated_at', { ascending: false });
 
     if (error || !rows || rows.length === 0) {
-      return { draft: null };
+      return { draft: null, submittedDates };
     }
 
-    const userRow = rows.find(r => {
-      const u = (r.draft_data?.user || r.draft_data?.user_name || '').toLowerCase().trim();
-      if (cleanCur.includes('carmen')) return u.includes('carmen');
-      if (cleanCur.includes('mariela')) return u.includes('mariela');
-      if (cleanCur.includes('hector')) return u.includes('hector');
-      if (cleanCur.includes('oscar')) return u.includes('oscar');
-      if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen');
-      if (cleanCur.includes('victor')) return u.includes('victor');
-      return u === cleanCur;
-    });
+    const userRow = rows.find(r => matchesBitacoraUserName(r.draft_data?.user || r.draft_data?.user_name, currentUser));
 
     if (!userRow || !userRow.draft_data) {
-      return { draft: null };
+      return { draft: null, submittedDates };
     }
 
-    return { draft: userRow.draft_data, ...userRow.draft_data };
+    return { draft: userRow.draft_data, ...userRow.draft_data, submittedDates };
   });
 }
 
@@ -2150,19 +2134,22 @@ export async function supabaseDeleteChatMessage(id?: string | number, mensaje?: 
 // 9. SUBIDA DIRECTA DE ARCHIVOS (SUPABASE STORAGE)
 // -------------------------------------------------------------
 export async function supabaseUploadFile(bucket: string, file: File, folder = '', customName?: string): Promise<string> {
-  const fileExt = file.name.split('.').pop() || 'pdf';
-  let baseName = customName || file.name.replace(/\.[^/.]+$/, '');
+  const preparedFile = await prepareFileForUpload(file);
+  const fileExt = preparedFile.name.split('.').pop() || 'pdf';
+  let baseName = customName || preparedFile.name.replace(/\.[^/.]+$/, '');
   // Sanitizar caracteres especiales para una URL limpia y amigable
   baseName = baseName.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_');
-  const fileName = `${folder ? folder + '/' : ''}${baseName}.${fileExt}`;
+  const uniqueSuffix = customName ? '' : `_${Date.now().toString(36)}`;
+  const fileName = `${folder ? folder + '/' : ''}${baseName}${uniqueSuffix}.${fileExt}`;
 
-  const { data, error } = await supabase.storage.from(bucket).upload(fileName, file, {
+  const { data, error } = await supabase.storage.from(bucket).upload(fileName, preparedFile, {
+    contentType: preparedFile.type || 'application/octet-stream',
     cacheControl: '3600',
     upsert: true
   });
 
   if (error) {
-    console.error('Error subiendo archivo a Supabase Storage:', error);
+    console.error('Error subiendo archivo al servidor:', error);
     throw new Error(error.message);
   }
 

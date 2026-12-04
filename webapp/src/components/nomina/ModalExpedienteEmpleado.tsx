@@ -12,6 +12,7 @@ import type {
   TipoContratacion
 } from '../../types/nomina';
 import { supabaseUploadFile } from '../../lib/supabaseAdapter';
+import { prepareFileForUpload } from '../../lib/fileUploadUtils';
 import { exportarReciboNominaPDF } from '../../lib/pdfExportNomina';
 
 interface ModalExpedienteEmpleadoProps {
@@ -72,34 +73,17 @@ export default function ModalExpedienteEmpleado({
   const handleSubirDocumento = async (tipo: DocumentoPersonal['tipo'], file: File) => {
     setUploadingDocTipo(tipo);
     try {
-      let fileUrl = '';
-      let base64 = '';
-
-      // 1. Intentar subir a Supabase Storage
-      try {
-        const cleanName = `${empleado.id}_${tipo}_${Date.now()}`;
-        fileUrl = await supabaseUploadFile('evidencias', file, 'expedientes_personal', cleanName);
-      } catch (err) {
-        console.warn('Storage upload fallback to base64 reader:', err);
-      }
-
-      // 2. Si no hay URL directa o es imagen/pdf pequeño, obtener base64 para respaldo
-      const reader = new FileReader();
-      const readPromise = new Promise<string>((resolve) => {
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = () => resolve('');
-        reader.readAsDataURL(file);
-      });
-      base64 = await readPromise;
+      const prepared = await prepareFileForUpload(file);
+      const cleanName = `${empleado.id}_${tipo}_${Date.now()}`;
+      const fileUrl = await supabaseUploadFile('evidencias', prepared, 'expedientes_personal', cleanName);
 
       const newDoc: DocumentoPersonal = {
         id: `doc_${tipo}_${Date.now()}`,
         tipo,
-        nombre: file.name,
-        url: fileUrl || base64,
-        base64: fileUrl ? undefined : base64,
-        formato: file.type || 'application/pdf',
-        tamanio: `${(file.size / 1024).toFixed(1)} KB`,
+        nombre: prepared.name,
+        url: fileUrl,
+        formato: prepared.type || 'application/pdf',
+        tamanio: `${(prepared.size / 1024).toFixed(1)} KB`,
         uploadedAt: new Date().toISOString()
       };
 
@@ -107,8 +91,9 @@ export default function ModalExpedienteEmpleado({
       const updatedProfile = { ...formData, documentos: updatedDocs };
       setFormData(updatedProfile);
       await onSaveEmpleado(updatedProfile);
-    } catch (e) {
+    } catch (e: any) {
       console.error('Error subiendo documento:', e);
+      alert(e?.message || 'Error subiendo documento al servidor. Verifica el tamaño máximo (3,1 MB) o tu conexión.');
     } finally {
       setUploadingDocTipo(null);
     }

@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, Filter, AlertCircle, FileText, CheckCircle2, MessageSquare, X, Clock, Calendar as CalendarIcon, CheckCircle, Activity, MapPin, BookOpen, History, Send, Download, ChevronDown, ChevronUp, Zap, Loader2, Trash2, ShieldCheck, Lock, Paperclip, File, Scale, RotateCcw, ChevronLeft, ChevronRight, Receipt, FolderSearch, Wallet, Cpu, Eye, Briefcase, CheckSquare, FileCheck2 } from 'lucide-react';
+import { Search, Filter, AlertCircle, FileText, CheckCircle2, MessageSquare, X, Clock, Calendar as CalendarIcon, CheckCircle, Activity, MapPin, BookOpen, History, Send, Download, ChevronDown, ChevronUp, Zap, Loader2, Trash2, ShieldCheck, Lock, Paperclip, Scale, RotateCcw, ChevronLeft, ChevronRight, Receipt, FolderSearch, Wallet, Cpu, Eye, Briefcase, CheckSquare, FileCheck2 } from 'lucide-react';
 import { format, subDays } from 'date-fns';
 import { es } from 'date-fns/locale';
-import api, { uploadPdfInChunks, uploadEvidenceFile, submitToServer, dataUrlToFile } from '../lib/api';
+import api, { uploadPdfInChunks, submitToServer, dataUrlToFile } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import SystemAlertModal, { type AlertType } from './common/SystemAlertModal';
 import TabRegistroDiario from './employee/TabRegistroDiario';
@@ -25,7 +25,8 @@ import autoTable from 'jspdf-autotable';
 import { WhatsAppStyleChat, checkIsFromBoss } from './chat/WhatsAppStyleChat';
 import LiveChatModule, { playNotificationSound } from './chat/LiveChatModule';
 import AttendanceReportModal from './common/AttendanceReportModal';
-import { normalizeSupervisorName, formatTime12h, checkIsSistemas, sortHistoryDesc, supabaseBootstrapAdmin } from '../lib/supabaseAdapter';
+import { normalizeSupervisorName, formatTime12h, checkIsSistemas, sortHistoryDesc, supabaseBootstrapAdmin, supabaseUploadFile } from '../lib/supabaseAdapter';
+import { ensureAttachedFilesUploaded } from '../lib/fileUploadUtils';
 import { cleanLocationForPdf } from '../lib/locationUtils';
 import { AppShell, type NavGroup } from './ui/AppShell';
 
@@ -653,9 +654,45 @@ export default function AdminDashboard() {
   const bossActuacionesKey = `rd_jefe_actuaciones_${bossKey}`;
   const bossIngresosKey = `rd_jefe_ingresos_${bossKey}`;
   const bossProgramacionKey = `rd_jefe_programacion_${bossKey}`;
+  const bossAttachedFilesKey = `rd_jefe_attachedFiles_${bossKey}`;
+  const bossDraftDateKey = `rd_jefe_draft_date_${bossKey}`;
+
+  const clearBossDraftStorage = useCallback(() => {
+    try {
+      if (bossKey) {
+        localStorage.removeItem(bossActuacionesKey);
+        localStorage.removeItem(bossIngresosKey);
+        localStorage.removeItem(bossProgramacionKey);
+        localStorage.removeItem(bossAttachedFilesKey);
+        localStorage.removeItem(bossDraftDateKey);
+      }
+      localStorage.removeItem('rd_jefe_actuaciones');
+      localStorage.removeItem('rd_jefe_ingresos');
+      localStorage.removeItem('rd_jefe_programacion');
+      localStorage.removeItem('rd_jefe_attachedFiles');
+      localStorage.removeItem('rd_admin_draft_actuaciones');
+      localStorage.removeItem('rd_admin_draft_ingresos');
+      localStorage.removeItem('rd_admin_draft_programaciones');
+    } catch {}
+  }, [bossKey, bossActuacionesKey, bossIngresosKey, bossProgramacionKey, bossAttachedFilesKey, bossDraftDateKey]);
+
+  const isBossLocalDraftStale = () => {
+    try {
+      const todayStr = format(new Date(), 'yyyy-MM-dd');
+      if (localStorage.getItem('rd_jefe_submitted_' + todayStr) === 'true') return true;
+      const savedDate = bossKey ? localStorage.getItem(bossDraftDateKey) : null;
+      if (savedDate && savedDate < todayStr) {
+        if (localStorage.getItem('rd_jefe_submitted_' + savedDate) === 'true') return true;
+        const diffDays = (new Date(`${todayStr}T00:00:00`).getTime() - new Date(`${savedDate}T00:00:00`).getTime()) / 86400000;
+        if (diffDays > 4) return true;
+      }
+    } catch {}
+    return false;
+  };
 
   // Estado local para Libros de Jefatura (sin horario/GPS)
   const [actuacionesJefe, setActuacionesJefe] = useState<any[]>(() => {
+    if (isBossLocalDraftStale()) return [];
     // 1. Intentar cargar de la clave scoped del jefe
     if (bossKey) {
       const savedScoped = localStorage.getItem(bossActuacionesKey);
@@ -683,6 +720,7 @@ export default function AdminDashboard() {
     return [];
   });
   const [ingresosJefe, setIngresosJefe] = useState<any[]>(() => {
+    if (isBossLocalDraftStale()) return [];
     if (bossKey) {
       const savedScoped = localStorage.getItem(bossIngresosKey);
       if (savedScoped) {
@@ -693,6 +731,7 @@ export default function AdminDashboard() {
     return saved ? JSON.parse(saved) : [];
   });
   const [programacionesJefe, setProgramacionesJefe] = useState<any[]>(() => {
+    if (isBossLocalDraftStale()) return [];
     if (bossKey) {
       const savedScoped = localStorage.getItem(bossProgramacionKey);
       if (savedScoped) {
@@ -703,15 +742,18 @@ export default function AdminDashboard() {
     return saved ? JSON.parse(saved) : [];
   });
   const [attachedFilesJefe, setAttachedFilesJefe] = useState<any[]>(() => {
-    const saved = localStorage.getItem('rd_jefe_attachedFiles');
+    if (isBossLocalDraftStale()) return [];
+    const saved = (bossKey ? localStorage.getItem(bossAttachedFilesKey) : null) || localStorage.getItem('rd_jefe_attachedFiles');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          return parsed.map((item: any) => ({
-            ...item,
-            file: item.file || (item.dataUrl ? dataUrlToFile(item.dataUrl, item.name || 'documento.pdf', item.type) : null)
-          }));
+          return parsed
+            .filter((item: any) => item && !String(item.url || '').includes('supabase.co/storage'))
+            .map((item: any) => ({
+              ...item,
+              file: item.file || (item.dataUrl ? dataUrlToFile(item.dataUrl, item.name || 'documento.pdf', item.type) : null)
+            }));
         }
       } catch (e) {}
     }
@@ -725,28 +767,36 @@ export default function AdminDashboard() {
   const [submittingJefe, setSubmittingJefe] = useState(false);
 
   const flushBossDraftsToStorage = useCallback(() => {
+    if (jefeReportSubmitted) return;
     try {
+      const todayStr = format(new Date(), 'yyyy-MM-dd');
+      const serialized = attachedFilesJefe
+        .filter(f => f && !String(f.url || '').includes('supabase.co/storage'))
+        .map(f => ({
+          name: f.name || f.file?.name,
+          type: f.type || f.file?.type,
+          size: f.size || f.file?.size,
+          url: f.url || '',
+          dataUrl: f.url ? '' : (f.dataUrl || ''),
+          note: f.note || '',
+          uploaded_at: f.uploaded_at || new Date().toISOString()
+        }));
+
       if (bossKey) {
         localStorage.setItem(bossActuacionesKey, JSON.stringify(actuacionesJefe));
         localStorage.setItem(bossIngresosKey, JSON.stringify(ingresosJefe));
         localStorage.setItem(bossProgramacionKey, JSON.stringify(programacionesJefe));
+        localStorage.setItem(bossAttachedFilesKey, JSON.stringify(serialized));
+        if (actuacionesJefe.length > 0 || ingresosJefe.length > 0 || programacionesJefe.length > 0 || serialized.length > 0) {
+          localStorage.setItem(bossDraftDateKey, todayStr);
+        }
       }
       localStorage.setItem('rd_jefe_actuaciones', JSON.stringify(actuacionesJefe));
       localStorage.setItem('rd_jefe_ingresos', JSON.stringify(ingresosJefe));
       localStorage.setItem('rd_jefe_programacion', JSON.stringify(programacionesJefe));
-
-      const serialized = attachedFilesJefe.map(f => ({
-        name: f.name || f.file?.name,
-        type: f.type || f.file?.type,
-        size: f.size || f.file?.size,
-        url: f.url || '',
-        dataUrl: f.url ? '' : (f.dataUrl || ''),
-        note: f.note || '',
-        uploaded_at: f.uploaded_at || new Date().toISOString()
-      }));
       localStorage.setItem('rd_jefe_attachedFiles', JSON.stringify(serialized));
     } catch (e) {}
-  }, [actuacionesJefe, ingresosJefe, programacionesJefe, attachedFilesJefe, bossActuacionesKey, bossIngresosKey, bossProgramacionKey, bossKey]);
+  }, [actuacionesJefe, ingresosJefe, programacionesJefe, attachedFilesJefe, bossActuacionesKey, bossIngresosKey, bossProgramacionKey, bossAttachedFilesKey, bossDraftDateKey, bossKey, jefeReportSubmitted]);
 
   const flushBossDraftsRef = useRef(flushBossDraftsToStorage);
   flushBossDraftsRef.current = flushBossDraftsToStorage;
@@ -769,6 +819,28 @@ export default function AdminDashboard() {
           params: { user: currentBossName }
         });
         if (response.data && typeof response.data === 'object') {
+          if (response.data.dayClosed) {
+            const todayStr = format(new Date(), 'yyyy-MM-dd');
+            localStorage.setItem('rd_jefe_submitted_' + todayStr, 'true');
+            setJefeReportSubmitted(true);
+            clearBossDraftStorage();
+            setActuacionesJefe([]);
+            setIngresosJefe([]);
+            setProgramacionesJefe([]);
+            setAttachedFilesJefe([]);
+            return;
+          }
+
+          const serverSubmittedDates: string[] = Array.isArray(response.data.submittedDates) ? response.data.submittedDates : [];
+          const cachedDate = bossKey ? localStorage.getItem(bossDraftDateKey) : null;
+          if (cachedDate && serverSubmittedDates.includes(cachedDate)) {
+            clearBossDraftStorage();
+            setActuacionesJefe([]);
+            setIngresosJefe([]);
+            setProgramacionesJefe([]);
+            setAttachedFilesJefe([]);
+          }
+
           const parseJson = (val: any) => {
             if (Array.isArray(val)) return val;
             if (typeof val === 'string') {
@@ -779,7 +851,8 @@ export default function AdminDashboard() {
           const parsedActuaciones = parseJson(response.data.actuaciones);
           const parsedIngresos = parseJson(response.data.ingresos);
           const parsedProgramaciones = parseJson(response.data.programaciones);
-          const parsedAttachedFiles = parseJson(response.data.attachedFiles || response.data.evidences);
+          const parsedAttachedFiles = parseJson(response.data.attachedFiles || response.data.evidences)
+            .filter((item: any) => item && !String(item.url || '').includes('supabase.co/storage'));
 
           const mergeLists = <T extends { id?: string | number }>(localList: T[], serverList: T[]): T[] => {
             if (!localList || localList.length === 0) return serverList || [];
@@ -805,10 +878,11 @@ export default function AdminDashboard() {
       }
     };
     fetchDraft();
-  }, []);
+  }, [bossDraftDateKey, bossKey, clearBossDraftStorage, currentBossName]);
 
   // Guardar automáticamente en el local storage y nube (Auto-Draft) para el Jefe
   useEffect(() => {
+    if (jefeReportSubmitted) return;
     localStorage.setItem('rd_admin_draft_actuaciones', JSON.stringify(actuacionesJefe));
     localStorage.setItem('rd_admin_draft_ingresos', JSON.stringify(ingresosJefe));
     localStorage.setItem('rd_admin_draft_programaciones', JSON.stringify(programacionesJefe));
@@ -822,14 +896,16 @@ export default function AdminDashboard() {
           actuaciones: actuacionesJefe,
           ingresos: ingresosJefe,
           programaciones: programacionesJefe,
-          attachedFiles: attachedFilesJefe.map(f => ({
-            name: f.name || f.file?.name,
-            type: f.type || f.file?.type,
-            size: f.size || f.file?.size,
-            url: f.url || '',
-            note: f.note || '',
-            uploaded_at: f.uploaded_at || new Date().toISOString()
-          }))
+          attachedFiles: attachedFilesJefe
+            .filter(f => f && !String(f.url || '').includes('supabase.co/storage'))
+            .map(f => ({
+              name: f.name || f.file?.name,
+              type: f.type || f.file?.type,
+              size: f.size || f.file?.size,
+              url: f.url || '',
+              note: f.note || '',
+              uploaded_at: f.uploaded_at || new Date().toISOString()
+            }))
         };
         await submitToServer('/rd-intranet/v1/draft', bossDraft);
       } catch (e) {
@@ -837,7 +913,7 @@ export default function AdminDashboard() {
       }
     }, 800);
     return () => clearTimeout(handler);
-  }, [actuacionesJefe, ingresosJefe, programacionesJefe, attachedFilesJefe, currentBossName]);
+  }, [actuacionesJefe, ingresosJefe, programacionesJefe, attachedFilesJefe, currentBossName, jefeReportSubmitted]);
 
   const [showResetModal, setShowResetModal] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
@@ -2851,6 +2927,31 @@ export default function AdminDashboard() {
                     await new Promise(resolve => setTimeout(resolve, 150));
 
                     try {
+                      // Verificar y subir cualquier adjunto pendiente ANTES de generar PDF o enviar la bitácora
+                      let verifiedAttachedFilesJefe = attachedFilesJefe;
+                      if (attachedFilesJefe.length > 0) {
+                        const uploadCheck = await ensureAttachedFilesUploaded(
+                          attachedFilesJefe,
+                          (fileToUpload) => supabaseUploadFile('evidencias', fileToUpload, 'evidencias'),
+                          dataUrlToFile
+                        );
+                        verifiedAttachedFilesJefe = uploadCheck.updatedFiles;
+                        setAttachedFilesJefe(verifiedAttachedFilesJefe);
+                        if (uploadCheck.failed.length > 0) {
+                          setSubmittingJefe(false);
+                          setBossSubTab('actuaciones');
+                          setSystemAlert({
+                            isOpen: true,
+                            type: 'error',
+                            title: 'Error al Subir Adjunto(s)',
+                            message: `No se pudo cerrar la bitácora porque ${uploadCheck.failed.length === 1 ? 'un archivo adjunto no pudo subirse' : `${uploadCheck.failed.length} archivos adjuntos no pudieron subirse`} al servidor:\n\n` +
+                              uploadCheck.failed.map(f => `• ${f.name}: ${f.reason}`).join('\n') +
+                              `\n\nReintenta o elimina el archivo afectado antes de continuar.`
+                          });
+                          return;
+                        }
+                      }
+
                       const doc = new jsPDF({ format: 'a4', unit: 'mm' });
                       let finalY = 36;
 
@@ -2985,13 +3086,13 @@ export default function AdminDashboard() {
 
                       doc.save(`Bitacora_Jefatura_${jefeName.replace(/\s+/g, '_')}_${format(new Date(), 'yyyy-MM-dd')}.pdf`);
                       const pdfBase64 = doc.output('datauristring');
-                      const serializedEvidencesJefe = attachedFilesJefe.map(f => ({
+                      const serializedEvidencesJefe = verifiedAttachedFilesJefe.map(f => ({
                         name: f.name || f.file?.name || 'evidencia.pdf',
                         type: f.type || f.file?.type || 'application/pdf',
                         size: f.size || f.file?.size || 0,
                         note: f.note || '',
                         url: f.url || '',
-                        dataUrl: f.url ? '' : (f.dataUrl || '')
+                        uploaded_at: f.uploaded_at || new Date().toISOString()
                       }));
 
                       const payload = {
@@ -3020,36 +3121,13 @@ export default function AdminDashboard() {
                         await uploadPdfInChunks(postId, pdfBase64, pdfFileName);
                       }
 
-                      // Subir evidencias si existen y no cuentan con url en la nube
-                      if (attachedFilesJefe.length > 0 && postId) {
-                        for (let i = 0; i < attachedFilesJefe.length; i++) {
-                          try {
-                            const item = attachedFilesJefe[i];
-                            if (item.url) continue;
-                            let fileToUpload: File | null = item.file instanceof File ? item.file : null;
-                            if (!fileToUpload && item.dataUrl) {
-                              fileToUpload = dataUrlToFile(item.dataUrl, item.name || 'evidencia.pdf', item.type);
-                            }
-                            if (fileToUpload) {
-                              await uploadEvidenceFile(postId, fileToUpload, item.note || '');
-                            }
-                          } catch (err) {
-                            console.error('Error subiendo evidencia de jefatura:', err);
-                          }
-                        }
-                      }
-
-                      // Limpiar el borrador de jefatura para iniciar un nuevo día
-                      localStorage.removeItem('rd_jefe_actuaciones');
-                      localStorage.removeItem('rd_jefe_ingresos');
-                      localStorage.removeItem('rd_jefe_programacion');
-                      localStorage.removeItem('rd_jefe_attachedFiles');
+                      // Limpiar todo el borrador de jefatura para iniciar un nuevo día limpio
+                      setJefeReportSubmitted(true);
+                      clearBossDraftStorage();
                       setActuacionesJefe([]);
                       setIngresosJefe([]);
                       setProgramacionesJefe([]);
                       setAttachedFilesJefe([]);
-
-                      setJefeReportSubmitted(true);
                       const todayStr = format(new Date(), 'yyyy-MM-dd');
                       localStorage.setItem('rd_jefe_submitted_' + todayStr, 'true');
                       localStorage.removeItem('rd_jefe_reopened_' + todayStr);
@@ -3415,16 +3493,33 @@ export default function AdminDashboard() {
                               </div>
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
-                              <a
-                                href={fileUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                download={fileName}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl transition-colors shadow-2xs"
-                              >
-                                Ver / Descargar
-                                <Download className="w-3.5 h-3.5" />
-                              </a>
+                              {String(fileUrl).includes('supabase.co/storage') ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setSystemAlert({
+                                    isOpen: true,
+                                    type: 'warning',
+                                    title: 'Archivo de Servidor Anterior Fuera de Línea',
+                                    message: `Este adjunto histórico (${fileName}) apunta al almacenamiento anterior de Supabase (uimuiqebgdettgmaebhi.supabase.co), cuyo dominio ya no se encuentra activo ni fue migrado a la base actual.\n\nSolo puede recuperarse si el empleado conserva el archivo original en su teléfono o computadora.`
+                                  })}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-800 font-bold text-xs rounded-xl transition-colors cursor-pointer"
+                                  title="Enlace histórico fuera de línea"
+                                >
+                                  Servidor anterior
+                                  <AlertCircle className="w-3.5 h-3.5" />
+                                </button>
+                              ) : (
+                                <a
+                                  href={fileUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  download={fileName}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl transition-colors shadow-2xs"
+                                >
+                                  Ver / Descargar
+                                  <Download className="w-3.5 h-3.5" />
+                                </a>
+                              )}
                             </div>
                           </div>
                         );

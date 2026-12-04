@@ -1,10 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { CheckCircle2, Clock, XCircle, Plus, X, UploadCloud, MessageSquare, Trash2, FileText, AlertCircle, RotateCw, FolderSearch, ExternalLink, Loader2 } from 'lucide-react';
+import { CheckCircle2, Clock, XCircle, Plus, X, UploadCloud, MessageSquare, Trash2, FileText, AlertCircle, RotateCw, FolderSearch, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { format } from 'date-fns';
 import type { Actuacion } from '../../types/libros';
-import { fileToDataUrl } from '../../lib/api';
+import { fileToDataUrl, dataUrlToFile } from '../../lib/api';
+import { prepareFileForUpload, formatReadableFileSize } from '../../lib/fileUploadUtils';
 import { supabaseUploadFile, getUserDepartment } from '../../lib/supabaseAdapter';
 import ExpedienteSelectorModal from '../common/ExpedienteSelectorModal';
+import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 import EstudioMarketingGrilla from '../marketing/EstudioMarketingGrilla';
 import EstudioMantenimientoSede from '../mantenimiento/EstudioMantenimientoSede';
 import EstudioContabilidad from '../contabilidad/EstudioContabilidad';
@@ -150,44 +152,141 @@ export default function TabRegistroDiario({
   };
 
   const [uploadingFiles, setUploadingFiles] = useState(false);
+  const [retryingIndex, setRetryingIndex] = useState<number | null>(null);
+  const [uploadAlert, setUploadAlert] = useState<{
+    isOpen: boolean;
+    type: AlertType;
+    title: string;
+    message: string;
+  }>({ isOpen: false, type: 'warning', title: '', message: '' });
+  const [lastUploadErrorBanner, setLastUploadErrorBanner] = useState<string[]>([]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      setUploadingFiles(true);
-      const selected = Array.from(e.target.files);
-      const newFiles = await Promise.all(
-        selected.map(async (file) => {
-          let cloudUrl = '';
-          try {
-            cloudUrl = await supabaseUploadFile('evidencias', file, 'evidencias');
-          } catch (uploadErr) {
-            console.warn('Subida directa a Supabase Storage falló, usando dataUrl fallback:', uploadErr);
-          }
+    if (!e.target.files || e.target.files.length === 0) return;
+    setUploadingFiles(true);
+    setLastUploadErrorBanner([]);
+    const selected = Array.from(e.target.files);
+    const errors: string[] = [];
+    const warnings: string[] = [];
+    const validAdded: any[] = [];
 
-          let dataUrl = '';
-          if (!cloudUrl && file.size < 4 * 1024 * 1024) {
-            try {
-              dataUrl = await fileToDataUrl(file);
-            } catch (err) {
-              console.warn('Error convirtiendo archivo a dataUrl:', err);
-            }
-          }
+    for (const rawFile of selected) {
+      let preparedFile = rawFile;
+      try {
+        preparedFile = await prepareFileForUpload(rawFile);
+      } catch (prepErr: any) {
+        errors.push(prepErr?.message || `No se pudo procesar "${rawFile.name}" (${formatReadableFileSize(rawFile.size)}).`);
+        continue;
+      }
 
-          return {
-            file,
-            name: file.name,
-            type: file.type,
-            size: file.size,
-            url: cloudUrl || '',
-            dataUrl: dataUrl || '',
-            note: '',
-            uploaded_at: new Date().toISOString()
-          };
-        })
-      );
-      setAttachedFiles([...attachedFiles, ...newFiles]);
-      setUploadingFiles(false);
-      e.target.value = '';
+      let cloudUrl = '';
+      let uploadErrMsg = '';
+      try {
+        cloudUrl = await supabaseUploadFile('evidencias', preparedFile, 'evidencias');
+      } catch (uploadErr: any) {
+        uploadErrMsg = uploadErr?.message || 'Error de conexión al subir a la nube.';
+        console.warn('Subida al servidor falló:', uploadErr);
+      }
+
+      if (cloudUrl) {
+        validAdded.push({
+          file: preparedFile,
+          name: preparedFile.name,
+          type: preparedFile.type,
+          size: preparedFile.size,
+          url: cloudUrl,
+          dataUrl: '',
+          note: '',
+          uploaded_at: new Date().toISOString()
+        });
+        continue;
+      }
+
+      // Si falló la subida inmediata por red o servidor, intentar respaldo local solo si cabe holgadamente
+      let dataUrl = '';
+      if (preparedFile.size < 1.5 * 1024 * 1024) {
+        try {
+          dataUrl = await fileToDataUrl(preparedFile);
+        } catch (err) {
+          console.warn('Error generando respaldo local:', err);
+        }
+      }
+
+      if (!dataUrl) {
+        errors.push(`"${rawFile.name}": ${uploadErrMsg || 'No se pudo subir al servidor ni guardar respaldo local.'}`);
+        continue;
+      }
+
+      warnings.push(`"${preparedFile.name}" no alcanzó a subir a la nube (${uploadErrMsg}). Quedó solo en espera local; usa "Reintentar" o verifica tu conexión.`);
+      validAdded.push({
+        file: preparedFile,
+        name: preparedFile.name,
+        type: preparedFile.type,
+        size: preparedFile.size,
+        url: '',
+        dataUrl,
+        uploadFailed: true,
+        uploadError: uploadErrMsg,
+        note: '',
+        uploaded_at: new Date().toISOString()
+      });
+    }
+
+    if (validAdded.length > 0) {
+      setAttachedFiles([...attachedFiles, ...validAdded]);
+    }
+    setUploadingFiles(false);
+    e.target.value = '';
+
+    const combinedMessages = [...errors, ...warnings];
+    if (combinedMessages.length > 0) {
+      setLastUploadErrorBanner(combinedMessages);
+      setUploadAlert({
+        isOpen: true,
+        type: errors.length > 0 ? 'error' : 'warning',
+        title: errors.length > 0 ? 'No se pudo cargar archivo(s)' : 'Subida Pendiente a la Nube',
+        message: combinedMessages.join('\n\n')
+      });
+    }
+  };
+
+  const handleRetrySingleFile = async (index: number) => {
+    const target = attachedFiles[index];
+    if (!target || retryingIndex !== null) return;
+    setRetryingIndex(index);
+    try {
+      let fileToUpload: File | null = target.file instanceof File ? target.file : null;
+      if (!fileToUpload && target.dataUrl) {
+        fileToUpload = dataUrlToFile(target.dataUrl, target.name || 'evidencia.jpg', target.type);
+      }
+      if (!fileToUpload) {
+        throw new Error('Este adjunto ya no conserva el archivo original en el dispositivo. Elimínalo y vuelve a seleccionarlo.');
+      }
+      const prepared = await prepareFileForUpload(fileToUpload);
+      const url = await supabaseUploadFile('evidencias', prepared, 'evidencias');
+      const updated = [...attachedFiles];
+      updated[index] = {
+        ...target,
+        file: prepared,
+        name: prepared.name,
+        type: prepared.type,
+        size: prepared.size,
+        url,
+        dataUrl: '',
+        uploadFailed: false,
+        uploadError: ''
+      };
+      setAttachedFiles(updated);
+      setLastUploadErrorBanner([]);
+    } catch (err: any) {
+      setUploadAlert({
+        isOpen: true,
+        type: 'error',
+        title: 'Error al Reintentar Subida',
+        message: err?.message || 'No se pudo completar la subida del archivo.'
+      });
+    } finally {
+      setRetryingIndex(null);
     }
   };
 
@@ -199,6 +298,54 @@ export default function TabRegistroDiario({
 
   const removeFile = (index: number) => {
     setAttachedFiles(attachedFiles.filter((_, i) => i !== index));
+  };
+
+  const renderUploadStatusFeedback = () => (
+    <>
+      {uploadingFiles && (
+        <div className="mb-4 p-3.5 bg-blue-50 border border-blue-200 rounded-xl flex items-center gap-3 text-blue-700 animate-pulse text-sm font-semibold">
+          <Loader2 className="w-5 h-5 animate-spin text-blue-600 shrink-0" />
+          <span>Optimizando y subiendo archivo(s) de forma segura al servidor...</span>
+        </div>
+      )}
+      {lastUploadErrorBanner.length > 0 && (
+        <div className="mb-4 p-4 bg-rose-50 border-2 border-rose-200 rounded-2xl flex items-start justify-between gap-3 text-rose-800 shadow-xs">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            <div className="space-y-1 text-xs sm:text-sm font-semibold">
+              <p className="font-extrabold text-rose-900">Atención con la carga de archivos:</p>
+              {lastUploadErrorBanner.map((msg, idx) => (
+                <p key={idx} className="leading-snug">{msg}</p>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLastUploadErrorBanner([])}
+            className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-100 rounded-lg cursor-pointer shrink-0"
+            title="Ocultar aviso"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+    </>
+  );
+
+  const handleOpenFileSafe = (fileObj: any) => {
+    const targetUrl = fileObj?.url || '';
+    if (targetUrl.includes('supabase.co/storage')) {
+      setUploadAlert({
+        isOpen: true,
+        type: 'warning',
+        title: 'Archivo de Servidor Anterior',
+        message: `"${fileObj.name || 'Este adjunto'}" pertenece al servidor anterior de Supabase que ya no está en línea. Si necesitas incluirlo hoy, elimínalo y vuelve a adjuntarlo desde tu dispositivo.`
+      });
+      return;
+    }
+    if (targetUrl) {
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    }
   };
 
   const handleAddActuacion = () => {
@@ -294,6 +441,89 @@ export default function TabRegistroDiario({
     setActiveSelectorRowId(null);
   };
 
+  const renderCompactAttachmentsSection = (cfg: {
+    inputId: string;
+    containerClass: string;
+    title: string;
+    badge: string;
+    subtitle: string;
+    dropzoneBorder: string;
+    dropzoneText: string;
+    dropzoneHint: string;
+    listTitle: string;
+    accentText: string;
+  }) => (
+    <>
+      <div className={cfg.containerClass}>
+        <div className="flex items-center justify-between gap-4 mb-2">
+          <div className="flex items-center gap-3">
+            <UploadCloud className={`w-6 h-6 ${cfg.accentText}`} />
+            <h3 className="text-xl font-bold text-slate-800">
+              {cfg.title}
+              <span className="text-xs px-2.5 py-1 bg-slate-100 text-slate-600 rounded-full font-semibold border border-slate-200 ml-2">{cfg.badge}</span>
+            </h3>
+          </div>
+        </div>
+        <p className="text-sm text-slate-500 font-medium mb-4">{cfg.subtitle}</p>
+
+        <div className={`border-2 border-dashed ${cfg.dropzoneBorder} rounded-2xl p-8 text-center transition-all group mb-6 relative`}>
+          <input type="file" id={cfg.inputId} disabled={reportSubmitted || uploadingFiles} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" multiple onChange={handleFileUpload} />
+          <div className="flex flex-col items-center gap-3 pointer-events-none">
+            <div className={`w-14 h-14 bg-white rounded-2xl flex items-center justify-center shadow-xs border ${cfg.accentText}`}>
+              <UploadCloud className="w-7 h-7" />
+            </div>
+            <div>
+              <span className="font-bold text-base block text-slate-700">{cfg.dropzoneText}</span>
+              <span className="text-xs text-slate-400 font-bold mt-0.5 block">{cfg.dropzoneHint}</span>
+            </div>
+          </div>
+        </div>
+
+        {renderUploadStatusFeedback()}
+
+        {attachedFiles.length > 0 && (
+          <div className="space-y-3">
+            <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider">{cfg.listTitle} ({attachedFiles.length}):</h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {attachedFiles.map((file, idx) => (
+                <div key={idx} className={`flex items-center justify-between p-3 rounded-2xl border text-xs ${file.url ? 'bg-slate-50 border-slate-200' : 'bg-rose-50/60 border-rose-200'}`}>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className={`w-4 h-4 shrink-0 ${file.url ? cfg.accentText : 'text-rose-600'}`} />
+                    <span className="font-bold text-slate-800 truncate">{file.name || file.file?.name}</span>
+                    {file.url ? (
+                      <span className="shrink-0 px-1.5 py-0.5 bg-emerald-100 text-emerald-700 text-[10px] font-bold rounded">En la nube ✓</span>
+                    ) : (
+                      <span className="shrink-0 px-1.5 py-0.5 bg-rose-100 text-rose-700 text-[10px] font-bold rounded">Sin subir</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {!file.url && !reportSubmitted && (
+                      <button type="button" onClick={() => handleRetrySingleFile(idx)} disabled={retryingIndex === idx} className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-lg font-bold text-[11px] cursor-pointer">
+                        {retryingIndex === idx ? '...' : 'Reintentar'}
+                      </button>
+                    )}
+                    {!reportSubmitted && (
+                      <button type="button" onClick={() => removeFile(idx)} className="p-1 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer">
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+      <SystemAlertModal
+        isOpen={uploadAlert.isOpen}
+        onClose={() => setUploadAlert(prev => ({ ...prev, isOpen: false }))}
+        type={uploadAlert.type}
+        title={uploadAlert.title}
+        message={uploadAlert.message}
+      />
+    </>
+  );
+
   if (userDept === 'Marketing') {
     return (
       <div className="animate-in fade-in zoom-in-95 duration-300">
@@ -302,57 +532,18 @@ export default function TabRegistroDiario({
           setActuaciones={setActuaciones}
           reportSubmitted={reportSubmitted}
         />
-
-        {/* Sección: Subida de Artes, Diseños y Archivos Adjuntos a la Bitácora */}
-        <div className="mt-8 bg-white p-6 lg:p-8 rounded-3xl border border-blue-200 shadow-md shadow-blue-950/8">
-          <div className="flex items-center justify-between gap-4 mb-2">
-            <div className="flex items-center gap-3">
-              <UploadCloud className="w-6 h-6 text-purple-600" />
-              <h3 className="text-xl font-bold text-slate-800">
-                Material Visual, Miniaturas & Adjuntos de Marketing
-                <span className="text-xs px-2.5 py-1 bg-slate-100 text-slate-600 rounded-full font-semibold border border-slate-200 ml-2">Opcional</span>
-              </h3>
-            </div>
-          </div>
-          <p className="text-sm text-slate-500 font-medium mb-4">
-            Anexa artes gráficos, capturas de pantalla de métricas de Instagram o miniaturas de los posts para que queden archivados formalmente en tu bitácora de hoy.
-          </p>
-
-          <div className="border-2 border-dashed border-purple-200 bg-purple-50/20 rounded-2xl p-8 text-center hover:bg-purple-50/50 hover:border-purple-300 transition-all group mb-6 relative">
-            <input type="file" id="evidencia_mkt" disabled={reportSubmitted} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" multiple onChange={handleFileUpload} />
-            <div className="flex flex-col items-center gap-3 pointer-events-none">
-              <div className="w-14 h-14 bg-white rounded-2xl flex items-center justify-center shadow-xs border border-purple-200 text-purple-600">
-                <UploadCloud className="w-7 h-7" />
-              </div>
-              <div>
-                <span className="font-bold text-base block text-slate-700">Arrastra imágenes, artes o documentos de marketing aquí</span>
-                <span className="text-xs text-slate-400 font-bold mt-0.5 block">Admite JPG, PNG, MP4, PDF, Word o capturas</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Listado de archivos adjuntos */}
-          {attachedFiles.length > 0 && (
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider">Artes y Archivos Adjuntados ({attachedFiles.length}):</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {attachedFiles.map((file, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-3 bg-slate-50 rounded-2xl border border-slate-200 text-xs">
-                    <div className="flex items-center gap-2 truncate">
-                      <FileText className="w-4 h-4 text-purple-600 shrink-0" />
-                      <span className="font-bold text-slate-800 truncate">{file.name || file.file?.name}</span>
-                    </div>
-                    {!reportSubmitted && (
-                      <button type="button" onClick={() => removeFile(idx)} className="p-1 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-lg">
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+        {renderCompactAttachmentsSection({
+          inputId: 'evidencia_mkt',
+          containerClass: 'mt-8 bg-white p-6 lg:p-8 rounded-3xl border border-blue-200 shadow-md shadow-blue-950/8',
+          title: 'Material Visual, Miniaturas & Adjuntos de Marketing',
+          badge: 'Opcional',
+          subtitle: 'Anexa artes gráficos, capturas de pantalla de métricas de Instagram o miniaturas de los posts para que queden archivados formalmente en tu bitácora de hoy.',
+          dropzoneBorder: 'border-purple-200 bg-purple-50/20 hover:bg-purple-50/50 hover:border-purple-300',
+          dropzoneText: 'Arrastra imágenes, artes o documentos de marketing aquí',
+          dropzoneHint: 'Imágenes JPG/PNG (auto-optimizadas) · PDF/Word máx. 3,1 MB',
+          listTitle: 'Artes y Archivos Adjuntados',
+          accentText: 'text-purple-600'
+        })}
       </div>
     );
   }
@@ -367,57 +558,18 @@ export default function TabRegistroDiario({
           setPendingTasks={setPendingTasks}
           reportSubmitted={reportSubmitted}
         />
-
-        {/* Sección: Fotos de Comprobantes, Insumos y Evidencias de Mantenimiento */}
-        <div className="bg-white p-6 lg:p-8 rounded-3xl border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between gap-4 mb-2">
-            <div className="flex items-center gap-3">
-              <UploadCloud className="w-6 h-6 text-teal-600" />
-              <h3 className="text-xl font-bold text-slate-800">
-                Fotos de Áreas, Insumos & Facturas de Compras
-                <span className="text-xs px-2.5 py-1 bg-slate-100 text-slate-600 rounded-full font-semibold border border-slate-200 ml-2">Opcional</span>
-              </h3>
-            </div>
-          </div>
-          <p className="text-sm text-slate-500 font-medium mb-4">
-            Anexa fotografías de las áreas atendidas, compras de insumos para cafetería o comprobantes de la sede para que queden archivados formalmente en tu bitácora de hoy.
-          </p>
-
-          <div className="border-2 border-dashed border-teal-200 bg-teal-50/20 rounded-2xl p-8 text-center hover:bg-teal-50/50 hover:border-teal-300 transition-all group mb-6 relative">
-            <input type="file" id="evidencia_mantenimiento" disabled={reportSubmitted} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" multiple onChange={handleFileUpload} />
-            <div className="flex flex-col items-center gap-3 pointer-events-none">
-              <div className="w-14 h-14 bg-white rounded-2xl flex items-center justify-center shadow-xs border border-teal-200 text-teal-600">
-                <UploadCloud className="w-7 h-7" />
-              </div>
-              <div>
-                <span className="font-bold text-base block text-slate-700">Arrastra fotos de áreas o facturas de compras aquí</span>
-                <span className="text-xs text-slate-400 font-bold mt-0.5 block">Admite imágenes JPG, PNG, recibos o facturas</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Listado de archivos adjuntos */}
-          {attachedFiles.length > 0 && (
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider">Archivos y Evidencias Adjuntas ({attachedFiles.length}):</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {attachedFiles.map((file, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-3 bg-slate-50 rounded-2xl border border-slate-200 text-xs">
-                    <div className="flex items-center gap-2 truncate">
-                      <FileText className="w-4 h-4 text-teal-600 shrink-0" />
-                      <span className="font-bold text-slate-800 truncate">{file.name || file.file?.name}</span>
-                    </div>
-                    {!reportSubmitted && (
-                      <button type="button" onClick={() => removeFile(idx)} className="p-1 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-lg">
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+        {renderCompactAttachmentsSection({
+          inputId: 'evidencia_mantenimiento',
+          containerClass: 'bg-white p-6 lg:p-8 rounded-3xl border border-slate-200 shadow-xs',
+          title: 'Fotos de Áreas, Insumos & Facturas de Compras',
+          badge: 'Opcional',
+          subtitle: 'Anexa fotografías de las áreas atendidas, compras de insumos para cafetería o comprobantes de la sede para que queden archivados formalmente en tu bitácora de hoy.',
+          dropzoneBorder: 'border-teal-200 bg-teal-50/20 hover:bg-teal-50/50 hover:border-teal-300',
+          dropzoneText: 'Arrastra fotos de áreas o facturas de compras aquí',
+          dropzoneHint: 'Fotos JPG/PNG (auto-optimizadas) · PDF/Documentos máx. 3,1 MB',
+          listTitle: 'Archivos y Evidencias Adjuntas',
+          accentText: 'text-teal-600'
+        })}
       </div>
     );
   }
@@ -432,57 +584,18 @@ export default function TabRegistroDiario({
           setPendingTasks={setPendingTasks}
           reportSubmitted={reportSubmitted}
         />
-
-        {/* Sección: Soportes Contables, Comprobantes SENIAT y Estados de Cuenta */}
-        <div className="bg-white p-6 lg:p-8 rounded-3xl border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between gap-4 mb-2">
-            <div className="flex items-center gap-3">
-              <UploadCloud className="w-6 h-6 text-blue-600" />
-              <h3 className="text-xl font-bold text-slate-800">
-                Comprobantes Fiscales, XML SENIAT & Soportes Bancarios
-                <span className="text-xs px-2.5 py-1 bg-slate-100 text-slate-600 rounded-full font-semibold border border-slate-200 ml-2">Archivos Adjuntos</span>
-              </h3>
-            </div>
-          </div>
-          <p className="text-sm text-slate-500 font-medium mb-4">
-            Anexa declaraciones de IVA, comprobantes de retención ISLR, estados de cuenta bancarios o facturas para que queden vinculados formalmente a tu bitácora contable de hoy.
-          </p>
-
-          <div className="border-2 border-dashed border-blue-200 bg-blue-50/20 rounded-2xl p-8 text-center hover:bg-blue-50/50 hover:border-blue-300 transition-all group mb-6 relative">
-            <input type="file" id="evidencia_contabilidad" disabled={reportSubmitted} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" multiple onChange={handleFileUpload} />
-            <div className="flex flex-col items-center gap-3 pointer-events-none">
-              <div className="w-14 h-14 bg-white rounded-2xl flex items-center justify-center shadow-xs border border-blue-200 text-blue-600">
-                <UploadCloud className="w-7 h-7" />
-              </div>
-              <div>
-                <span className="font-bold text-base block text-slate-700">Arrastra archivos PDF, XML de SENIAT, Excel o capturas aquí</span>
-                <span className="text-xs text-slate-400 font-bold mt-0.5 block">Admite PDF, XML, XLSX, CSV, JPG o PNG</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Listado de archivos adjuntos */}
-          {attachedFiles.length > 0 && (
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider">Documentos Contables Adjuntos ({attachedFiles.length}):</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {attachedFiles.map((file, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-3 bg-slate-50 rounded-2xl border border-slate-200 text-xs">
-                    <div className="flex items-center gap-2 truncate">
-                      <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                      <span className="font-bold text-slate-800 truncate">{file.name || file.file?.name}</span>
-                    </div>
-                    {!reportSubmitted && (
-                      <button type="button" onClick={() => removeFile(idx)} className="p-1 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-lg">
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+        {renderCompactAttachmentsSection({
+          inputId: 'evidencia_contabilidad',
+          containerClass: 'bg-white p-6 lg:p-8 rounded-3xl border border-slate-200 shadow-xs',
+          title: 'Comprobantes Fiscales, XML SENIAT & Soportes Bancarios',
+          badge: 'Archivos Adjuntos',
+          subtitle: 'Anexa declaraciones de IVA, comprobantes de retención ISLR, estados de cuenta bancarios o facturas para que queden vinculados formalmente a tu bitácora contable de hoy.',
+          dropzoneBorder: 'border-blue-200 bg-blue-50/20 hover:bg-blue-50/50 hover:border-blue-300',
+          dropzoneText: 'Arrastra archivos PDF, XML de SENIAT, Excel o capturas aquí',
+          dropzoneHint: 'Imágenes JPG/PNG (auto-optimizadas) · PDF/XML/XLSX máx. 3,1 MB',
+          listTitle: 'Documentos Contables Adjuntos',
+          accentText: 'text-blue-600'
+        })}
       </div>
     );
   }
@@ -737,58 +850,72 @@ export default function TabRegistroDiario({
           <p className="text-sm text-slate-500 font-medium mb-4">{deptConfig.attachmentsSubtitle}</p>
 
           <div className="border-2 border-dashed border-slate-300 bg-slate-50/50 rounded-2xl p-8 text-center hover:bg-slate-100 hover:border-slate-400 transition-all group mb-6 relative">
-            <input type="file" id="evidencia" disabled={reportSubmitted} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" multiple onChange={handleFileUpload} />
+            <input type="file" id="evidencia" disabled={reportSubmitted || uploadingFiles} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" multiple onChange={handleFileUpload} />
             <div className="flex flex-col items-center gap-4 pointer-events-none">
               <div className="w-16 h-16 bg-white rounded-full flex items-center justify-center shadow-sm border border-slate-200 transition-all group-hover:scale-105">
                 <UploadCloud className="w-8 h-8 text-blue-600" />
               </div>
               <div>
                 <span className="font-bold text-lg block text-slate-700">{deptConfig.attachmentsDropzoneText}</span>
-                <span className="text-sm text-slate-500 font-bold mt-1 block">Admite PDF, Word (.doc, .docx), Imágenes (JPG, PNG), Excel (.xlsx), TXT</span>
+                <span className="text-sm text-slate-500 font-bold mt-1 block">Imágenes JPG/PNG (auto-optimizadas) · PDF, Word, Excel máx. 3,1 MB</span>
               </div>
             </div>
           </div>
 
-          {/* Indicador de subida activa a la nube */}
-          {uploadingFiles && (
-            <div className="mb-4 p-3.5 bg-blue-50 border border-blue-200 rounded-xl flex items-center gap-3 text-blue-700 animate-pulse text-sm font-semibold">
-              <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
-              <span>Subiendo y respaldando archivo(s) en la nube de forma segura...</span>
-            </div>
-          )}
+          {renderUploadStatusFeedback()}
 
           {/* Lista de archivos seleccionados con input para notas */}
-          {attachedFiles.length > 0 && (
+          {attachedFiles.length > 0 && (() => {
+            const allUploadedValid = attachedFiles.every(f => f.url && !String(f.url).includes('supabase.co/storage'));
+            return (
             <div className="space-y-4">
-              <div className="flex items-center justify-between px-1">
+              <div className="flex items-center justify-between px-1 gap-2 flex-wrap">
                 <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                   {attachedFiles.length} documento{attachedFiles.length > 1 ? 's' : ''} adjunto{attachedFiles.length > 1 ? 's' : ''} a esta jornada
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold rounded-lg shadow-2xs">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  Borrador respaldado en la nube
-                </span>
+                {allUploadedValid ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold rounded-lg shadow-2xs">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                    Respaldado en la nube
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 border border-amber-300 text-amber-800 text-xs font-bold rounded-lg shadow-2xs">
+                    <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
+                    Pendiente o enlace de servidor anterior
+                  </span>
+                )}
               </div>
 
-              {attachedFiles.map((fileObj, index) => (
-                <div key={index} className="bg-white border-2 border-slate-200 hover:border-slate-300 rounded-xl p-4 flex flex-col xl:flex-row gap-4 items-start xl:items-center shadow-xs transition-colors">
+              {attachedFiles.map((fileObj, index) => {
+                const isLegacyDead = String(fileObj.url || '').includes('supabase.co/storage');
+                const hasCloudUrl = Boolean(fileObj.url) && !isLegacyDead;
+                return (
+                <div key={index} className={`border-2 rounded-xl p-4 flex flex-col xl:flex-row gap-4 items-start xl:items-center shadow-xs transition-colors ${hasCloudUrl ? 'bg-white border-slate-200 hover:border-slate-300' : 'bg-amber-50/40 border-amber-300'}`}>
                   <div className="flex items-center gap-3 w-full xl:w-2/5 min-w-0">
-                    <div className="bg-blue-50 text-blue-600 p-3 rounded-xl shrink-0">
+                    <div className={`p-3 rounded-xl shrink-0 ${hasCloudUrl ? 'bg-blue-50 text-blue-600' : 'bg-amber-100 text-amber-700'}`}>
                       <FileText className="w-6 h-6" />
                     </div>
                     <div className="overflow-hidden min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <p className="font-bold text-slate-800 text-sm truncate" title={fileObj.name || fileObj.file?.name}>
                           {fileObj.name || fileObj.file?.name || 'Archivo adjunto'}
                         </p>
-                        {fileObj.url && (
+                        {hasCloudUrl ? (
                           <span className="shrink-0 px-2 py-0.5 bg-emerald-100 text-emerald-700 text-[10px] font-bold rounded-md">
                             En la nube ✓
+                          </span>
+                        ) : isLegacyDead ? (
+                          <span className="shrink-0 px-2 py-0.5 bg-rose-100 text-rose-700 text-[10px] font-bold rounded-md">
+                            Servidor anterior (re-subir)
+                          </span>
+                        ) : (
+                          <span className="shrink-0 px-2 py-0.5 bg-amber-100 text-amber-800 text-[10px] font-bold rounded-md">
+                            Pendiente de subir
                           </span>
                         )}
                       </div>
                       <p className="text-xs text-slate-400 font-mono mt-0.5">
-                        {fileObj.size ? (fileObj.size / 1024).toFixed(1) + ' KB' : (fileObj.file?.size ? (fileObj.file.size / 1024).toFixed(1) + ' KB' : 'Borrador')}
+                        {fileObj.size ? formatReadableFileSize(fileObj.size) : (fileObj.file?.size ? formatReadableFileSize(fileObj.file.size) : 'Borrador')}
                       </p>
                     </div>
                   </div>
@@ -804,17 +931,28 @@ export default function TabRegistroDiario({
                     />
                   </div>
                   <div className="flex items-center gap-2 shrink-0 self-end xl:self-center">
+                    {!hasCloudUrl && !isLegacyDead && !reportSubmitted && (
+                      <button
+                        type="button"
+                        onClick={() => handleRetrySingleFile(index)}
+                        disabled={retryingIndex === index}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer"
+                        title="Reintentar subida al servidor"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${retryingIndex === index ? 'animate-spin' : ''}`} />
+                        <span>{retryingIndex === index ? 'Subiendo...' : 'Reintentar'}</span>
+                      </button>
+                    )}
                     {fileObj.url && (
-                      <a
-                        href={fileObj.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-lg transition-colors border border-indigo-200/80 cursor-pointer"
-                        title="Abrir y verificar documento"
+                      <button
+                        type="button"
+                        onClick={() => handleOpenFileSafe(fileObj)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 font-bold text-xs rounded-lg transition-colors border cursor-pointer ${isLegacyDead ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200/80'}`}
+                        title={isLegacyDead ? 'Enlace de servidor anterior no migrado' : 'Abrir y verificar documento'}
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Ver</span>
-                      </a>
+                        <span>{isLegacyDead ? 'Sin conexión' : 'Ver'}</span>
+                      </button>
                     )}
                     {!reportSubmitted && (
                       <button
@@ -828,12 +966,21 @@ export default function TabRegistroDiario({
                     )}
                   </div>
                 </div>
-              ))}
+              );})}
             </div>
-          )}
+            );
+          })()}
         </section>
 
       </div>
+
+      <SystemAlertModal
+        isOpen={uploadAlert.isOpen}
+        onClose={() => setUploadAlert(prev => ({ ...prev, isOpen: false }))}
+        type={uploadAlert.type}
+        title={uploadAlert.title}
+        message={uploadAlert.message}
+      />
 
       {/* Modal Interactivo de Selección de Expediente (El bichito de expedientes) */}
       <ExpedienteSelectorModal

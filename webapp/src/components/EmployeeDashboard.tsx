@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import api, { uploadPdfInChunks, uploadEvidenceFile, submitToServer, dataUrlToFile } from '../lib/api';
+import api, { uploadPdfInChunks, submitToServer, dataUrlToFile } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { Calendar as CalendarIcon, Activity, MessageSquare, FileDigit, Clock, CheckCircle2, AlertCircle, History, Lock, Scale, MapPin, Receipt, RefreshCw, FolderSearch, X, Wallet, Megaphone, Brush, Calculator, CheckSquare } from 'lucide-react';
 import { format } from 'date-fns';
@@ -21,7 +21,8 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import SystemAlertModal, { type AlertType } from './common/SystemAlertModal';
 import LiveChatModule, { playNotificationSound } from './chat/LiveChatModule';
-import { normalizeSupervisorName, getServerDate, formatTime12h, parseDateAndTime, getUserDepartment, supabaseBootstrapEmployee } from '../lib/supabaseAdapter';
+import { normalizeSupervisorName, getServerDate, formatTime12h, parseDateAndTime, getUserDepartment, supabaseBootstrapEmployee, supabaseUploadFile } from '../lib/supabaseAdapter';
+import { ensureAttachedFilesUploaded } from '../lib/fileUploadUtils';
 import { cleanLocationForPdf } from '../lib/locationUtils';
 import { AppShell, type NavGroup } from './ui/AppShell';
 
@@ -43,6 +44,28 @@ const getStorageKey = () => {
     return `rd_intranet_draft_${userName}`;
 };
 
+const getSubmittedDatesKey = () => {
+    const userName = (localStorage.getItem('rd_user_name') || 'unknown').toLowerCase().trim();
+    return `rd_submitted_dates_${userName}`;
+};
+
+const getCachedSubmittedDates = (): string[] => {
+    try {
+        const raw = localStorage.getItem(getSubmittedDatesKey());
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+};
+
+const cacheSubmittedDates = (dates: string[]) => {
+    try {
+        const unique = Array.from(new Set(dates.filter(Boolean))).slice(0, 30);
+        localStorage.setItem(getSubmittedDatesKey(), JSON.stringify(unique));
+    } catch { /* ignore */ }
+};
+
 const isSameLocalDate = (dateInput: string | Date | null | undefined, targetDateStr = format(new Date(), 'yyyy-MM-dd')): boolean => {
     if (!dateInput) return false;
     try {
@@ -54,10 +77,62 @@ const isSameLocalDate = (dateInput: string | Date | null | undefined, targetDate
     }
 };
 
+const getDraftDateStr = (draft: any): string | null => {
+    if (!draft) return null;
+    try {
+        if (draft.clockIn) {
+            const d = new Date(draft.clockIn);
+            if (!isNaN(d.getTime())) return format(d, 'yyyy-MM-dd');
+        }
+        if (draft.lastUpdated) {
+            const d = new Date(Number(draft.lastUpdated));
+            if (!isNaN(d.getTime())) return format(d, 'yyyy-MM-dd');
+        }
+    } catch { /* ignore */ }
+    return null;
+};
+
+const isStaleSubmittedDraft = (draft: any, submittedDates: string[], todayStr = format(new Date(), 'yyyy-MM-dd')): boolean => {
+    if (!draft) return false;
+    const dDate = getDraftDateStr(draft);
+    if (!dDate) return false;
+    if (dDate >= todayStr) return false;
+    if (submittedDates.includes(dDate)) return true;
+    // Descartar borradores abandonados de más de 4 días de antigüedad (protege cierres retrasados recientes de fin de semana)
+    const diffDays = (new Date(`${todayStr}T00:00:00`).getTime() - new Date(`${dDate}T00:00:00`).getTime()) / 86400000;
+    return diffDays > 4;
+};
+
+const sanitizeActiveAttachedFiles = (
+    files: any[],
+    submittedDates: string[],
+    activeDraftDateStr: string | null,
+    todayStr = format(new Date(), 'yyyy-MM-dd')
+): any[] => {
+    if (!Array.isArray(files)) return [];
+    return files.filter((item: any) => {
+        if (!item) return false;
+        const urlStr = String(item.url || '');
+        if (urlStr.includes('supabase.co/storage')) return false;
+        const upDate = item.uploaded_at ? String(item.uploaded_at).split('T')[0] : '';
+        if (upDate && upDate < todayStr && submittedDates.includes(upDate) && upDate !== activeDraftDateStr) {
+            return false;
+        }
+        return true;
+    });
+};
+
 const getInitialDraft = () => {
     try {
         const raw = localStorage.getItem(getStorageKey());
-        return raw ? JSON.parse(raw) : null;
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && isStaleSubmittedDraft(parsed, getCachedSubmittedDates())) {
+            const userName = (localStorage.getItem('rd_user_name') || 'unknown').toLowerCase().trim();
+            localStorage.removeItem(getStorageKey());
+            localStorage.removeItem(`rd_actuaciones_backup_${userName}`);
+            return null;
+        }
+        return parsed;
     } catch (e) {
         return null;
     }
@@ -180,7 +255,8 @@ export default function EmployeeDashboard() {
     const [attachedFiles, setAttachedFiles] = useState<any[]>(() => {
         const draft = getInitialDraft();
         if (draft && Array.isArray(draft.attachedFiles)) {
-            return draft.attachedFiles.map((item: any) => ({
+            const safeList = sanitizeActiveAttachedFiles(draft.attachedFiles, getCachedSubmittedDates(), getDraftDateStr(draft));
+            return safeList.map((item: any) => ({
                 ...item,
                 file: item.file || (item.dataUrl ? dataUrlToFile(item.dataUrl, item.name || 'documento.pdf', item.type) : null)
             }));
@@ -667,12 +743,30 @@ export default function EmployeeDashboard() {
     }, [currentUserName]);
 
     useEffect(() => {
-        const processDraftResponse = (response: { data: any }) => {
-            const localDraft = getInitialDraft();
+        const processDraftResponse = (response: { data: any }, historyBitacoras?: any[]) => {
+            const rawLocalDraft = getInitialDraft();
             const todayStr = format(new Date(), 'yyyy-MM-dd');
+            const userNameKey = (localStorage.getItem('rd_user_name') || 'unknown').toLowerCase().trim();
+
+            const historyDates = Array.isArray(historyBitacoras)
+                ? historyBitacoras.map((b: any) => b?.fecha).filter(Boolean)
+                : [];
+            const serverSubmittedDates = Array.isArray(response.data?.submittedDates)
+                ? response.data.submittedDates
+                : [];
+            const knownSubmittedDates = Array.from(new Set([...getCachedSubmittedDates(), ...serverSubmittedDates, ...historyDates]));
+            cacheSubmittedDates(knownSubmittedDates);
+
+            const localIsStale = isStaleSubmittedDraft(rawLocalDraft, knownSubmittedDates, todayStr);
+            if (localIsStale) {
+                localStorage.removeItem(getStorageKey());
+                localStorage.removeItem(`rd_actuaciones_backup_${userNameKey}`);
+            }
+            const localDraft = localIsStale ? null : rawLocalDraft;
 
             if (response.data && typeof response.data === 'object') {
                 if (response.data.dayClosed) {
+                    cacheSubmittedDates([todayStr, ...knownSubmittedDates]);
                     setReportSubmitted(true);
                     const parsedOut = response.data.clockOut
                         ? (parseDateAndTime(todayStr, response.data.clockOut) || new Date())
@@ -686,9 +780,8 @@ export default function EmployeeDashboard() {
                     setIngresos([]);
                     setProgramaciones([]);
                     setAttachedFiles([]);
-                    const userName = (localStorage.getItem('rd_user_name') || 'unknown').toLowerCase().trim();
                     localStorage.removeItem(getStorageKey());
-                    localStorage.removeItem(`rd_actuaciones_backup_${userName}`);
+                    localStorage.removeItem(`rd_actuaciones_backup_${userNameKey}`);
                     return;
                 } else {
                     setReportSubmitted(false);
@@ -753,9 +846,11 @@ export default function EmployeeDashboard() {
                 const finalProgramaciones = useServer ? serverProgramaciones : localProgramaciones;
 
                 let finalAttachedFiles = useServer ? serverAttachedFiles : localAttachedFiles;
-                if (finalAttachedFiles.length === 0 && (serverAttachedFiles.length > 0 || localAttachedFiles.length > 0)) {
+                if (serverTime === 0 && localTime === 0 && finalAttachedFiles.length === 0) {
                     finalAttachedFiles = serverAttachedFiles.length > 0 ? serverAttachedFiles : localAttachedFiles;
                 }
+                const activeDraftDateStr = getDraftDateStr(useServer ? response.data : localDraft) || todayStr;
+                finalAttachedFiles = sanitizeActiveAttachedFiles(finalAttachedFiles, knownSubmittedDates, activeDraftDateStr, todayStr);
 
                 setActuaciones(finalActuaciones);
                 setIngresos(finalIngresos);
@@ -791,7 +886,8 @@ export default function EmployeeDashboard() {
                     });
                 }
 
-                if (localActuaciones.length > serverActuaciones.length || localIngresos.length > serverIngresos.length || localProgramaciones.length > serverProgramaciones.length || localAttachedFiles.length > serverAttachedFiles.length) {
+                // Sincronizar hacia la nube solo si este dispositivo tenía cambios locales más recientes que el servidor
+                if (!useServer && (localActuaciones.length > 0 || localIngresos.length > 0 || localProgramaciones.length > 0 || finalAttachedFiles.length > 0 || localDraft?.clockIn)) {
                     submitToServer('/rd-intranet/v1/draft', updatedLocalDraft).catch(() => { });
                 }
             } else {
@@ -800,12 +896,18 @@ export default function EmployeeDashboard() {
                         setClockIn(new Date(localDraft.clockIn));
                         if (localDraft.ubicacionEntrada) setUbicacionEntrada(localDraft.ubicacionEntrada);
                     }
+                    const cleanLocalFiles = sanitizeActiveAttachedFiles(localDraft.attachedFiles || [], knownSubmittedDates, getDraftDateStr(localDraft), todayStr);
                     if (Array.isArray(localDraft.actuaciones)) setActuaciones(localDraft.actuaciones);
                     if (Array.isArray(localDraft.ingresos)) setIngresos(localDraft.ingresos);
                     if (Array.isArray(localDraft.programaciones)) setProgramaciones(localDraft.programaciones);
-                    if (Array.isArray(localDraft.attachedFiles)) setAttachedFiles(localDraft.attachedFiles);
+                    setAttachedFiles(cleanLocalFiles);
 
-                    submitToServer('/rd-intranet/v1/draft', localDraft).catch(() => { });
+                    submitToServer('/rd-intranet/v1/draft', { ...localDraft, attachedFiles: cleanLocalFiles }).catch(() => { });
+                } else {
+                    setActuaciones([]);
+                    setIngresos([]);
+                    setProgramaciones([]);
+                    setAttachedFiles([]);
                 }
             }
         };
@@ -819,7 +921,7 @@ export default function EmployeeDashboard() {
                     supabaseBootstrapEmployee(curUser),
                 ]);
 
-                processDraftResponse(draftRes);
+                processDraftResponse(draftRes, boot.myBitacoras);
                 if (boot.expedientes.length > 0) {
                     setGlobalExpedientes(boot.expedientes);
                 }
@@ -947,6 +1049,32 @@ export default function EmployeeDashboard() {
         await new Promise(resolve => setTimeout(resolve, 150));
 
         try {
+            // Verificar y subir cualquier adjunto pendiente ANTES de generar PDF o enviar la jornada
+            let verifiedAttachedFiles = attachedFiles;
+            if (attachedFiles.length > 0) {
+                const uploadCheck = await ensureAttachedFilesUploaded(
+                    attachedFiles,
+                    (fileToUpload) => supabaseUploadFile('evidencias', fileToUpload, 'evidencias'),
+                    dataUrlToFile
+                );
+                verifiedAttachedFiles = uploadCheck.updatedFiles;
+                setAttachedFiles(verifiedAttachedFiles);
+                if (uploadCheck.failed.length > 0) {
+                    setClosingDay(false);
+                    setActiveTab('jornada');
+                    setSubTabLibro('actuaciones');
+                    setSystemAlert({
+                        isOpen: true,
+                        type: 'error',
+                        title: 'Error al Subir Adjunto(s)',
+                        message: `No se pudo cerrar la jornada porque ${uploadCheck.failed.length === 1 ? 'un archivo adjunto no pudo subirse' : `${uploadCheck.failed.length} archivos adjuntos no pudieron subirse`} al servidor:\n\n` +
+                            uploadCheck.failed.map(f => `• ${f.name}: ${f.reason}`).join('\n') +
+                            `\n\nReintenta o elimina el archivo afectado antes de cerrar tu jornada.`
+                    });
+                    return;
+                }
+            }
+
             // Obtener ubicación de salida antes de generar el PDF
             const locSalida = await getGeolocation();
 
@@ -1221,7 +1349,7 @@ export default function EmployeeDashboard() {
             const isLateClosure = clockIn && format(clockIn, 'yyyy-MM-dd') < format(serverNow, 'yyyy-MM-dd');
             const clockInDateStr = clockIn ? format(clockIn, 'yyyy-MM-dd') : format(serverNow, 'yyyy-MM-dd');
 
-            const serializedEvidences = attachedFiles.map(f => ({
+            const serializedEvidences = verifiedAttachedFiles.map(f => ({
                 name: f.name || f.file?.name || 'evidencia.pdf',
                 type: f.type || f.file?.type || 'application/pdf',
                 size: f.size || f.file?.size || 0,
@@ -1259,28 +1387,8 @@ export default function EmployeeDashboard() {
                     await uploadPdfInChunks(postId, pdfBase64, pdfFileName);
                 }
 
-                if (postId && attachedFiles.length > 0) {
-                    console.log(`Verificando subida de ${attachedFiles.length} documentos de evidencia...`);
-                    for (const fileObj of attachedFiles) {
-                        try {
-                            if (fileObj.url) {
-                                // Ya cuenta con URL directa en la nube de Supabase Storage
-                                continue;
-                            }
-                            let fileToUpload: File | null = fileObj.file instanceof File ? fileObj.file : null;
-                            if (!fileToUpload && fileObj.dataUrl) {
-                                fileToUpload = dataUrlToFile(fileObj.dataUrl, fileObj.name || 'evidencia.pdf', fileObj.type);
-                            }
-                            if (fileToUpload) {
-                                await uploadEvidenceFile(postId, fileToUpload, fileObj.note || '');
-                            }
-                        } catch (err) {
-                            console.error(`Error al subir evidencia: ${fileObj.name || fileObj.file?.name}`, err);
-                        }
-                    }
-                }
-
                 const userName = (localStorage.getItem('rd_user_name') || 'unknown').toLowerCase().trim();
+                cacheSubmittedDates([clockInDateStr, ...getCachedSubmittedDates()]);
                 localStorage.removeItem(getStorageKey()); // Limpiar el borrador al enviar con éxito
                 localStorage.removeItem(`rd_actuaciones_backup_${userName}`);
 

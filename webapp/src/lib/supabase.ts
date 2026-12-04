@@ -1,3 +1,5 @@
+import { MAX_SERVERLESS_UPLOAD_BYTES, formatReadableFileSize } from './fileUploadUtils';
+
 type FilterSpec =
   | { type: string; col: string; val: unknown }
   | { type: 'not'; col: string; op: string; val: unknown }
@@ -59,7 +61,7 @@ function notifyUnauthorizedIfNeeded(status: number) {
   unauthorizedDispatched = true;
   try {
     localStorage.removeItem('rd_jwt_token');
-  } catch {}
+  } catch { }
   window.dispatchEvent(new CustomEvent('rd_session_expired'));
   setTimeout(() => {
     unauthorizedDispatched = false;
@@ -478,6 +480,14 @@ export const supabase = {
           opts?: { contentType?: string; cacheControl?: string; upsert?: boolean }
         ) {
           try {
+            if (file.size > MAX_SERVERLESS_UPLOAD_BYTES) {
+              return {
+                data: null,
+                error: {
+                  message: `El archivo (${formatReadableFileSize(file.size)}) supera el límite máximo permitido por el servidor (${formatReadableFileSize(MAX_SERVERLESS_UPLOAD_BYTES)}). Comprímelo antes de subirlo.`,
+                },
+              };
+            }
             const base64 = await fileToBase64(file);
             const res = await fetch('/api/file', {
               method: 'POST',
@@ -491,7 +501,34 @@ export const supabase = {
               }),
             });
             notifyUnauthorizedIfNeeded(res.status);
-            return await res.json();
+            const rawText = await res.text();
+            let parsed: any = null;
+            try {
+              parsed = rawText ? JSON.parse(rawText) : null;
+            } catch {
+              parsed = null;
+            }
+
+            if (res.status === 413) {
+              return {
+                data: null,
+                error: {
+                  message: 'El archivo excedió el límite HTTP permitido por el servidor (4,5 MB en transmisión). Comprímelo o reduce su resolución.',
+                },
+              };
+            }
+            if (!res.ok) {
+              return {
+                data: null,
+                error: {
+                  message: parsed?.error?.message || `Error HTTP ${res.status} al guardar archivo en el servidor.`,
+                },
+              };
+            }
+            if (!parsed || (!parsed.data && !parsed.error)) {
+              return { data: null, error: { message: 'Respuesta inválida del servidor al subir el archivo.' } };
+            }
+            return parsed;
           } catch (err: any) {
             return { data: null, error: { message: err?.message || 'Error subiendo archivo' } };
           }
