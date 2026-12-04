@@ -178,8 +178,153 @@ const HISTORICAL_CASE_ATTACHMENTS: DocumentItem[] = [
     date: '2026-06-23',
     expediente: 'RD-AD-2026-004',
     note: 'Soporte y guía oficial de correspondencia de caso'
+  },
+  // Documentos históricos del despacho recuperados del respaldo de almacenamiento
+  {
+    id: 'doc-rec-photo-1109',
+    name: 'Evidencia Fotográfica (09/11/2026)',
+    url: 'https://kant.romanydelgado.com/api/file?bucket=evidencias&path=evidencias%2FPHOTO-2026-11-09-16-27-34.jpg',
+    type: 'image/jpeg',
+    size: 144223,
+    category: 'evidencia',
+    author: 'Archivo Histórico',
+    date: '2026-11-09',
+    expediente: 'General / Diligencia',
+    note: 'Evidencia fotográfica recuperada del respaldo histórico de almacenamiento'
+  },
+  {
+    id: 'doc-rec-ox-1109',
+    name: 'Notas_Cobro_OX_1109.docx',
+    url: 'https://kant.romanydelgado.com/api/file?bucket=evidencias&path=evidencias%2FNotas_Cobro_OX_1109.docx',
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    size: 395798,
+    category: 'documento',
+    author: 'Víctor Román',
+    date: '2026-10-19',
+    expediente: 'Proceso Extrajudicial',
+    note: 'Notificación de cobro extrajudicial (Yorman Andrade V-25.838.310)'
+  },
+  {
+    id: 'doc-rec-sundde',
+    name: 'Carta_Solicitud_SUNDDE_Promocion.docx',
+    url: 'https://kant.romanydelgado.com/api/file?bucket=evidencias&path=evidencias%2FCarta_Solicitud_SUNDDE_Promocion.docx',
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    size: 30094,
+    category: 'documento',
+    author: 'Víctor Román',
+    date: '2026-10-18',
+    expediente: 'SUNDDE / Administrativo',
+    note: 'Notificación y solicitud de autorización ante SUNDDE'
+  },
+  {
+    id: 'doc-rec-asamblea-sol',
+    name: 'Acta de Asamblea Sol Cargo (venta de acciones).doc',
+    url: 'https://kant.romanydelgado.com/api/file?bucket=evidencias&path=evidencias%2FActa_de_Asamblea_Sol_Cargo_venta_de_acciones_lista.doc',
+    type: 'application/msword',
+    size: 58368,
+    category: 'documento',
+    author: 'Archivo Histórico',
+    date: '2026-10-18',
+    expediente: 'Mercantil / Sol Cargo',
+    note: 'Acta de asamblea mercantil recuperada del respaldo histórico'
+  },
+  {
+    id: 'doc-rec-presup-area',
+    name: 'PRESUPUESTO_AREA.pdf',
+    url: 'https://kant.romanydelgado.com/api/file?bucket=evidencias&path=evidencias%2FPRESUPUESTO_AREA.pdf',
+    type: 'application/pdf',
+    size: 211136,
+    category: 'documento',
+    author: 'Archivo Histórico',
+    date: '2026-10-15',
+    expediente: 'Administrativo',
+    note: 'Presupuesto de área recuperado del respaldo histórico'
+  },
+  {
+    id: 'doc-rec-presup-maikol',
+    name: 'presupuesto_maikol.pdf',
+    url: 'https://kant.romanydelgado.com/api/file?bucket=evidencias&path=evidencias%2Fpresupuesto_maikol.pdf',
+    type: 'application/pdf',
+    size: 211250,
+    category: 'documento',
+    author: 'Archivo Histórico',
+    date: '2026-10-15',
+    expediente: 'Administrativo',
+    note: 'Presupuesto Maikol recuperado del respaldo histórico'
+  },
+  {
+    id: 'doc-rec-humpierrez',
+    name: 'Escrito_Mauro_Alberto_Humpierrez.docx',
+    url: 'https://kant.romanydelgado.com/api/file?bucket=evidencias&path=evidencias%2F1791308357561_lgqmuw.docx',
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    size: 22165,
+    category: 'documento',
+    author: 'Luis Delgado',
+    date: '2026-10-13',
+    expediente: 'General / Diligencia',
+    note: 'Documento legal a nombre de Mauro Alberto Humpiérrez Calderón'
+  },
+  {
+    id: 'doc-rec-lucie-wiesmer',
+    name: 'Corte_de_cuentas_Lucie_Wiesmer.docx',
+    url: 'https://kant.romanydelgado.com/api/file?bucket=evidencias&path=evidencias%2FCorte_de_cuentas_Lucie_Wiesmer.docx',
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    size: 351512,
+    category: 'documento',
+    author: 'Archivo Histórico',
+    date: '2026-10-07',
+    expediente: 'GP01-S-2019-001489',
+    note: 'Corte de cuenta - Honorarios profesionales (Lucie Wiesmer / Keren Salazar)'
+  },
+  {
+    id: 'doc-rec-cayo-grande',
+    name: 'Recibo_Condominio_Cayo_Grande_500USD.docx',
+    url: 'https://kant.romanydelgado.com/api/file?bucket=evidencias&path=evidencias%2F1791296642114_hbl3lj.docx',
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    size: 416844,
+    category: 'documento',
+    author: 'Luis Delgado',
+    date: '2026-10-06',
+    expediente: 'Condominio Cayo Grande',
+    note: 'Recibo de Condominio Cayo Grande ($500 USD en Bolívares BCV)'
+  },
+  {
+    id: 'doc-rec-antecedentes',
+    name: 'solicitud_antecedentes.docx',
+    url: 'https://kant.romanydelgado.com/api/file?bucket=evidencias&path=evidencias%2Fsolicitud_antecedentes.docx',
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    size: 17234,
+    category: 'documento',
+    author: 'Luis Delgado',
+    date: '2026-08-08',
+    expediente: 'Administrativo',
+    note: 'Solicitud ante Dirección de Antecedentes Penales (Luis Martín Delgado Niño)'
+  },
+  {
+    id: 'doc-rec-captura-0609',
+    name: 'Captura_de_pantalla_2026-06-09_143504.png',
+    url: 'https://kant.romanydelgado.com/api/file?bucket=evidencias&path=evidencias%2FCaptura_de_pantalla_2026-06-09_143504.png',
+    type: 'image/png',
+    size: 69578,
+    category: 'evidencia',
+    author: 'Archivo Histórico',
+    date: '2026-06-09',
+    expediente: 'General / Diligencia',
+    note: 'Captura recuperada del almacenamiento histórico'
   }
 ];
+
+function normalizeAuthorDisplay(raw: string): string {
+  const clean = (raw || '').trim();
+  const lower = clean.toLowerCase();
+  if (lower.includes('mariela')) return 'Mariela Isabel';
+  if (lower.includes('carmen')) return 'Carmen Luisa';
+  if (lower.includes('castillo')) return 'Castillo L';
+  if (lower.includes('hector') || lower.includes('héctor')) return 'Héctor Ramos';
+  if (lower.includes('victor') || lower.includes('víctor')) return 'Víctor Román';
+  if (lower.includes('luis') && !lower.includes('carmen')) return 'Luis Delgado';
+  return clean || 'Empleado';
+}
 
 export default function ModuloBibliotecaArchivos() {
   const currentLoggedUser = localStorage.getItem('rd_user_name') || '';
@@ -189,7 +334,16 @@ export default function ModuloBibliotecaArchivos() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'todos' | 'documento' | 'evidencia'>('todos');
-  const [selectedAuthor, setSelectedAuthor] = useState<string>('todos');
+  const [selectedAuthor, setSelectedAuthor] = useState<string>(() => {
+    try {
+      const pre = sessionStorage.getItem('rd_biblioteca_filter_author');
+      if (pre) {
+        sessionStorage.removeItem('rd_biblioteca_filter_author');
+        return normalizeAuthorDisplay(pre);
+      }
+    } catch {}
+    return 'todos';
+  });
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [previewDoc, setPreviewDoc] = useState<DocumentItem | null>(null);
 
@@ -285,7 +439,7 @@ export default function ModuloBibliotecaArchivos() {
                 type: ev.type || inferredType,
                 size: ev.size,
                 category: isDocCat ? 'documento' : 'evidencia',
-                author: cleanUser,
+                author: normalizeAuthorDisplay(cleanUser),
                 date: ev.uploaded_at ? ev.uploaded_at.split('T')[0] : fechaStr,
                 expediente: expNum || 'General / Diligencia',
                 sourceId: b.id,
@@ -296,8 +450,10 @@ export default function ModuloBibliotecaArchivos() {
         });
       }
 
-      // 3. Deduplicar por URL y nombre aplicando eliminaciones y ediciones de Jefatura
-      const seen = new Set<string>();
+      // 3. Deduplicar conservando al autor/fecha original (orden cronológico ascendente primero)
+      //    y anotando si el mismo archivo fue referenciado en otra fecha de bitácora posterior
+      allDocs.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      const seenMap = new Map<string, DocumentItem>();
       const deduped: DocumentItem[] = [];
       const deletedIds: string[] = (() => {
         try { return JSON.parse(localStorage.getItem('rd_deleted_library_docs') || '[]'); } catch { return []; }
@@ -309,12 +465,20 @@ export default function ModuloBibliotecaArchivos() {
       for (const d of allDocs) {
         if (deletedIds.includes(d.id)) continue;
         const key = d.url.length > 50 ? d.url.slice(-70) : `${d.name}_${d.author}`;
-        if (!seen.has(key)) {
-          seen.add(key);
+        const existing = seenMap.get(key);
+        if (!existing) {
           if (customEdits[d.id]) {
             Object.assign(d, customEdits[d.id]);
           }
+          seenMap.set(key, d);
           deduped.push(d);
+        } else {
+          // Conservar referencia a la fecha de bitácora original / repetida sin duplicar la tarjeta
+          const bitRow = bitacoras?.find((rb: any) => String(rb.id) === String(d.sourceId));
+          const extraDate = String(bitRow?.fecha || d.date || '').split('T')[0];
+          if (extraDate && extraDate !== existing.date && existing.note && !existing.note.includes(extraDate)) {
+            existing.note = `${existing.note} · [Referenciado también en jornada ${extraDate}]`;
+          }
         }
       }
 

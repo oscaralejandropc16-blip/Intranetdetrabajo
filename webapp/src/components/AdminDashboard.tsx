@@ -3458,7 +3458,13 @@ export default function AdminDashboard() {
                     <Paperclip className="w-5 h-5 text-blue-600" /> Archivos Adjuntos a las Actuaciones
                   </h4>
                   <button
-                    onClick={() => { setSelectedReport(null); setActiveView('biblioteca'); }}
+                    onClick={() => {
+                      if (selectedReport?.user_name) {
+                        sessionStorage.setItem('rd_biblioteca_filter_author', selectedReport.user_name);
+                      }
+                      setSelectedReport(null);
+                      setActiveView('biblioteca');
+                    }}
                     className="text-xs text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-1 hover:underline cursor-pointer"
                   >
                     <FolderSearch className="w-3.5 h-3.5" />
