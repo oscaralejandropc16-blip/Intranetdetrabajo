@@ -25,7 +25,7 @@ import autoTable from 'jspdf-autotable';
 import { WhatsAppStyleChat, checkIsFromBoss } from './chat/WhatsAppStyleChat';
 import LiveChatModule, { playNotificationSound } from './chat/LiveChatModule';
 import AttendanceReportModal from './common/AttendanceReportModal';
-import { normalizeSupervisorName, formatTime12h, checkIsSistemas, sortHistoryDesc, supabaseBootstrapAdmin, supabaseUploadFile } from '../lib/supabaseAdapter';
+import { normalizeSupervisorName, formatTime12h, checkIsSistemas, sortHistoryDesc, supabaseBootstrapAdmin, supabaseUploadFile, parseLegacyBitacoraResumen } from '../lib/supabaseAdapter';
 import { ensureAttachedFilesUploaded } from '../lib/fileUploadUtils';
 import { cleanLocationForPdf } from '../lib/locationUtils';
 import { AppShell, type NavGroup } from './ui/AppShell';
@@ -322,11 +322,22 @@ export default function AdminDashboard() {
       };
     }
 
-    setSelectedReport(targetRep);
-    setAdminComment(targetRep.comentario_admin || '');
-    setAdminProgramaciones(ensureArray(targetRep.programaciones));
-    setAdminActuaciones(ensureArray(targetRep.actuaciones));
-    setAdminIngresos(ensureArray(targetRep.ingresos));
+    openReportModal(targetRep);
+  };
+
+  const openReportModal = (report: any) => {
+    const rawActs = ensureArray(report.actuaciones);
+    const rawProgs = ensureArray(report.programaciones);
+    const resumenText = report.content || report.resumen || report.reporte_hoy || '';
+    const parsedLegacy = (rawActs.length === 0 || rawProgs.length === 0) && resumenText
+      ? parseLegacyBitacoraResumen(resumenText)
+      : { actuaciones: [], programaciones: [] };
+
+    setSelectedReport(report);
+    setAdminComment(report.comentario_admin || '');
+    setAdminProgramaciones(rawProgs.length > 0 ? rawProgs : parsedLegacy.programaciones);
+    setAdminActuaciones(rawActs.length > 0 ? rawActs : parsedLegacy.actuaciones);
+    setAdminIngresos(ensureArray(report.ingresos));
   };
   const [showAttendanceModal, setShowAttendanceModal] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
@@ -2102,13 +2113,7 @@ export default function AdminDashboard() {
                   <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedReport(report);
-                        setAdminComment(report.comentario_admin || '');
-                        setAdminProgramaciones(ensureArray(report.programaciones));
-                        setAdminActuaciones(ensureArray(report.actuaciones));
-                        setAdminIngresos(ensureArray(report.ingresos));
-                      }}
+                      onClick={() => openReportModal(report)}
                       className="flex-1 py-2.5 px-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-xs rounded-xl transition-all shadow-sm shadow-blue-500/20 flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
                     >
                       <FileText className="w-3.5 h-3.5 text-blue-100" /> Inspeccionar
@@ -2248,13 +2253,7 @@ export default function AdminDashboard() {
                     </td>
                     <td className="p-6 text-right">
                       <button
-                        onClick={() => {
-                          setSelectedReport(report);
-                          setAdminComment(report.comentario_admin || '');
-                          setAdminProgramaciones(ensureArray(report.programaciones));
-                          setAdminActuaciones(ensureArray(report.actuaciones));
-                          setAdminIngresos(ensureArray(report.ingresos));
-                        }}
+                        onClick={() => openReportModal(report)}
                         className="inline-flex items-center gap-2 bg-white border-2 border-slate-200 hover:border-slate-800 hover:bg-slate-800 hover:text-white text-slate-700 font-bold px-5 py-2.5 rounded-xl transition-all shadow-sm group-hover:shadow-md"
                       >
                         <FileText className="w-4 h-4" /> Inspeccionar
@@ -2575,13 +2574,7 @@ export default function AdminDashboard() {
                           </div>
 
                           <button
-                            onClick={() => {
-                              setSelectedReport(userGroup.sourceReport);
-                              setAdminComment(userGroup.sourceReport.comentario_admin || '');
-                              setAdminProgramaciones(ensureArray(userGroup.sourceReport.programaciones));
-                              setAdminActuaciones(ensureArray(userGroup.sourceReport.actuaciones));
-                              setAdminIngresos(ensureArray(userGroup.sourceReport.ingresos));
-                            }}
+                            onClick={() => openReportModal(userGroup.sourceReport)}
                             className="w-full sm:w-auto px-5 py-2.5 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-colors border border-blue-200 whitespace-nowrap cursor-pointer"
                           >
                             {userGroup.isDraft ? 'Editar Avance' : 'Editar Tareas'}
@@ -3325,6 +3318,18 @@ export default function AdminDashboard() {
                         <MessageSquare className="w-3.5 h-3.5 text-emerald-100" />
                         <span>Chat Bitácora</span>
                       </button>
+                      {selectedReport.pdf_url && !String(selectedReport.pdf_url).includes('supabase.co/storage') && (
+                        <a
+                          href={selectedReport.pdf_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-0.5 bg-white/15 hover:bg-white/25 text-white text-xs font-bold rounded-xl border border-white/25 transition-all flex items-center gap-1 shadow-xs cursor-pointer"
+                          title="Abrir PDF original de esta jornada"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>PDF Original</span>
+                        </a>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -3399,6 +3404,23 @@ export default function AdminDashboard() {
                   ) : <p className="text-sm font-bold text-slate-400">No registrada</p>}
                 </div>
               </div>
+
+              {/* RESUMEN TEXTUAL ORIGINAL (si existe texto de jornada o registro histórico WordPress) */}
+              {(() => {
+                const rawResumen = String(selectedReport.content || selectedReport.resumen || '').trim();
+                if (!rawResumen || rawResumen.startsWith('Bitácora Oficial de Gestión')) return null;
+                return (
+                  <div className="bg-white p-5 sm:p-6 rounded-2xl border border-blue-200/80 shadow-xs">
+                    <h4 className="font-bold text-slate-800 flex items-center gap-2 text-sm sm:text-base mb-2">
+                      <FileText className="w-4 h-4 text-blue-600" />
+                      <span>Resumen Completo de la Jornada</span>
+                    </h4>
+                    <pre className="whitespace-pre-wrap font-sans text-xs sm:text-sm text-slate-700 bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 leading-relaxed max-h-60 overflow-y-auto">
+                      {rawResumen}
+                    </pre>
+                  </div>
+                );
+              })()}
 
               {/* LIBRO DE ACTUACIONES (REALIZADO) */}
               <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200 shadow-sm overflow-hidden">

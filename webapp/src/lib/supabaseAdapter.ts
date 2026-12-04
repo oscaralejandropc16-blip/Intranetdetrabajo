@@ -645,6 +645,75 @@ export function normalizeSupervisorName(supervisor?: string, date?: string): str
   return '';
 }
 
+export function parseLegacyBitacoraResumen(resumen?: string | null): {
+  actuaciones: any[];
+  programaciones: any[];
+} {
+  const raw = String(resumen || '').trim();
+  if (!raw) return { actuaciones: [], programaciones: [] };
+
+  const progMatch = raw.match(/PROGRAMACI[ÓO]N\s+FUTURA:/i);
+  const progIdx = progMatch?.index ?? -1;
+  const reportePart = (progIdx >= 0 ? raw.slice(0, progIdx) : raw)
+    .replace(/^REPORTE\s+HOY:\s*/i, '')
+    .trim();
+  const progPart = progIdx >= 0 ? raw.slice(progIdx).replace(/^PROGRAMACI[ÓO]N\s+FUTURA:\s*/i, '').trim() : '';
+
+  const actuaciones: any[] = [];
+  if (reportePart && !/^sin actuaciones hoy\.?$/i.test(reportePart) && !reportePart.startsWith('Bitácora Oficial de Gestión')) {
+    const actRegex = /\[(\d{1,2}:\d{2}(?:\s*[APap][Mm])?)\]\s*([\s\S]*?)(?=(?:\r?\n|n)?\[\d{1,2}:\d{2}(?:\s*[APap][Mm])?\]|$)/g;
+    let match: RegExpExecArray | null;
+    let idx = 0;
+    while ((match = actRegex.exec(reportePart)) !== null) {
+      const hora = match[1].trim();
+      const bodyRaw = match[2].replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').replace(/^[\s-]+/, '').trim();
+      if (!bodyRaw || /^sin actuaciones hoy\.?$/i.test(bodyRaw)) continue;
+
+      const asMatch = bodyRaw.match(/\(([^()]{2,50})\)\s*$/);
+      const numeroAsunto = asMatch ? asMatch[1].trim() : 'General';
+      const actuacion = asMatch ? bodyRaw.slice(0, asMatch.index).trim() : bodyRaw;
+
+      actuaciones.push({
+        id: `legacy-act-${idx++}`,
+        hora,
+        numeroAsunto,
+        partes: '',
+        actuacion,
+        observaciones: 'Registro histórico',
+        estado: 'Completada',
+      });
+    }
+  }
+
+  const programaciones: any[] = [];
+  if (progPart && !/^sin programaci[óo]n futura\.?$/i.test(progPart)) {
+    const progRegex = /\[(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2}(?:\s*[APap][Mm])?)\]\s*([\s\S]*?)(?=\[\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}|$)/g;
+    let pMatch: RegExpExecArray | null;
+    let pIdx = 0;
+    while ((pMatch = progRegex.exec(progPart)) !== null) {
+      const fecha = pMatch[1].trim();
+      const hora = pMatch[2].trim();
+      const body = pMatch[3].replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!body || /^sin programaci[óo]n/i.test(body)) continue;
+
+      const dashIdx = body.indexOf(' - ');
+      const organismoTribunal = dashIdx > 0 ? body.slice(0, dashIdx).trim() : 'Tribunal / Organismo';
+      const tipoActuacion = dashIdx > 0 ? body.slice(dashIdx + 3).trim() : body;
+
+      programaciones.push({
+        id: `legacy-prog-${pIdx++}`,
+        fecha,
+        hora,
+        organismoTribunal,
+        tipoActuacion,
+        observaciones: 'Programación histórica',
+      });
+    }
+  }
+
+  return { actuaciones, programaciones };
+}
+
 function mapRawBitacoras(rows: any[]): any[] {
   return (rows || [])
     .map((b: any) => {
@@ -658,9 +727,16 @@ function mapRawBitacoras(rows: any[]): any[] {
         displayStatus = 'En Curso';
       }
 
-      const acts = (Array.isArray(b.actuaciones) && b.actuaciones.length > 0)
+      const rawActs = (Array.isArray(b.actuaciones) && b.actuaciones.length > 0)
         ? b.actuaciones
         : (Array.isArray(b.tareas) ? b.tareas : []);
+      const rawProgs = Array.isArray(b.programaciones) ? b.programaciones : [];
+      const legacyParsed = (rawActs.length === 0 || rawProgs.length === 0) && b.resumen
+        ? parseLegacyBitacoraResumen(b.resumen)
+        : { actuaciones: [], programaciones: [] };
+
+      const acts = rawActs.length > 0 ? rawActs : legacyParsed.actuaciones;
+      const progs = rawProgs.length > 0 ? rawProgs : legacyParsed.programaciones;
 
       const supervisor = normalizeSupervisorName(b.supervisado_por, b.fecha);
 
@@ -682,7 +758,7 @@ function mapRawBitacoras(rows: any[]): any[] {
         cierreRetrasado: b.cierre_retrasado === true,
         actuaciones: acts,
         ingresos: b.ingresos || [],
-        programaciones: b.programaciones || [],
+        programaciones: progs,
         evidences: b.evidences || [],
         cambios_realizados: b.cambios_realizados || [],
         respuestas_hilo: b.respuestas_hilo || []
