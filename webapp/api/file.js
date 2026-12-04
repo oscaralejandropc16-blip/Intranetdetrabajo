@@ -23,6 +23,7 @@ export default async function handler(req, res) {
         res.setHeader('Content-Disposition', 'inline');
       }
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('CDN-Cache-Control', 'public, s-maxage=31536000, immutable');
       res.end(result.buffer);
     } else {
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');

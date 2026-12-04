@@ -424,32 +424,6 @@ export default function AdminDashboard() {
     setPaymentNotif(null);
   }, []);
 
-  const checkPaymentNotification = useCallback(async () => {
-    if (typeof document !== 'undefined' && document.hidden) return;
-    try {
-      const curUser = (localStorage.getItem('rd_user_name') || '').toLowerCase().trim();
-      if (!checkIsSistemas(curUser)) return;
-
-      const { data: cloudNotifs } = await supabase
-        .from('investigaciones_kant')
-        .select('id, titulo, categoria, contenido, created_at')
-        .eq('categoria', 'notificacion_empleado')
-        .order('created_at', { ascending: false })
-        .limit(5);
-
-      applyCloudPaymentNotifs(cloudNotifs);
-    } catch (e) {}
-  }, [applyCloudPaymentNotifs]);
-
-  useEffect(() => {
-    if (!isSistemas) return;
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      checkPaymentNotification();
-    }, 600000);
-    return () => clearInterval(interval);
-  }, [checkPaymentNotification, isSistemas]);
-
   const markPaymentRead = (notifId: string) => {
     try {
       localStorage.setItem(`rd_notif_read_${notifId}`, 'true');
@@ -543,53 +517,15 @@ export default function AdminDashboard() {
       )
       .subscribe();
 
-    const pollInterval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      fetchUnreadChatCount();
-    }, 300000);
-
+    // Sincronización de respaldo agrupada dentro del ciclo batch unificado (sin intervalo duplicado cada 5m)
     return () => {
       supabase.removeChannel(channel);
-      clearInterval(pollInterval);
     };
   }, [fetchUnreadChatCount]);
   const [pendingGastosCount, setPendingGastosCount] = useState<number>(0);
   const [nuevosCandidatosCount, setNuevosCandidatosCount] = useState<number>(0);
 
-  const fetchNuevosCandidatosCount = useCallback(async () => {
-    if (typeof document !== 'undefined' && document.hidden) return;
-    try {
-      const { count } = await supabase
-        .from('candidatos_bolsa')
-        .select('id', { count: 'exact', head: true })
-        .eq('estado', 'nuevo');
-      if (typeof count === 'number') {
-        setNuevosCandidatosCount(count);
-      }
-    } catch (e) {}
-  }, []);
-
-  const fetchPendingGastosCount = useCallback(async () => {
-    if (typeof document !== 'undefined' && document.hidden) return;
-    try {
-      const { count } = await supabase
-        .from('gastos')
-        .select('id', { count: 'exact', head: true })
-        .ilike('estado', '%pendiente%');
-      if (typeof count === 'number') {
-        setPendingGastosCount(count);
-      }
-    } catch (e) {}
-  }, []);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      fetchPendingGastosCount();
-      fetchNuevosCandidatosCount();
-    }, 600000);
-    return () => clearInterval(interval);
-  }, [fetchPendingGastosCount, fetchNuevosCandidatosCount]);
+  // Contadores de gastos y candidatos se refrescan junto al batch unificado cada 12 minutos
 
   const [globalExpedientes, setGlobalExpedientes] = useState<any[]>([]);
   const [bossSubTab, setBossSubTab] = useState<'actuaciones' | 'ingresos' | 'programacion' | 'historial' | 'cierre'>(() => {
@@ -1116,50 +1052,32 @@ export default function AdminDashboard() {
       });
     };
 
-    const runInitialBootstrap = async () => {
+    const runAdminBatch = async (includeStatic: boolean) => {
       try {
-        const boot = await supabaseBootstrapAdmin(isSistemas);
+        const boot = await supabaseBootstrapAdmin(isSistemas, includeStatic);
         applyBitacorasPayload(boot.bitacoras);
         applyDraftsPayload(boot.allDrafts);
-        if (boot.expedientes.length > 0) setGlobalExpedientes(boot.expedientes);
-        if (boot.investigaciones.length > 0) setAllInvestigaciones(boot.investigaciones);
+        if (includeStatic) {
+          if (boot.expedientes.length > 0) setGlobalExpedientes(boot.expedientes);
+          if (boot.investigaciones.length > 0) setAllInvestigaciones(boot.investigaciones);
+        }
         applyUnreadChatRows(boot.unreadChatRows);
         setPendingGastosCount(boot.pendingGastosCount);
         setNuevosCandidatosCount(boot.nuevosCandidatosCount);
         if (isSistemas) applyCloudPaymentNotifs(boot.notifRows);
       } catch (error) {
-        console.error('Error en bootstrap inicial AdminDashboard:', error);
+        console.error('Error en sincronización AdminDashboard:', error);
       } finally {
         syncMensajesJefatura();
         setLoading(false);
       }
     };
 
-    const fetchBitacoras = async () => {
-      try {
-        const [response, draftsRes] = await Promise.all([
-          api.get('/rd-intranet/v1/bitacoras'),
-          api.get('/rd-intranet/v1/all-drafts')
-        ]);
-        if (response.data && Array.isArray(response.data)) {
-          applyBitacorasPayload(response.data);
-        }
-        if (draftsRes.data && Array.isArray(draftsRes.data)) {
-          applyDraftsPayload(draftsRes.data);
-        }
-      } catch (error) {
-        console.error('Error fetching bitacoras', error);
-      } finally {
-        syncMensajesJefatura();
-        setLoading(false);
-      }
-    };
-
-    runInitialBootstrap();
+    runAdminBatch(true);
     const intervalId = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      fetchBitacoras();
-    }, 600000);
+      runAdminBatch(false);
+    }, 720000);
     return () => {
       clearInterval(intervalId);
       if (retryTimer) clearTimeout(retryTimer);

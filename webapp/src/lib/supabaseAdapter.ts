@@ -4053,7 +4053,7 @@ export async function supabaseGetBitacorasBiblioteca(forceRefresh = false): Prom
   });
 }
 
-export async function supabaseBootstrapAdmin(isSistemas = false): Promise<{
+export async function supabaseBootstrapAdmin(isSistemas = false, includeStatic = true): Promise<{
   bitacoras: any[];
   allDrafts: any[];
   expedientes: any[];
@@ -4079,25 +4079,29 @@ export async function supabaseBootstrapAdmin(isSistemas = false): Promise<{
       limit: 50,
       noStore: true,
     },
-    {
-      key: 'expedientes',
-      table: 'expedientes',
-      columns: '*',
-      order: [{ col: 'created_at', ascending: false }],
-    },
-    {
-      key: 'investigaciones',
-      table: 'investigaciones_kant',
-      columns: 'id, titulo, categoria, contenido, autor, tags, created_at, archivos_url',
-      filters: [{
-        type: 'not',
-        col: 'categoria',
-        op: 'in',
-        val: '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","requisicion_pago","correlativo_requisicion","system_users_directory","system_deleted_users_history","nomina_plantilla")'
-      }],
-      order: [{ col: 'created_at', ascending: false }],
-      limit: 30,
-    },
+    ...(includeStatic
+      ? ([
+          {
+            key: 'expedientes',
+            table: 'expedientes',
+            columns: '*',
+            order: [{ col: 'created_at', ascending: false }],
+          },
+          {
+            key: 'investigaciones',
+            table: 'investigaciones_kant',
+            columns: 'id, titulo, categoria, contenido, autor, tags, created_at, archivos_url',
+            filters: [{
+              type: 'not',
+              col: 'categoria',
+              op: 'in',
+              val: '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","requisicion_pago","correlativo_requisicion","system_users_directory","system_deleted_users_history","nomina_plantilla")'
+            }],
+            order: [{ col: 'created_at', ascending: false }],
+            limit: 30,
+          },
+        ] as DbBatchSubQuery[])
+      : []),
     {
       key: 'unread_chat',
       table: 'chat_messages',
@@ -4145,17 +4149,25 @@ export async function supabaseBootstrapAdmin(isSistemas = false): Promise<{
   const allDrafts = mapAllDraftsRows(rawDrafts);
   setCachedValue('all_drafts:50', allDrafts);
 
-  const rawExp = Array.isArray(res.expedientes?.data) ? res.expedientes.data : [];
-  const expFormatted = formatExpedientesFromRaw(rawExp, rawBitacoras.slice(0, 120));
-  setCachedValue('expedientes:all', expFormatted);
+  let expedientes: any[] = [];
+  if (includeStatic) {
+    const rawExp = Array.isArray(res.expedientes?.data) ? res.expedientes.data : [];
+    const expFormatted = formatExpedientesFromRaw(rawExp, rawBitacoras.slice(0, 120));
+    setCachedValue('expedientes:all', expFormatted);
+    expedientes = expFormatted.expedientes;
+  }
 
-  const investigaciones = Array.isArray(res.investigaciones?.data) ? res.investigaciones.data : [];
-  setCachedValue('investigaciones:all', investigaciones);
+  const investigaciones = includeStatic && Array.isArray(res.investigaciones?.data)
+    ? res.investigaciones.data
+    : [];
+  if (includeStatic) {
+    setCachedValue('investigaciones:all', investigaciones);
+  }
 
   return {
     bitacoras,
     allDrafts,
-    expedientes: expFormatted.expedientes,
+    expedientes,
     investigaciones,
     unreadChatRows: Array.isArray(res.unread_chat?.data) ? res.unread_chat.data : [],
     pendingGastosCount: typeof res.gastos_count?.count === 'number' ? res.gastos_count.count : 0,

@@ -168,6 +168,52 @@ const TABLE_SCHEMA = {
 };
 
 const schemaCache = new Map();
+const txPoolMap = new Map();
+
+function sanitizePgConnectionString(rawUrl) {
+  const isLocal = rawUrl.includes('localhost') || rawUrl.includes('127.0.0.1');
+  const disableSsl = rawUrl.includes('sslmode=disable');
+
+  // En pg@8.23+, ?sslmode=require en connectionString sobrescribe ssl.rejectUnauthorized=false
+  // y activa verify-full, rompiendo SSL contra Supabase Pooler ("self-signed certificate").
+  let cleanUrl = rawUrl;
+  try {
+    const parsedUrl = new URL(rawUrl);
+    if (!isLocal && !disableSsl && parsedUrl.searchParams.has('sslmode')) {
+      parsedUrl.searchParams.set('sslmode', 'no-verify');
+      cleanUrl = parsedUrl.toString();
+    }
+  } catch {
+    // Mantener rawUrl si no es parseable con URL()
+  }
+
+  return {
+    cleanUrl,
+    ssl: isLocal || disableSsl ? false : { rejectUnauthorized: false },
+  };
+}
+
+function getOrCreateTransactionPool(txUrl) {
+  const { cleanUrl, ssl } = sanitizePgConnectionString(txUrl);
+  let pool = txPoolMap.get(cleanUrl);
+  if (!pool) {
+    pool = new pg.Pool({
+      connectionString: cleanUrl,
+      max: 2,
+      min: 0,
+      idleTimeoutMillis: 15000,
+      allowExitOnIdle: true,
+      connectionTimeoutMillis: 4500,
+      query_timeout: 8000,
+      ssl,
+    });
+    pool.on('error', (err) => {
+      console.error('[Postgres Pool :6543] Error en conexión inactiva:', err?.message || err);
+    });
+    txPoolMap.set(cleanUrl, pool);
+  }
+  return pool;
+}
 
 function isTimeoutConnectError(err) {
   const msg = String(err?.message || err || '').toLowerCase();
@@ -225,27 +271,12 @@ function getSupabaseTransactionUrl(url) {
 }
 
 function createPgClient(rawUrl) {
-  const isLocal = rawUrl.includes('localhost') || rawUrl.includes('127.0.0.1');
-  const disableSsl = rawUrl.includes('sslmode=disable');
-
-  // En pg@8.23+, ?sslmode=require en connectionString sobrescribe ssl.rejectUnauthorized=false
-  // y activa verify-full, rompiendo SSL contra Supabase Pooler ("self-signed certificate").
-  let cleanUrl = rawUrl;
-  try {
-    const parsedUrl = new URL(rawUrl);
-    if (!isLocal && !disableSsl && parsedUrl.searchParams.has('sslmode')) {
-      parsedUrl.searchParams.set('sslmode', 'no-verify');
-      cleanUrl = parsedUrl.toString();
-    }
-  } catch {
-    // Mantener rawUrl si no es parseable con URL()
-  }
-
+  const { cleanUrl, ssl } = sanitizePgConnectionString(rawUrl);
   return new pg.Client({
     connectionString: cleanUrl,
     connectionTimeoutMillis: 4500,
     query_timeout: 8000,
-    ssl: isLocal || disableSsl ? false : { rejectUnauthorized: false },
+    ssl,
   });
 }
 
@@ -266,8 +297,45 @@ async function runWithConnection(dbUrl, fn) {
     });
   }
 
-  // En serverless (Vercel) + Supabase Pooler, abrir 1 conexión por petición y cerrarla en finally
-  // evita que contenedores congelados retengan sesiones abiertas en Session Mode (:5432).
+  // Reutilizar Pool compacto en Transaction Pooler (:6543) para evitar handshake TLS+SCRAM en cada petición
+  // y reducir drasticamente Fluid Active CPU y logs de conexión en Supavisor.
+  const executeOnPool = async (poolUrl) => {
+    const pool = getOrCreateTransactionPool(poolUrl);
+    const queryFn = async (text, queryParams = []) => {
+      const res = await pool.query(text, queryParams);
+      return res.rows;
+    };
+    const withTransaction = async (txFn) => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const txQueryFn = async (text, queryParams = []) => {
+          const res = await client.query(text, queryParams);
+          return res.rows;
+        };
+        const result = await txFn(txQueryFn);
+        await client.query('COMMIT');
+        return result;
+      } catch (err) {
+        try {
+          await client.query('ROLLBACK');
+        } catch (rbErr) {
+          console.error('[Postgres Pool :6543] Error en ROLLBACK:', rbErr?.message || rbErr);
+        }
+        throw err;
+      } finally {
+        client.release();
+      }
+    };
+    return await fn({
+      isNeonHttp: false,
+      url: poolUrl,
+      query: queryFn,
+      withTransaction,
+    });
+  };
+
+  // Respaldo de cliente directo efímero si se usa Session Pooler (:5432) o Postgres sin pooler
   const executeOnClient = async (targetUrl) => {
     const client = createPgClient(targetUrl);
     client.on('error', (err) => {
@@ -305,14 +373,14 @@ async function runWithConnection(dbUrl, fn) {
     }
   };
 
-  const txPoolerUrl = getSupabaseTransactionUrl(url);
+  const txPoolerUrl = getSupabaseTransactionUrl(url) || (url.includes('.pooler.supabase.com:6543') ? url : null);
   if (txPoolerUrl) {
     try {
-      return await executeOnClient(url);
+      return await withPoolRetry(() => executeOnPool(txPoolerUrl), 1);
     } catch (err) {
       if (!isRetryablePoolError(err) && !isTimeoutConnectError(err)) throw err;
-      console.warn('[Postgres] Session Pooler (:5432) saturado o lento; conmutando a Transaction Pooler (:6543).');
-      return await withPoolRetry(() => executeOnClient(txPoolerUrl), 2);
+      console.warn('[Postgres] Transaction Pooler (:6543) no disponible temporalmente; conmutando a Session Pooler (:5432).');
+      return await withPoolRetry(() => executeOnClient(url), 1);
     }
   }
 
@@ -1335,17 +1403,28 @@ export async function executeFileGet(queryObj, dbUrl) {
   }
   try {
     return await runWithConnection(dbUrl, async (sql) => {
-      const rows = await sql.query(
-        `SELECT content_type, encode(data, 'base64') AS data_b64
-         FROM public.archivos_storage
-         WHERE bucket = $1 AND path = $2
-         LIMIT 1`,
-        [bucket, filePath]
-      );
+      const rows = sql.isNeonHttp
+        ? await sql.query(
+            `SELECT content_type, encode(data, 'base64') AS data_b64
+             FROM public.archivos_storage
+             WHERE bucket = $1 AND path = $2
+             LIMIT 1`,
+            [bucket, filePath]
+          )
+        : await sql.query(
+            `SELECT content_type, data
+             FROM public.archivos_storage
+             WHERE bucket = $1 AND path = $2
+             LIMIT 1`,
+            [bucket, filePath]
+          );
       if (!rows || rows.length === 0) {
         return { status: 404, body: 'Archivo no encontrado.' };
       }
-      const buf = Buffer.from(rows[0].data_b64, 'base64');
+      const rawData = rows[0].data;
+      const buf = Buffer.isBuffer(rawData)
+        ? rawData
+        : Buffer.from(rows[0].data_b64 || rawData || '', 'base64');
       return {
         status: 200,
         contentType: resolveStoredContentType(rows[0].content_type, filePath),

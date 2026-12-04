@@ -335,41 +335,62 @@ export default function EmployeeDashboard() {
     const flushDraftRef = useRef(flushLocalDraftToStorage);
     flushDraftRef.current = flushLocalDraftToStorage;
 
+    const pendingCloudDraftRef = useRef<any>(null);
+
+    const pushDraftToCloudNow = useCallback(async (draftSnapshot: any) => {
+        if (!draftSnapshot) return;
+        if (!draftSnapshot.clockIn && draftSnapshot.actuaciones.length === 0 && draftSnapshot.ingresos.length === 0 && draftSnapshot.programaciones.length === 0 && draftSnapshot.attachedFiles.length === 0) return;
+        pendingCloudDraftRef.current = null;
+        try {
+            await submitToServer('/rd-intranet/v1/draft', draftSnapshot);
+        } catch (e) {
+            console.error('Error saving draft to cloud', e);
+        }
+    }, []);
+
     useEffect(() => {
         const onFlushDraft = () => {
             flushDraftRef.current();
+            if (pendingCloudDraftRef.current) {
+                void pushDraftToCloudNow(pendingCloudDraftRef.current);
+            }
+        };
+        const onVisibilityChange = () => {
+            if (typeof document !== 'undefined' && document.hidden && pendingCloudDraftRef.current) {
+                flushDraftRef.current();
+                void pushDraftToCloudNow(pendingCloudDraftRef.current);
+            }
         };
         window.addEventListener('rd_flush_pending_draft', onFlushDraft);
-        return () => window.removeEventListener('rd_flush_pending_draft', onFlushDraft);
-    }, []);
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        return () => {
+            window.removeEventListener('rd_flush_pending_draft', onFlushDraft);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+        };
+    }, [pushDraftToCloudNow]);
 
     useEffect(() => {
         const localDraft = flushLocalDraftToStorage();
         if (!localDraft) return;
 
-        // Guardar en la nube con debounce de 800 milisegundos
-        const handler = setTimeout(async () => {
-            try {
-                // No sincronizamos si todo está vacío (estado inicial sin modificaciones)
-                if (!localDraft.clockIn && localDraft.actuaciones.length === 0 && localDraft.ingresos.length === 0 && localDraft.programaciones.length === 0 && localDraft.attachedFiles.length === 0) return;
+        const apiDraft = {
+            ...localDraft,
+            actuaciones,
+            ingresos,
+            programaciones,
+            attachedFiles: localDraft.attachedFiles,
+            comentario_admin: draftComment || undefined,
+            supervisado_por: draftSupervisor || undefined
+        };
+        pendingCloudDraftRef.current = apiDraft;
 
-                const apiDraft = {
-                    ...localDraft,
-                    actuaciones,
-                    ingresos,
-                    programaciones,
-                    attachedFiles: localDraft.attachedFiles,
-                    comentario_admin: draftComment || undefined,
-                    supervisado_por: draftSupervisor || undefined
-                };
-                await submitToServer('/rd-intranet/v1/draft', apiDraft);
-            } catch (e) {
-                console.error('Error saving draft to cloud', e);
-            }
-        }, 800);
+        // Guardar en la nube con debounce de 2.5s (y guardado inmediato si el usuario minimiza/cambia app)
+        const handler = setTimeout(() => {
+            void pushDraftToCloudNow(apiDraft);
+        }, 2500);
 
         return () => clearTimeout(handler);
-    }, [flushLocalDraftToStorage, actuaciones, ingresos, programaciones, draftComment, draftSupervisor]);
+    }, [flushLocalDraftToStorage, pushDraftToCloudNow, actuaciones, ingresos, programaciones, draftComment, draftSupervisor]);
 
     const refreshTasksAndNotifications = async (
         preloadedHistory?: any[],
@@ -936,11 +957,11 @@ export default function EmployeeDashboard() {
 
         runEmployeeBootstrap();
 
-        // Sincronización periódica reducida y solo cuando la pestaña está activa y visible (sin refetch en focus)
+        // Sincronización periódica reducida cada 15 min y solo cuando la pestaña está visible
         const interval = setInterval(() => {
             if (typeof document !== 'undefined' && document.hidden) return;
             refreshTasksAndNotifications();
-        }, 600000);
+        }, 900000);
 
         return () => {
             clearInterval(interval);
@@ -1520,7 +1541,7 @@ export default function EmployeeDashboard() {
         const pollInterval = setInterval(() => {
             if (typeof document !== 'undefined' && document.hidden) return;
             fetchUnreadChatCount();
-        }, 300000);
+        }, 720000);
 
         return () => {
             supabase.removeChannel(channel);

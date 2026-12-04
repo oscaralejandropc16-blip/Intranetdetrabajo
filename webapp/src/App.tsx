@@ -16,8 +16,8 @@ import { checkIsSistemas, checkIsJefatura } from './lib/supabaseAdapter';
 export { checkIsSistemas, checkIsJefatura };
 
 const CURRENT_APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? String(__APP_VERSION__) : '';
-const INACTIVITY_VERSION_CHECK_MS = 10 * 60 * 1000;
-const VIEW_SWITCH_CHECK_COOLDOWN_MS = 2 * 60 * 1000;
+const INACTIVITY_VERSION_CHECK_MS = 20 * 60 * 1000;
+const VIEW_SWITCH_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
 
 function flushPendingDrafts() {
   if (typeof window === 'undefined') return;
