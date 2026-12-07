@@ -32,6 +32,10 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
     doc.setLineWidth(0.3);
     doc.roundedRect(marginX, startY, contentWidth, voucherHeight, 3, 3);
 
+    const isCobroCliente = req.tipoOperacion === 'cobro_cliente';
+    const hasFechaLimite = Boolean(req.fechaLimitePago && req.fechaLimitePago.trim());
+    const hasDireccion = Boolean(req.beneficiarioDireccion && req.beneficiarioDireccion.trim());
+
     let currentY = drawCorporateVoucherHeader(doc, {
       marginX,
       startY,
@@ -43,86 +47,119 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
       rif: req.empresaRif || EMPRESA_CORPORATE_INFO.rif,
       direccion: req.empresaDireccion || EMPRESA_CORPORATE_INFO.direccion,
       rightTitle: `REQUISICIÓN Nº: ${req.numeroRequisicion}`,
-      rightSubtitle: `Fecha: ${req.fecha} • Límite: ${req.fechaLimitePago}`,
+      rightSubtitle: hasFechaLimite
+        ? `Fecha: ${req.fecha} • Límite: ${req.fechaLimitePago}`
+        : `Fecha de Emisión: ${req.fecha}`,
       rightBadge: isCopy ? '[ COPIA ARCHIVO / SOLICITANTE ]' : '[ ORIGINAL ADMINISTRACIÓN ]',
       accentRgb: [15, 23, 42],
     });
 
-    // Bloque formal de Beneficiario / Categoría / Fecha Límite (nítido en B/N)
-    currentY += 3;
+    // Bloque formal de Beneficiario/Cliente, Categoría, Dirección y Fecha Límite opcional (nítido en B/N)
+    currentY += 2.5;
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.6);
-    const benefLines = doc.splitTextToSize(req.beneficiarioNombre.toUpperCase(), 77).slice(0, 2);
-    const extraBenefH = benefLines.length > 1 ? 3.2 : 0;
-    const benefBoxH = 16 + extraBenefH;
+    doc.setFontSize(7.4);
+    const benefLines = doc.splitTextToSize(req.beneficiarioNombre.toUpperCase(), 75).slice(0, 2);
+    const extraBenefH = benefLines.length > 1 ? 3.0 : 0;
+
+    doc.setFontSize(6.5);
+    const dirLines = hasDireccion
+      ? doc.splitTextToSize(req.beneficiarioDireccion!.trim(), contentWidth - 46).slice(0, 2)
+      : [];
+    const hasRow3 = hasFechaLimite || Boolean(req.beneficiarioTelefono);
+    const extraDirH = dirLines.length > 0 ? (dirLines.length * 3.1 + 1.4) : 0;
+    const benefBoxH = (hasRow3 ? 15.2 : 11.4) + extraBenefH + extraDirH;
 
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(148, 163, 184);
     doc.setLineWidth(0.25);
     doc.roundedRect(marginX + 3, currentY, contentWidth - 6, benefBoxH, 1.5, 1.5, 'FD');
 
-    doc.setFontSize(7.2);
+    doc.setFontSize(7.1);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(30, 41, 59);
-    doc.text('BENEFICIARIO / PAGAR A:', marginX + 5, currentY + 4.4);
+    doc.text(isCobroCliente ? 'CLIENTE / DIRIGIDO A:' : 'BENEFICIARIO / PAGAR A:', marginX + 5, currentY + 4.3);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
-    doc.setFontSize(7.6);
-    doc.text(benefLines, marginX + 43, currentY + 4.4);
+    doc.setFontSize(7.4);
+    doc.text(benefLines, marginX + 43, currentY + 4.3);
 
-    doc.setFontSize(7.2);
+    doc.setFontSize(7.1);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(30, 41, 59);
-    doc.text('C.I. / R.I.F.:', marginX + 122, currentY + 4.4);
+    doc.text('C.I. / R.I.F.:', marginX + 120, currentY + 4.3);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
-    doc.text((req.beneficiarioCedulaRif || 'N/A').slice(0, 22), marginX + 142, currentY + 4.4);
+    doc.text((req.beneficiarioCedulaRif || 'N/A').slice(0, 22), marginX + 139, currentY + 4.3);
 
-    const row2Y = currentY + 9.4 + extraBenefH;
+    const row2Y = currentY + 9.0 + extraBenefH;
+    doc.setFontSize(7.1);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(30, 41, 59);
     doc.text('CONCEPTO / PARTIDA:', marginX + 5, row2Y);
     doc.setTextColor(15, 23, 42);
-    doc.text(req.conceptoCategoria.toUpperCase().slice(0, 35), marginX + 43, row2Y);
+    doc.text(req.conceptoCategoria.toUpperCase().slice(0, 34), marginX + 43, row2Y);
 
     doc.setTextColor(30, 41, 59);
-    doc.text('EXPEDIENTE / REF.:', marginX + 122, row2Y);
+    doc.text('EXP. / REF.:', marginX + 120, row2Y);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
-    doc.text((req.expedienteRelacionado || 'Administración').slice(0, 24), marginX + 153, row2Y);
+    const expText = (req.expedienteRelacionado || 'Administración').trim();
+    const expFitted = doc.splitTextToSize(expText, 44)[0] || expText;
+    doc.text(expFitted, marginX + 139, row2Y);
 
-    const row3Y = currentY + 13.8 + extraBenefH;
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(15, 23, 42);
-    doc.text('DEBE SER PAGADO ANTES DE:', marginX + 5, row3Y);
-    doc.text(req.fechaLimitePago, marginX + 48, row3Y);
+    let nextInnerY = row2Y;
+    if (hasRow3) {
+      nextInnerY += 4.3;
+      if (hasFechaLimite) {
+        doc.setFontSize(7.0);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(15, 23, 42);
+        doc.text('DEBE SER PAGADO ANTES DE:', marginX + 5, nextInnerY);
+        doc.text(req.fechaLimitePago!.trim(), marginX + 48, nextInnerY);
+      }
+      if (req.beneficiarioTelefono) {
+        doc.setFontSize(7.0);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(30, 41, 59);
+        doc.text('TELÉFONO:', marginX + 120, nextInnerY);
+        doc.setFont('helvetica', 'normal');
+        doc.text(req.beneficiarioTelefono.slice(0, 22), marginX + 139, nextInnerY);
+      }
+    }
 
-    if (req.beneficiarioTelefono) {
+    if (dirLines.length > 0) {
+      nextInnerY += 4.1;
+      doc.setFontSize(6.6);
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(30, 41, 59);
-      doc.text('TELÉFONO:', marginX + 122, row3Y);
+      doc.text('DIRECCIÓN FISCAL:', marginX + 5, nextInnerY);
       doc.setFont('helvetica', 'normal');
-      doc.text(req.beneficiarioTelefono.slice(0, 22), marginX + 142, row3Y);
+      doc.setTextColor(51, 65, 85);
+      doc.setFontSize(6.4);
+      doc.text(dirLines, marginX + 35, nextInnerY);
     }
 
     // Concepto detallado + Monto solicitado
-    currentY += benefBoxH + 2.5;
-    const conceptHeight = notaTexto ? 18.5 : 21.5;
+    currentY += benefBoxH + 2.2;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    const splitConcepto = doc.splitTextToSize(req.concepto, contentWidth - 73).slice(0, 4);
+    const conceptHeight = Math.max(18.5, 8.2 + splitConcepto.length * 3.4);
+
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(148, 163, 184);
     doc.setLineWidth(0.25);
     doc.roundedRect(marginX + 3, currentY, contentWidth - 65, conceptHeight, 1.5, 1.5, 'FD');
 
-    doc.setFontSize(6.8);
+    doc.setFontSize(6.7);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(51, 65, 85);
-    doc.text('DESCRIPCIÓN DE LA REQUISICIÓN DE PAGO:', marginX + 5, currentY + 4);
+    doc.text('DESCRIPCIÓN DE LA REQUISICIÓN DE PAGO:', marginX + 5, currentY + 3.9);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.8);
+    doc.setFontSize(7.6);
     doc.setTextColor(15, 23, 42);
-    const splitConcepto = doc.splitTextToSize(req.concepto, contentWidth - 75).slice(0, 3);
-    doc.text(splitConcepto, marginX + 5, currentY + 8);
+    doc.text(splitConcepto, marginX + 5, currentY + 7.7);
 
     const boxMontoX = pageWidth - marginX - 58;
     doc.setFillColor(255, 255, 255);
@@ -130,16 +167,16 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
     doc.setLineWidth(0.45);
     doc.roundedRect(boxMontoX, currentY, 55, conceptHeight, 2, 2, 'FD');
 
-    doc.setFontSize(6.6);
+    doc.setFontSize(6.5);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(51, 65, 85);
-    doc.text('MONTO REQUERIDO', boxMontoX + 27.5, currentY + 3.8, { align: 'center' });
+    doc.text(req.incluirIva ? 'TOTAL REQUERIDO (CON IVA)' : 'MONTO REQUERIDO', boxMontoX + 27.5, currentY + 3.7, { align: 'center' });
 
-    doc.setFontSize(12);
+    doc.setFontSize(11.6);
     doc.setTextColor(15, 23, 42);
-    doc.text(formatMontoPdf(req.monto, req.moneda), boxMontoX + 27.5, currentY + 9.4, { align: 'center' });
+    doc.text(formatMontoPdf(req.monto, req.moneda), boxMontoX + 27.5, currentY + 9.0, { align: 'center' });
 
-    doc.setFontSize(6.1);
+    doc.setFontSize(5.7);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(30, 41, 59);
     if (req.ajusteCambiario?.activo && req.ajusteCambiario.diferenciaPendienteUsd > 0) {
@@ -148,20 +185,37 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
       doc.text(
         `ADEUDA / DIF.: $ ${req.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         boxMontoX + 27.5,
-        currentY + 14.8,
+        currentY + 14.2,
         { align: 'center' }
       );
+    } else if (req.incluirIva && req.baseImponible && req.ivaMonto) {
+      const unitSuffix = req.moneda === 'USD' ? '$' : 'Bs.';
+      doc.text(
+        `Base: ${req.baseImponible.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unitSuffix}`,
+        boxMontoX + 27.5,
+        currentY + 12.6,
+        { align: 'center' }
+      );
+      doc.text(
+        `IVA ${req.ivaPorcentaje || 16}%: ${req.ivaMonto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unitSuffix}`,
+        boxMontoX + 27.5,
+        currentY + 15.6,
+        { align: 'center' }
+      );
+      if (req.tasaBcv && req.tasaModo === 'bcv') {
+        doc.text(`Tasa BCV: ${req.tasaBcv.toFixed(2)} Bs./$`, boxMontoX + 27.5, currentY + 18.6, { align: 'center' });
+      }
     } else if (req.tasaBcv && req.moneda === 'USD' && req.tasaModo !== 'ninguna') {
       const equivBs = req.monto * req.tasaBcv;
       const rateLabel = req.tasaModo === 'mayor_valor' ? 'Ref. Mayor Tasa' : 'Tasa BCV';
       doc.text(`${rateLabel}: ${req.tasaBcv.toFixed(2)} Bs./$`, boxMontoX + 27.5, currentY + 13.0, { align: 'center' });
       doc.text(`Equiv: ${formatMontoPdf(equivBs, 'VES')}`, boxMontoX + 27.5, currentY + 16.0, { align: 'center' });
     } else if (req.metodoPagoSugerido) {
-      doc.text(`Vía: ${req.metodoPagoSugerido}`, boxMontoX + 27.5, currentY + 15.0, { align: 'center' });
+      doc.text(`Vía: ${req.metodoPagoSugerido}`, boxMontoX + 27.5, currentY + 14.8, { align: 'center' });
     }
 
-    currentY += conceptHeight + 3.2;
-    doc.setFontSize(6.8);
+    currentY += conceptHeight + 3.0;
+    doc.setFontSize(6.7);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(71, 85, 105);
     doc.text('LA CANTIDAD DE:', marginX + 5, currentY);
@@ -170,7 +224,7 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
     doc.text(doc.splitTextToSize(numeroALetrasPdf(req.monto, req.moneda), contentWidth - 38).slice(0, 1), marginX + 32, currentY);
 
     if (req.metodoPagoSugerido || req.bancoDestino || req.referenciaPago) {
-      currentY += 4;
+      currentY += 3.8;
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(71, 85, 105);
       doc.text('CANAL / DATOS DE PAGO:', marginX + 5, currentY);
@@ -183,11 +237,11 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
     }
 
     if (notaTexto) {
-      currentY += 3;
+      currentY += 2.6;
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.0);
-      const notaLines = doc.splitTextToSize(notaTexto, contentWidth - 11.5).slice(0, 3);
-      const reqNotaBoxH = notaLines.length >= 3 ? 14.5 : 11.5;
+      doc.setFontSize(5.9);
+      const notaLines = doc.splitTextToSize(notaTexto, contentWidth - 11.5).slice(0, 4);
+      const reqNotaBoxH = Math.max(10.5, 5.8 + notaLines.length * 2.8);
       doc.setFillColor(255, 255, 255);
       doc.setDrawColor(15, 23, 42);
       doc.setLineWidth(0.35);
@@ -196,19 +250,19 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
       doc.setFillColor(15, 23, 42);
       doc.rect(marginX + 3, currentY, 1.6, reqNotaBoxH, 'F');
 
-      doc.setFontSize(6.2);
+      doc.setFontSize(6.1);
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(15, 23, 42);
-      doc.text('NOTA / CONSTANCIA DE CÁLCULO:', marginX + 6.5, currentY + 3.4);
+      doc.text('NOTA / CONSTANCIA DE CÁLCULO:', marginX + 6.5, currentY + 3.3);
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.0);
+      doc.setFontSize(5.9);
       doc.setTextColor(30, 41, 59);
-      doc.text(notaLines, marginX + 6.5, currentY + 6.7);
+      doc.text(notaLines, marginX + 6.5, currentY + 6.4);
     }
 
-    // Pie formal: Firma Emisor | Recuadro Sello Oficial | Firma Autorizada / Recibido
-    const bottomAreaTop = startY + voucherHeight - 23;
+    // Pie formal: Firma Emisor | Recuadro Sello Oficial | Firma Autorizada / Cliente
+    const bottomAreaTop = startY + voucherHeight - 22.5;
     const colW = 54;
 
     // 1. Firma Solicitante / Emisor
@@ -263,14 +317,14 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
       doc.text('ROMÁN & DELGADO C.A.', sealX + sealW / 2, bottomAreaTop + 13.8, { align: 'center' });
     }
 
-    // 3. Firma Aprobación / Beneficiario
+    // 3. Firma Aprobación / Beneficiario o Cliente
     const f2X = pageWidth - marginX - colW - 6;
     doc.setDrawColor(148, 163, 184);
     doc.line(f2X, bottomAreaTop + 13, f2X + colW, bottomAreaTop + 13);
     doc.setFontSize(7);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
-    doc.text('RECIBIDO / APROBADO PAGO', f2X + colW / 2, bottomAreaTop + 16.5, { align: 'center' });
+    doc.text(isCobroCliente ? 'RECIBIDO / CONFORME CLIENTE' : 'RECIBIDO / APROBADO PAGO', f2X + colW / 2, bottomAreaTop + 16.5, { align: 'center' });
     doc.setFontSize(6);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(100, 116, 139);

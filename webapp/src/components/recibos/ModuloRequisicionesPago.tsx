@@ -32,7 +32,7 @@ import {
 } from '../../lib/supabaseAdapter';
 import { exportarRequisicionPagoPDF } from '../../lib/pdfExportRequisicionPago';
 import { EMPRESA_CORPORATE_INFO } from '../../lib/pdfCorporateHeader';
-import { fetchMarketParallelRate, fetchOfficialBcvByDate, formatMoneyEs } from '../../lib/exchangeRates';
+import { fetchMarketParallelRate, fetchOfficialBcvByDate, formatMoneyEs, parseNumericInput } from '../../lib/exchangeRates';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 import AjusteTasaCambiariaCard from './AjusteTasaCambiariaCard';
 import CedulaRifInput from './CedulaRifInput';
@@ -93,25 +93,30 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(5);
 
-  const defaultDueDate = () => {
+  const addDaysFromToday = (days: number) => {
     const d = new Date();
-    d.setDate(d.getDate() + 3);
+    d.setDate(d.getDate() + days);
     return d.toISOString().split('T')[0];
   };
 
   const [formData, setFormData] = useState({
+    tipoOperacion: 'egreso' as 'egreso' | 'cobro_cliente',
     conceptoCategoria: 'Viáticos',
     beneficiarioNombre: '',
     beneficiarioCedulaRif: '',
     beneficiarioTelefono: '',
+    beneficiarioDireccion: '',
     expedienteRelacionado: '',
     concepto: '',
     monto: '',
     moneda: 'USD' as 'USD' | 'VES',
+    incluirIva: false,
+    baseImponible: '',
+    ivaPorcentaje: '16',
     tasaModo: 'ninguna' as 'ninguna' | 'mayor_valor' | 'bcv',
     tasaBcv: '',
     fecha: new Date().toISOString().split('T')[0],
-    fechaLimitePago: defaultDueDate(),
+    fechaLimitePago: '',
     metodoPagoSugerido: 'Transferencia Bancaria' as MetodoPagoCliente,
     bancoDestino: '',
     referenciaPago: '',
@@ -265,9 +270,51 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
     };
   }, [formData.fecha, formData.tasaModo, syncRateForMode]);
 
-  const validMonto = parseFloat(String(formData.monto || '0').replace(',', '.')) || 0;
-  const parsedTasa = formData.tasaModo === 'ninguna' ? 0 : (parseFloat(String(formData.tasaBcv || '0').replace(',', '.')) || 0);
+  const round2Num = (n: number) => Math.round(n * 100) / 100;
+  const baseIvaVal = formData.incluirIva ? parseNumericInput(formData.baseImponible) : 0;
+  const ivaPctVal = formData.incluirIva ? Math.max(0, parseNumericInput(formData.ivaPorcentaje)) : 0;
+  const ivaMontoCalc = formData.incluirIva && baseIvaVal > 0 ? round2Num((baseIvaVal * ivaPctVal) / 100) : 0;
+  const totalConIvaCalc = formData.incluirIva && baseIvaVal > 0 ? round2Num(baseIvaVal + ivaMontoCalc) : 0;
+
+  const validMonto = formData.incluirIva && totalConIvaCalc > 0
+    ? totalConIvaCalc
+    : parseNumericInput(formData.monto);
+  const parsedTasa = formData.tasaModo === 'ninguna' ? 0 : parseNumericInput(formData.tasaBcv);
   const equivBs = formData.moneda === 'USD' && validMonto > 0 && parsedTasa > 0 ? validMonto * parsedTasa : 0;
+
+  const handleToggleIva = (enabled: boolean) => {
+    setFormData(prev => {
+      if (!enabled) {
+        return { ...prev, incluirIva: false };
+      }
+      const existingMonto = parseNumericInput(prev.monto);
+      const pct = Math.max(0, parseNumericInput(prev.ivaPorcentaje) || 16);
+      const baseSeed = parseNumericInput(prev.baseImponible) > 0
+        ? prev.baseImponible
+        : (existingMonto > 0 ? existingMonto.toFixed(2) : '');
+      const baseNum = parseNumericInput(baseSeed);
+      const nextTotal = baseNum > 0 ? round2Num(baseNum + (baseNum * pct) / 100).toFixed(2) : prev.monto;
+      return {
+        ...prev,
+        incluirIva: true,
+        baseImponible: baseSeed,
+        ivaPorcentaje: prev.ivaPorcentaje || '16',
+        monto: nextTotal,
+      };
+    });
+  };
+
+  const handleBaseOrPctChange = (nextBaseStr: string, nextPctStr: string) => {
+    const baseNum = parseNumericInput(nextBaseStr);
+    const pctNum = Math.max(0, parseNumericInput(nextPctStr));
+    const nextTotal = baseNum > 0 ? round2Num(baseNum + (baseNum * pctNum) / 100).toFixed(2) : '';
+    setFormData(prev => ({
+      ...prev,
+      baseImponible: nextBaseStr,
+      ivaPorcentaje: nextPctStr,
+      monto: nextTotal || prev.monto,
+    }));
+  };
 
   const isEfectivo =
     formData.metodoPagoSugerido === 'Efectivo Divisas ($)' ||
@@ -285,12 +332,12 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
       return;
     }
 
-    if (!formData.beneficiarioNombre.trim() || !formData.concepto.trim() || !formData.monto || !formData.fechaLimitePago) {
+    if (!formData.beneficiarioNombre.trim() || !formData.concepto.trim() || (!formData.monto && validMonto <= 0)) {
       setAlert({
         isOpen: true,
         type: 'warning',
         title: 'Campos Requeridos',
-        message: 'Completa beneficiario, monto, concepto detallado y fecha límite de pago ("Debe ser pagado antes de").',
+        message: 'Completa el nombre del destinatario/cliente, el monto y el concepto detallado.',
       });
       return;
     }
@@ -340,19 +387,25 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
       const nuevaReq: RequisicionPago = {
         id: `req_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         numeroRequisicion: correlativoParaEmitir,
+        tipoOperacion: formData.tipoOperacion,
         conceptoCategoria: formData.conceptoCategoria,
         beneficiarioNombre: formData.beneficiarioNombre.trim(),
         beneficiarioCedulaRif: formData.beneficiarioCedulaRif.trim().toUpperCase() || undefined,
         beneficiarioTelefono: formData.beneficiarioTelefono.trim() || undefined,
+        beneficiarioDireccion: formData.beneficiarioDireccion.trim() || undefined,
         expedienteRelacionado: formData.expedienteRelacionado.trim() || undefined,
         concepto: formData.concepto.trim(),
         monto: validMonto,
         moneda: formData.moneda,
+        incluirIva: formData.incluirIva || undefined,
+        baseImponible: formData.incluirIva && baseIvaVal > 0 ? baseIvaVal : undefined,
+        ivaPorcentaje: formData.incluirIva ? ivaPctVal : undefined,
+        ivaMonto: formData.incluirIva && ivaMontoCalc > 0 ? ivaMontoCalc : undefined,
         tasaModo: formData.moneda === 'USD' ? formData.tasaModo : 'ninguna',
         tasaBcv: parsedTasa > 0 ? parsedTasa : undefined,
         montoEquivalente: equivBs > 0 ? equivBs : undefined,
         fecha: formData.fecha || now.toISOString().split('T')[0],
-        fechaLimitePago: formData.fechaLimitePago,
+        fechaLimitePago: formData.fechaLimitePago.trim() || undefined,
         metodoPagoSugerido: formData.metodoPagoSugerido,
         bancoDestino: isEfectivo ? undefined : (formData.bancoDestino.trim() || undefined),
         referenciaPago: isEfectivo ? undefined : (formData.referenciaPago.trim() || undefined),
@@ -386,9 +439,14 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         beneficiarioNombre: '',
         beneficiarioCedulaRif: '',
         beneficiarioTelefono: '',
+        beneficiarioDireccion: '',
         expedienteRelacionado: '',
         concepto: '',
         monto: '',
+        incluirIva: false,
+        baseImponible: '',
+        ivaPorcentaje: '16',
+        fechaLimitePago: '',
         tasaModo: 'ninguna' as 'ninguna' | 'mayor_valor' | 'bcv',
         tasaBcv: '',
         bancoDestino: '',
@@ -460,16 +518,18 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
 
   const handleShareWhatsApp = (req: RequisicionPago) => {
     const montoTxt = req.moneda === 'USD' ? `$${formatMoneyEs(req.monto)}` : `Bs. ${formatMoneyEs(req.monto)}`;
+    const destLabel = req.tipoOperacion === 'cobro_cliente' ? 'Cliente' : 'Beneficiario';
     const text =
       `*REQUISICIÓN DE PAGO — ${req.empresaRazonSocial || EMPRESA_CORPORATE_INFO.razonSocial}*\n` +
       `*Nº:* ${req.numeroRequisicion}\n` +
       `*Concepto:* ${req.conceptoCategoria} — ${req.concepto}\n` +
-      `*Beneficiario:* ${req.beneficiarioNombre}\n` +
+      `*${destLabel}:* ${req.beneficiarioNombre}\n` +
+      (req.beneficiarioCedulaRif ? `*R.I.F. / C.I.:* ${req.beneficiarioCedulaRif}\n` : '') +
       `*Monto:* ${montoTxt}\n` +
       `*Fecha:* ${req.fecha}\n` +
-      `*Pagar antes de:* ${req.fechaLimitePago}\n` +
+      (req.fechaLimitePago ? `*Pagar antes de:* ${req.fechaLimitePago}\n` : '') +
       (req.notaVisible ? `*Nota:* ${req.notaVisible}\n` : '') +
-      `*RIF:* ${req.empresaRif || EMPRESA_CORPORATE_INFO.rif}`;
+      `*RIF Emisor:* ${req.empresaRif || EMPRESA_CORPORATE_INFO.rif}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
 
@@ -660,14 +720,45 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                 )}
               </div>
 
-              {/* 1. Beneficiario y Categoría */}
+              {/* 1. Beneficiario / Cliente, Dirección y Categoría */}
               <div className="bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4">
-                <span className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
-                    <User className="w-3.5 h-3.5" />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
+                      <User className="w-3.5 h-3.5" />
+                    </span>
+                    <span>1. Destinatario, Partida y Caso</span>
                   </span>
-                  <span>1. Beneficiario, Partida y Caso</span>
-                </span>
+
+                  <div className="inline-flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-2xs">
+                    <button
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, tipoOperacion: 'egreso' }))}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                        formData.tipoOperacion === 'egreso'
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Pago / Viático (Egreso)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData(prev => ({
+                        ...prev,
+                        tipoOperacion: 'cobro_cliente',
+                        conceptoCategoria: 'Honorarios / Servicios Externos',
+                      }))}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                        formData.tipoOperacion === 'cobro_cliente'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Cobro a Cliente
+                    </button>
+                  </div>
+                </div>
 
                 <div className="flex flex-wrap gap-2">
                   {CATEGORIAS_REQUISICION.map(cat => (
@@ -688,11 +779,13 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   <div className="sm:col-span-2">
-                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Beneficiario / Pagadero a *</label>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                      {formData.tipoOperacion === 'cobro_cliente' ? 'Cliente / Razón Social a Cobrar *' : 'Beneficiario / Pagadero a *'}
+                    </label>
                     <input
                       type="text"
                       required
-                      placeholder="Nombre completo del abogado, proveedor o cliente"
+                      placeholder={formData.tipoOperacion === 'cobro_cliente' ? 'Nombre o razón social del cliente (ej. FINCA DOS AGUAS, C.A.)' : 'Nombre completo del abogado, proveedor o entidad'}
                       value={formData.beneficiarioNombre}
                       onChange={(e) => setFormData(prev => ({ ...prev, beneficiarioNombre: e.target.value }))}
                       className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
@@ -756,17 +849,43 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                       </div>
                     )}
                   </div>
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                      Dirección Fiscal <span className="text-slate-400 font-normal">(opcional; se imprime en el encabezado del destinatario/cliente)</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ej: Ctra. El Junquito Km 23, Sector Tibroncito, La Guaira, Zona Postal 1030"
+                      value={formData.beneficiarioDireccion}
+                      onChange={(e) => setFormData(prev => ({ ...prev, beneficiarioDireccion: e.target.value }))}
+                      className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-medium text-slate-900 outline-none focus:border-blue-500"
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* 2. Montos, Fechas y Calculadora de Diferencial */}
+              {/* 2. Montos, Fechas, IVA opcional y Calculadora */}
               <div className="bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4">
-                <span className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center">
-                    <Calendar className="w-3.5 h-3.5" />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center">
+                      <Calendar className="w-3.5 h-3.5" />
+                    </span>
+                    <span>2. Fechas, Monto y Canal de Pago</span>
                   </span>
-                  <span>2. Fechas, Monto y Canal de Pago</span>
-                </span>
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggleIva(!formData.incluirIva)}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition-all ${
+                      formData.incluirIva
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300'
+                    }`}
+                  >
+                    {formData.incluirIva ? '✓ Desglose Base + IVA (16%) activo' : '+ Incluir Base e IVA (16%)'}
+                  </button>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                   <div>
@@ -780,13 +899,46 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-amber-800 block mb-1">Debe ser pagado antes de *</label>
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <label className="text-[11px] font-bold text-slate-700">Fecha límite (opcional)</label>
+                      <div className="flex items-center gap-1">
+                        {formData.fechaLimitePago ? (
+                          <button
+                            type="button"
+                            onClick={() => setFormData(prev => ({ ...prev, fechaLimitePago: '' }))}
+                            className="text-[10px] font-bold text-rose-600 hover:underline cursor-pointer"
+                          >
+                            Quitar
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setFormData(prev => ({ ...prev, fechaLimitePago: addDaysFromToday(3) }))}
+                              className="text-[10px] font-bold text-blue-700 hover:underline cursor-pointer"
+                            >
+                              +3d
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFormData(prev => ({ ...prev, fechaLimitePago: addDaysFromToday(7) }))}
+                              className="text-[10px] font-bold text-blue-700 hover:underline cursor-pointer"
+                            >
+                              +7d
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
                     <input
                       type="date"
-                      required
                       value={formData.fechaLimitePago}
                       onChange={(e) => setFormData(prev => ({ ...prev, fechaLimitePago: e.target.value }))}
-                      className="w-full px-3 py-2.5 bg-amber-50/70 rounded-xl border border-amber-300 text-xs font-bold text-slate-900 outline-none focus:border-amber-600"
+                      className={`w-full px-3 py-2.5 rounded-xl border text-xs font-bold outline-none ${
+                        formData.fechaLimitePago
+                          ? 'bg-amber-50/70 border-amber-300 text-slate-900 focus:border-amber-600'
+                          : 'bg-white border-slate-200 text-slate-500 focus:border-blue-500'
+                      }`}
                     />
                   </div>
                   <div>
@@ -801,17 +953,54 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                     </select>
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Monto Requerido *</label>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                      {formData.incluirIva ? 'Total con IVA *' : 'Monto Requerido *'}
+                    </label>
                     <input
                       type="text"
                       required
+                      readOnly={formData.incluirIva && baseIvaVal > 0}
                       placeholder="0.00"
-                      value={formData.monto}
+                      value={formData.incluirIva && totalConIvaCalc > 0 ? totalConIvaCalc.toFixed(2) : formData.monto}
                       onChange={(e) => setFormData(prev => ({ ...prev, monto: e.target.value }))}
-                      className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-200 text-sm font-black font-mono text-slate-900 outline-none focus:border-blue-500"
+                      className={`w-full px-3 py-2.5 rounded-xl border text-sm font-black font-mono text-slate-900 outline-none focus:border-blue-500 ${
+                        formData.incluirIva && baseIvaVal > 0 ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-slate-200'
+                      }`}
                     />
                   </div>
                 </div>
+
+                {formData.incluirIva && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3.5">
+                    <div>
+                      <label className="text-[11px] font-bold text-emerald-950 block mb-1">
+                        Base Imponible ({formData.moneda === 'USD' ? '$ USD' : 'Bs.'}) *
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="1530518.52"
+                        value={formData.baseImponible}
+                        onChange={(e) => handleBaseOrPctChange(e.target.value, formData.ivaPorcentaje)}
+                        className="w-full px-3 py-2 bg-white rounded-xl border border-emerald-300 text-xs font-bold font-mono text-slate-900 outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-emerald-950 block mb-1">IVA (%)</label>
+                      <input
+                        type="text"
+                        value={formData.ivaPorcentaje}
+                        onChange={(e) => handleBaseOrPctChange(formData.baseImponible, e.target.value)}
+                        className="w-full px-3 py-2 bg-white rounded-xl border border-emerald-300 text-xs font-bold font-mono text-slate-900 outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                    <div className="flex flex-col justify-center">
+                      <span className="text-[10px] font-bold uppercase text-emerald-800">Monto IVA ({ivaPctVal}%):</span>
+                      <span className="text-sm font-black font-mono text-emerald-900">
+                        {formData.moneda === 'USD' ? `$ ${formatMoneyEs(ivaMontoCalc)}` : `Bs. ${formatMoneyEs(ivaMontoCalc)}`}
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                   <div>
@@ -1083,17 +1272,26 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
                     {formData.conceptoCategoria}
                   </span>
-                  <span className="font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg flex items-center gap-1">
-                    <Clock className="w-3 h-3" />
-                    <span>Antes de: {formData.fechaLimitePago}</span>
-                  </span>
+                  {formData.fechaLimitePago && (
+                    <span className="font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      <span>Antes de: {formData.fechaLimitePago}</span>
+                    </span>
+                  )}
                 </div>
 
                 <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-center space-y-1">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Monto Requerido</span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                    {formData.incluirIva ? 'Total Requerido (con IVA)' : 'Monto Requerido'}
+                  </span>
                   <p className="text-3xl font-black text-slate-900 tabular-nums">
                     {formData.moneda === 'USD' ? `$ ${formatMoneyEs(validMonto)}` : `Bs. ${formatMoneyEs(validMonto)}`}
                   </p>
+                  {formData.incluirIva && baseIvaVal > 0 && (
+                    <span className="text-[11px] font-semibold text-slate-600 block">
+                      Base: {formData.moneda === 'USD' ? `$ ${formatMoneyEs(baseIvaVal)}` : `Bs. ${formatMoneyEs(baseIvaVal)}`} + IVA {ivaPctVal}%: {formData.moneda === 'USD' ? `$ ${formatMoneyEs(ivaMontoCalc)}` : `Bs. ${formatMoneyEs(ivaMontoCalc)}`}
+                    </span>
+                  )}
                   {equivBs > 0 && (
                     <span className="text-[11px] font-bold text-emerald-700 block">
                       Equiv ({formData.tasaModo === 'mayor_valor' ? 'Mayor Tasa' : 'BCV'}): Bs. {formatMoneyEs(equivBs)}
@@ -1103,9 +1301,15 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
 
                 <div className="space-y-2 divide-y divide-slate-100">
                   <div className="flex justify-between pt-1">
-                    <span className="text-slate-500">Beneficiario:</span>
+                    <span className="text-slate-500">{formData.tipoOperacion === 'cobro_cliente' ? 'Cliente:' : 'Beneficiario:'}</span>
                     <strong className="text-slate-900 truncate max-w-[180px]">{formData.beneficiarioNombre || 'Por definir'}</strong>
                   </div>
+                  {formData.beneficiarioDireccion && (
+                    <div className="pt-2 text-[11px] text-slate-600">
+                      <span className="text-slate-400 font-bold block">Dir. Fiscal:</span>
+                      <span className="line-clamp-2">{formData.beneficiarioDireccion}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between pt-2">
                     <span className="text-slate-500">Emisión:</span>
                     <strong className="text-slate-800">{formData.fecha}</strong>
@@ -1258,8 +1462,12 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
 
                     <div className="flex items-center gap-2.5 text-[11px] text-slate-500 font-medium flex-wrap">
                       <span>Emisión: <strong className="text-slate-700">{req.fecha}</strong></span>
-                      <span>&bull;</span>
-                      <span>Pagar antes de: <strong className="text-amber-800">{req.fechaLimitePago}</strong></span>
+                      {req.fechaLimitePago && (
+                        <>
+                          <span>&bull;</span>
+                          <span>Pagar antes de: <strong className="text-amber-800">{req.fechaLimitePago}</strong></span>
+                        </>
+                      )}
                       <span>&bull;</span>
                       <span>Por: <strong className="text-slate-700">{req.emisorNombre}</strong></span>
                     </div>

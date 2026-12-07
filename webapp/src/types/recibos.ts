@@ -61,19 +61,25 @@ export interface RequisicionPago {
   id: string;
   cloudId?: string;              // UUID en investigaciones_kant
   numeroRequisicion: string;     // ej: "RD-REQ-2026-001"
+  tipoOperacion?: 'egreso' | 'cobro_cliente'; // "egreso" (pago/viático) o "cobro_cliente" (solicitud de pago a cliente)
   conceptoCategoria: string;     // ej: "Viáticos", "Gastos de Tribunal", "Diferencial Cambiario", "Honorarios", "Otro"
-  beneficiarioNombre: string;    // Persona/entidad a pagar o responsable del gasto
+  beneficiarioNombre: string;    // Persona/entidad a pagar o cliente a cobrar
   beneficiarioCedulaRif?: string;
   beneficiarioTelefono?: string;
+  beneficiarioDireccion?: string;// Domicilio fiscal del cliente / beneficiario
   expedienteRelacionado?: string;
   concepto: string;              // Detalle formal de la requisición
   monto: number;
   moneda: 'USD' | 'VES';
+  incluirIva?: boolean;
+  baseImponible?: number;
+  ivaPorcentaje?: number;
+  ivaMonto?: number;
   tasaModo?: 'ninguna' | 'mayor_valor' | 'bcv';
   tasaBcv?: number;
   montoEquivalente?: number;
   fecha: string;                 // Fecha de emisión YYYY-MM-DD
-  fechaLimitePago: string;       // Fecha "Debe ser pagado antes de" YYYY-MM-DD
+  fechaLimitePago?: string;      // Opcional: Fecha "Debe ser pagado antes de" YYYY-MM-DD
   metodoPagoSugerido?: MetodoPagoCliente;
   bancoDestino?: string;
   referenciaPago?: string;
