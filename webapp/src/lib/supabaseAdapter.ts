@@ -3151,6 +3151,7 @@ export async function supabaseGetSystemUsers(forceRemote = false): Promise<Syste
         .from('investigaciones_kant')
         .select('contenido')
         .eq('categoria', 'system_users_directory')
+        .order('created_at', { ascending: false })
         .limit(1);
 
       if (!error && existing && existing.length > 0 && existing[0].contenido) {
@@ -3203,6 +3204,7 @@ async function fetchRemoteSystemUsers(deletedList?: DeletedSystemUser[]) {
       .from('investigaciones_kant')
       .select('contenido')
       .eq('categoria', 'system_users_directory')
+      .order('created_at', { ascending: false })
       .limit(1);
     if (!error && data && data.length > 0 && data[0].contenido) {
       const parsed = JSON.parse(data[0].contenido);
@@ -3226,28 +3228,42 @@ export async function supabaseSaveSystemUsers(users: SystemUser[]): Promise<bool
   } catch (e) {}
 
   try {
-    const { data: existing } = await supabase
+    const { data: existing, error: fetchError } = await supabase
       .from('investigaciones_kant')
       .select('id')
       .eq('categoria', 'system_users_directory')
+      .order('created_at', { ascending: false })
       .limit(1);
 
+    if (fetchError) {
+      console.warn('Error consultando directorio de usuarios antes de guardar:', fetchError);
+      return false;
+    }
+
     if (existing && existing.length > 0) {
-      await supabase
+      const { error: updateError } = await supabase
         .from('investigaciones_kant')
         .update({
           contenido: JSON.stringify(users),
           created_at: new Date().toISOString()
         })
         .eq('id', existing[0].id);
+      if (updateError) {
+        console.warn('Error actualizando directorio de usuarios:', updateError);
+        return false;
+      }
     } else {
-      await supabase.from('investigaciones_kant').insert({
+      const { error: insertError } = await supabase.from('investigaciones_kant').insert({
         titulo: 'DIRECTORIO_USUARIOS_KANT',
         categoria: 'system_users_directory',
         autor: 'Sistemas',
         contenido: JSON.stringify(users),
         tags: ['usuarios', 'roles', 'sistemas', 'credenciales']
       });
+      if (insertError) {
+        console.warn('Error insertando directorio de usuarios:', insertError);
+        return false;
+      }
     }
     return true;
   } catch (err) {
@@ -3314,7 +3330,7 @@ export async function supabaseGetDeletedUsers(): Promise<DeletedSystemUser[]> {
       if (cached) {
         try {
           const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) {
+          if (Array.isArray(parsed)) {
             fetchRemoteDeletedUsers();
             return setCachedValue('deleted_users:all', parsed);
           }
@@ -3325,11 +3341,12 @@ export async function supabaseGetDeletedUsers(): Promise<DeletedSystemUser[]> {
         .from('investigaciones_kant')
         .select('contenido')
         .eq('categoria', 'system_deleted_users_history')
+        .order('created_at', { ascending: false })
         .limit(1);
 
       if (!error && existing && existing.length > 0 && existing[0].contenido) {
         const parsed = JSON.parse(existing[0].contenido);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           localStorage.setItem('rd_system_deleted_users_history', JSON.stringify(parsed));
           lastRemoteDeletedUsersFetchAt = Date.now();
           return setCachedValue('deleted_users:all', parsed);
@@ -3358,10 +3375,11 @@ async function fetchRemoteDeletedUsers() {
       .from('investigaciones_kant')
       .select('contenido')
       .eq('categoria', 'system_deleted_users_history')
+      .order('created_at', { ascending: false })
       .limit(1);
     if (!error && data && data.length > 0 && data[0].contenido) {
       const parsed = JSON.parse(data[0].contenido);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         localStorage.setItem('rd_system_deleted_users_history', JSON.stringify(parsed));
         setCachedValue('deleted_users:all', parsed);
       }
@@ -3377,28 +3395,42 @@ export async function supabaseSaveDeletedUsers(deletedList: DeletedSystemUser[])
   } catch (e) {}
 
   try {
-    const { data: existing } = await supabase
+    const { data: existing, error: fetchError } = await supabase
       .from('investigaciones_kant')
       .select('id')
       .eq('categoria', 'system_deleted_users_history')
+      .order('created_at', { ascending: false })
       .limit(1);
 
+    if (fetchError) {
+      console.warn('Error consultando historial de bajas antes de guardar:', fetchError);
+      return false;
+    }
+
     if (existing && existing.length > 0) {
-      await supabase
+      const { error: updateError } = await supabase
         .from('investigaciones_kant')
         .update({
           contenido: JSON.stringify(deletedList),
           created_at: new Date().toISOString()
         })
         .eq('id', existing[0].id);
+      if (updateError) {
+        console.warn('Error actualizando historial de bajas:', updateError);
+        return false;
+      }
     } else {
-      await supabase.from('investigaciones_kant').insert({
+      const { error: insertError } = await supabase.from('investigaciones_kant').insert({
         titulo: 'HISTORIAL_USUARIOS_ELIMINADOS_KANT',
         categoria: 'system_deleted_users_history',
         autor: 'Sistemas',
         contenido: JSON.stringify(deletedList),
         tags: ['usuarios', 'eliminados', 'auditoria', 'bajas', 'seguridad']
       });
+      if (insertError) {
+        console.warn('Error insertando historial de bajas:', insertError);
+        return false;
+      }
     }
     return true;
   } catch (err) {
@@ -3413,12 +3445,13 @@ export async function supabaseEliminarUsuarioConHistorial(
   motivo: string = 'Baja de personal solicitada por administración'
 ): Promise<boolean> {
   try {
-    // 1. Remover de activos
-    const activeUsers = await supabaseGetSystemUsers();
-    const updatedActive = activeUsers.filter(u => u.id !== user.id && u.username.toLowerCase() !== user.username.toLowerCase());
-    await supabaseSaveSystemUsers(updatedActive);
+    // 1. Remover de activos leyendo estado fresco
+    const activeUsers = await supabaseGetSystemUsers(true);
+    const updatedActive = activeUsers.filter(
+      u => u.id !== user.id && u.username.toLowerCase().trim() !== user.username.toLowerCase().trim()
+    );
 
-    // 2. Agregar a eliminados
+    // 2. Registrar primero en historial de eliminados para impedir re-ingreso si algo falla
     const deletedList = await supabaseGetDeletedUsers();
     const newEntry: DeletedSystemUser = {
       id: `del_${Date.now()}_${user.username}`,
@@ -3434,13 +3467,39 @@ export async function supabaseEliminarUsuarioConHistorial(
       passwordHash: user.passwordHash
     };
 
-    const filteredDeleted = deletedList.filter(d => d.username.toLowerCase() !== user.username.toLowerCase());
+    const filteredDeleted = deletedList.filter(
+      d => d.username.toLowerCase().trim() !== user.username.toLowerCase().trim()
+    );
     filteredDeleted.unshift(newEntry);
-    await supabaseSaveDeletedUsers(filteredDeleted);
 
-    return true;
+    const savedDeleted = await supabaseSaveDeletedUsers(filteredDeleted);
+    const savedActive = await supabaseSaveSystemUsers(updatedActive);
+    invalidateMemCache('system_users');
+    invalidateMemCache('deleted_users');
+    return savedDeleted && savedActive;
   } catch (err) {
     console.error('Error al dar de baja usuario con historial:', err);
+    return false;
+  }
+}
+
+export async function supabaseToggleSystemUserActive(
+  userId: string,
+  active: boolean
+): Promise<boolean> {
+  try {
+    const users = await supabaseGetSystemUsers(true);
+    const updated = users.map(u => {
+      if (u.id === userId) {
+        return { ...u, active, updatedAt: new Date().toISOString() };
+      }
+      return u;
+    });
+    const ok = await supabaseSaveSystemUsers(updated);
+    invalidateMemCache('system_users');
+    return ok;
+  } catch (err) {
+    console.error('Error cambiando estado activo/inactivo de usuario:', err);
     return false;
   }
 }
@@ -3449,11 +3508,13 @@ export async function supabaseRestaurarUsuario(deletedUser: DeletedSystemUser): 
   try {
     // 1. Remover de eliminados
     const deletedList = await supabaseGetDeletedUsers();
-    const updatedDeleted = deletedList.filter(d => d.id !== deletedUser.id && d.username.toLowerCase() !== deletedUser.username.toLowerCase());
-    await supabaseSaveDeletedUsers(updatedDeleted);
+    const updatedDeleted = deletedList.filter(
+      d => d.id !== deletedUser.id && d.username.toLowerCase().trim() !== deletedUser.username.toLowerCase().trim()
+    );
+    const savedDeleted = await supabaseSaveDeletedUsers(updatedDeleted);
 
     // 2. Reactivar en activos
-    const activeUsers = await supabaseGetSystemUsers();
+    const activeUsers = await supabaseGetSystemUsers(true);
     const restoredUser: SystemUser = {
       id: deletedUser.originalId || `usr_${Date.now()}_${deletedUser.username}`,
       username: deletedUser.username,
@@ -3467,11 +3528,15 @@ export async function supabaseRestaurarUsuario(deletedUser: DeletedSystemUser): 
       updatedAt: new Date().toISOString()
     };
 
-    const filteredActive = activeUsers.filter(u => u.username.toLowerCase() !== restoredUser.username.toLowerCase());
+    const filteredActive = activeUsers.filter(
+      u => u.username.toLowerCase().trim() !== restoredUser.username.toLowerCase().trim()
+    );
     filteredActive.push(restoredUser);
-    await supabaseSaveSystemUsers(filteredActive);
+    const savedActive = await supabaseSaveSystemUsers(filteredActive);
+    invalidateMemCache('system_users');
+    invalidateMemCache('deleted_users');
 
-    return true;
+    return savedDeleted && savedActive;
   } catch (err) {
     console.error('Error al restaurar usuario:', err);
     return false;
@@ -3482,7 +3547,9 @@ export async function supabasePurgarUsuarioDefinitivo(deletedId: string): Promis
   try {
     const deletedList = await supabaseGetDeletedUsers();
     const updated = deletedList.filter(d => d.id !== deletedId);
-    return await supabaseSaveDeletedUsers(updated);
+    const ok = await supabaseSaveDeletedUsers(updated);
+    invalidateMemCache('deleted_users');
+    return ok;
   } catch (err) {
     console.error('Error al purgar usuario definitivamente:', err);
     return false;

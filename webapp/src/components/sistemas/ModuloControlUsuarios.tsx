@@ -7,6 +7,7 @@ import {
 import {
   supabaseGetSystemUsers,
   supabaseSaveSystemUsers,
+  supabaseToggleSystemUserActive,
   supabaseUpdateUserPassword,
   supabaseGetDeletedUsers,
   supabaseEliminarUsuarioConHistorial,
@@ -17,6 +18,12 @@ import {
   type DeletedSystemUser
 } from '../../lib/supabaseAdapter';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
+
+const PROTECTED_USERNAMES = new Set(['victor', 'luis', 'oscar', 'oscarpc']);
+
+function isProtectedRootUser(user: Pick<SystemUser, 'username'>): boolean {
+  return PROTECTED_USERNAMES.has(String(user.username || '').toLowerCase().trim());
+}
 
 /** Controles compartidos para alternar visibilidad y copiar la clave asignada de un usuario. */
 function PasswordVisibilityActions({
@@ -78,6 +85,7 @@ export default function ModuloControlUsuarios() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [deletedSearchQuery, setDeletedSearchQuery] = useState<string>('');
   const [deptFilter, setDeptFilter] = useState<string>('todos');
+  const [statusFilter, setStatusFilter] = useState<'todos' | 'activos' | 'inactivos'>('todos');
 
   // Modales
   const [createModalOpen, setCreateModalOpen] = useState<boolean>(false);
@@ -93,13 +101,15 @@ export default function ModuloControlUsuarios() {
     password: string;
     department: 'Legal' | 'Marketing' | 'Contabilidad' | 'Servicios Generales' | 'Sistemas' | 'Administración';
     role: 'jefatura' | 'empleado' | 'sistemas';
+    active: boolean;
   }>({
     fullName: '',
     username: '',
     email: '',
     password: '',
     department: 'Legal',
-    role: 'empleado'
+    role: 'empleado',
+    active: true
   });
 
   const [newPassword, setNewPassword] = useState<string>('');
@@ -185,6 +195,9 @@ export default function ModuloControlUsuarios() {
   const filteredUsers = useMemo(() => {
     return users.filter(u => {
       if (deptFilter !== 'todos' && u.department !== deptFilter) return false;
+      const isUserActive = u.active !== false;
+      if (statusFilter === 'activos' && !isUserActive) return false;
+      if (statusFilter === 'inactivos' && isUserActive) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const matchName = u.fullName.toLowerCase().includes(q);
@@ -195,13 +208,14 @@ export default function ModuloControlUsuarios() {
       }
       return true;
     });
-  }, [users, deptFilter, searchQuery]);
+  }, [users, deptFilter, statusFilter, searchQuery]);
 
   // Contadores
   const totalUsers = users.length;
+  const activeUsersCount = users.filter(u => u.active !== false).length;
+  const inactiveUsersCount = users.filter(u => u.active === false).length;
   const legalUsers = users.filter(u => u.department === 'Legal').length;
   const techUsers = users.filter(u => u.department === 'Sistemas').length;
-  const adminUsers = users.filter(u => u.role === 'jefatura' || u.department === 'Administración').length;
 
   // Abrir Modal Crear
   const handleOpenCreate = () => {
@@ -211,7 +225,8 @@ export default function ModuloControlUsuarios() {
       email: '',
       password: '',
       department: 'Legal',
-      role: 'empleado'
+      role: 'empleado',
+      active: true
     });
     setCreateModalOpen(true);
   };
@@ -225,7 +240,8 @@ export default function ModuloControlUsuarios() {
       email: user.email,
       password: '',
       department: user.department,
-      role: user.role
+      role: user.role,
+      active: user.active !== false
     });
     setEditModalOpen(true);
   };
@@ -289,13 +305,18 @@ export default function ModuloControlUsuarios() {
     e.preventDefault();
     if (!editingUser) return;
 
+    const cleanEmail = userForm.email.trim() || editingUser.email;
+    const nextActive = isProtectedRootUser(editingUser) ? true : userForm.active;
+
     const updatedList = users.map(u => {
       if (u.id === editingUser.id) {
         return {
           ...u,
           fullName: userForm.fullName.trim(),
+          email: cleanEmail,
           department: userForm.department,
           role: userForm.role,
+          active: nextActive,
           updatedAt: new Date().toISOString()
         };
       }
@@ -306,13 +327,15 @@ export default function ModuloControlUsuarios() {
     setEditModalOpen(false);
     setEditingUser(null);
 
-    await supabaseSaveSystemUsers(updatedList);
+    const saved = await supabaseSaveSystemUsers(updatedList);
 
     setSystemAlert({
       isOpen: true,
-      type: 'success',
-      title: 'Usuario Actualizado',
-      message: `Los datos y permisos de "${userForm.fullName}" han sido actualizados en la plataforma.`
+      type: saved ? 'success' : 'warning',
+      title: saved ? 'Usuario Actualizado' : 'Guardado Localmente',
+      message: saved
+        ? `Los datos, correo y permisos de "${userForm.fullName}" han sido actualizados en la plataforma.`
+        : `Los cambios de "${userForm.fullName}" se aplicaron localmente, pero hubo un problema al sincronizar con la nube.`
     });
   };
 
@@ -381,9 +404,56 @@ export default function ModuloControlUsuarios() {
     });
   };
 
+  // Inactivar o Reactivar Usuario Temporalmente (sin enviarlo al historial de eliminados)
+  const handleToggleUserStatus = (user: SystemUser) => {
+    if (isProtectedRootUser(user)) {
+      setSystemAlert({
+        isOpen: true,
+        type: 'error',
+        title: 'Acción Protegida',
+        message: 'Las cuentas administrativas principales (Víctor, Luis y Óscar) no pueden inactivarse para evitar bloqueos del sistema.'
+      });
+      return;
+    }
+
+    const currentlyActive = user.active !== false;
+    const nextActive = !currentlyActive;
+
+    setSystemAlert({
+      isOpen: true,
+      type: currentlyActive ? 'warning' : 'info',
+      title: currentlyActive
+        ? `¿Inactivar acceso a ${user.fullName}?`
+        : `¿Reactivar acceso a ${user.fullName}?`,
+      message: currentlyActive
+        ? `La cuenta "@${user.username}" pasará a estado INACTIVO.\n\nConsecuencias:\n• El usuario ya NO podrá iniciar sesión en KANT.\n• Seguirá visible en este directorio para cuando quieras volver a activarlo.`
+        : `La cuenta "@${user.username}" volverá a estado ACTIVO y podrá iniciar sesión normalmente en KANT.`,
+      showCancel: true,
+      confirmText: currentlyActive ? 'Sí, Inactivar Cuenta' : 'Sí, Reactivar Cuenta',
+      cancelText: 'Cancelar',
+      isDestructive: currentlyActive,
+      onConfirm: async () => {
+        const ok = await supabaseToggleSystemUserActive(user.id, nextActive);
+        await loadUsers(true);
+        setSystemAlert({
+          isOpen: true,
+          type: ok ? (nextActive ? 'success' : 'info') : 'error',
+          title: ok
+            ? (nextActive ? 'Usuario Reactivado' : 'Usuario Inactivado')
+            : 'No se pudo guardar el cambio',
+          message: ok
+            ? nextActive
+              ? `El usuario "@${user.username}" ha sido reactivado con acceso a KANT.`
+              : `El usuario "@${user.username}" fue marcado como inactivo y su acceso quedó suspendido temporalmente.`
+            : 'Ocurrió un error al actualizar el estado del usuario en la base de datos.'
+        });
+      }
+    });
+  };
+
   // Eliminar / Dar de Baja Usuario y Enviar al Historial
   const handleDeleteUser = (user: SystemUser) => {
-    if (user.username === 'victor' || user.username === 'luis' || user.username === 'oscar' || user.username === 'oscarpc') {
+    if (isProtectedRootUser(user)) {
       setSystemAlert({
         isOpen: true,
         type: 'error',
@@ -408,17 +478,19 @@ Consecuencias Inmediatas:
       cancelText: 'Cancelar',
       isDestructive: true,
       onConfirm: async () => {
-        await supabaseEliminarUsuarioConHistorial(
+        const ok = await supabaseEliminarUsuarioConHistorial(
           user,
           currentUserName || 'Óscar (Sistemas TI)',
           'Baja aplicada desde el panel de control de Sistemas & TI'
         );
-        await loadUsers();
+        await loadUsers(true);
         setSystemAlert({
           isOpen: true,
-          type: 'info',
-          title: 'Usuario Dado de Baja',
-          message: `El usuario "@${user.username}" fue dado de baja y transferido al Historial de Usuarios Eliminados. Su inicio de sesión ha quedado denegado.`
+          type: ok ? 'info' : 'error',
+          title: ok ? 'Usuario Dado de Baja' : 'Error al Dar de Baja',
+          message: ok
+            ? `El usuario "@${user.username}" fue dado de baja y transferido al Historial de Usuarios Eliminados. Su inicio de sesión ha quedado denegado.`
+            : 'No se pudo completar la baja en la base de datos. Inténtalo nuevamente.'
         });
       }
     });
@@ -440,13 +512,15 @@ Efectos:
       confirmText: 'Sí, Restaurar Acceso',
       cancelText: 'Cancelar',
       onConfirm: async () => {
-        await supabaseRestaurarUsuario(deletedUser);
-        await loadUsers();
+        const ok = await supabaseRestaurarUsuario(deletedUser);
+        await loadUsers(true);
         setSystemAlert({
           isOpen: true,
-          type: 'success',
-          title: 'Usuario Reactivado',
-          message: `El usuario "${deletedUser.fullName}" (@${deletedUser.username}) ha sido reactivado exitosamente con acceso activo a KANT.`
+          type: ok ? 'success' : 'error',
+          title: ok ? 'Usuario Reactivado' : 'Error al Restaurar',
+          message: ok
+            ? `El usuario "${deletedUser.fullName}" (@${deletedUser.username}) ha sido reactivado exitosamente con acceso activo a KANT.`
+            : 'No se pudo reactivar el usuario en la base de datos.'
         });
       }
     });
@@ -464,13 +538,15 @@ Efectos:
       cancelText: 'Cancelar',
       isDestructive: true,
       onConfirm: async () => {
-        await supabasePurgarUsuarioDefinitivo(deletedUser.id);
-        await loadUsers();
+        const ok = await supabasePurgarUsuarioDefinitivo(deletedUser.id);
+        await loadUsers(true);
         setSystemAlert({
           isOpen: true,
-          type: 'info',
-          title: 'Registro Purgado',
-          message: `El registro de "@${deletedUser.username}" fue eliminado definitivamente del historial de auditoría.`
+          type: ok ? 'info' : 'error',
+          title: ok ? 'Registro Purgado' : 'Error al Purgar',
+          message: ok
+            ? `El registro de "@${deletedUser.username}" fue eliminado definitivamente del historial de auditoría.`
+            : 'No se pudo purgar el registro de la base de datos.'
         });
       }
     });
@@ -556,25 +632,52 @@ Efectos:
 
         {/* METRICS ROW */}
         <div className="relative z-10 grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4 mt-6 pt-6 border-t border-blue-100/80">
-          <div className="bg-white/90 rounded-2xl p-3.5 border border-blue-100 shadow-2xs">
-            <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">Total Activos</span>
+          <button
+            type="button"
+            onClick={() => { setActiveTab('activos'); setStatusFilter('todos'); }}
+            className={`rounded-2xl p-3.5 border text-left transition-all cursor-pointer ${activeTab === 'activos' && statusFilter === 'todos'
+              ? 'bg-blue-50/90 border-blue-300 shadow-2xs'
+              : 'bg-white/90 hover:bg-blue-50/50 border-blue-100'
+              }`}
+          >
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">En Directorio</span>
             <div className="text-xl sm:text-2xl font-black text-slate-900 mt-0.5">{totalUsers}</div>
-          </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setActiveTab('activos'); setStatusFilter('activos'); }}
+            className={`rounded-2xl p-3.5 border text-left transition-all cursor-pointer ${activeTab === 'activos' && statusFilter === 'activos'
+              ? 'bg-emerald-50 border-emerald-300 shadow-2xs'
+              : 'bg-white/90 hover:bg-emerald-50/50 border-blue-100'
+              }`}
+          >
+            <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 block">Cuentas Activas</span>
+            <div className="text-xl sm:text-2xl font-black text-emerald-700 mt-0.5">{activeUsersCount}</div>
+          </button>
           <div className="bg-white/90 rounded-2xl p-3.5 border border-blue-100 shadow-2xs">
-            <span className="text-[10px] font-black uppercase tracking-wider text-blue-700 block">Área Legal</span>
-            <div className="text-xl sm:text-2xl font-black text-blue-700 mt-0.5">{legalUsers}</div>
-          </div>
-          <div className="bg-white/90 rounded-2xl p-3.5 border border-cyan-100 shadow-2xs">
-            <span className="text-[10px] font-black uppercase tracking-wider text-cyan-700 block">Sistemas & TI</span>
-            <div className="text-xl sm:text-2xl font-black text-cyan-700 mt-0.5">{techUsers}</div>
-          </div>
-          <div className="bg-white/90 rounded-2xl p-3.5 border border-rose-100 shadow-2xs">
-            <span className="text-[10px] font-black uppercase tracking-wider text-rose-700 block">Jefatura / Directivos</span>
-            <div className="text-xl sm:text-2xl font-black text-rose-700 mt-0.5">{adminUsers}</div>
+            <span className="text-[10px] font-black uppercase tracking-wider text-blue-700 block">Área Legal / TI</span>
+            <div className="text-xl sm:text-2xl font-black text-blue-700 mt-0.5">
+              {legalUsers} <span className="text-xs font-bold text-cyan-600">/ {techUsers}</span>
+            </div>
           </div>
           <button
+            type="button"
+            onClick={() => { setActiveTab('activos'); setStatusFilter(prev => (prev === 'inactivos' ? 'todos' : 'inactivos')); }}
+            className={`rounded-2xl p-3.5 border text-left transition-all cursor-pointer ${activeTab === 'activos' && statusFilter === 'inactivos'
+              ? 'bg-amber-50 border-amber-300 shadow-sm ring-1 ring-amber-200'
+              : 'bg-white/90 hover:bg-amber-50/60 border-amber-100'
+              }`}
+          >
+            <span className="text-[10px] font-black uppercase tracking-wider text-amber-700 flex items-center justify-between">
+              <span>Inactivos</span>
+              <UserX className="w-3.5 h-3.5 text-amber-600" />
+            </span>
+            <div className="text-xl sm:text-2xl font-black text-amber-700 mt-0.5">{inactiveUsersCount}</div>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('eliminados')}
-            className={`rounded-2xl p-3.5 border text-left transition-all cursor-pointer ${activeTab === 'eliminados'
+            className={`col-span-2 sm:col-span-1 rounded-2xl p-3.5 border text-left transition-all cursor-pointer ${activeTab === 'eliminados'
               ? 'bg-rose-50 border-rose-300 shadow-sm ring-1 ring-rose-200'
               : 'bg-white/90 hover:bg-rose-50/70 border-blue-100 hover:border-rose-200'
               }`}
@@ -588,18 +691,18 @@ Efectos:
         </div>
       </div>
 
-      {/* SELECTOR DE PESTAÑAS: USUARIOS ACTIVOS vs HISTORIAL DE ELIMINADOS */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-2 p-1.5 bg-blue-100/85 rounded-2xl border border-blue-200 shadow-2xs">
+      {/* SELECTOR DE PESTAÑAS: USUARIOS vs HISTORIAL DE ELIMINADOS */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 p-1.5 bg-blue-100/85 rounded-2xl border border-blue-200 shadow-2xs w-full sm:w-auto">
           <button
             onClick={() => setActiveTab('activos')}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${activeTab === 'activos'
+            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${activeTab === 'activos'
               ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/20'
               : 'text-slate-600 hover:text-blue-700 hover:bg-white/70'
               }`}
           >
             <UserCheck className={`w-4 h-4 ${activeTab === 'activos' ? 'text-cyan-200' : 'text-slate-400'}`} />
-            <span>Directorio de Usuarios Activos</span>
+            <span>Directorio de Usuarios</span>
             <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${activeTab === 'activos' ? 'bg-white/20 text-white' : 'bg-white text-blue-700 border border-blue-100'
               }`}>
               {users.length}
@@ -608,13 +711,13 @@ Efectos:
 
           <button
             onClick={() => setActiveTab('eliminados')}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${activeTab === 'eliminados'
+            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${activeTab === 'eliminados'
               ? 'bg-rose-600 text-white shadow-md shadow-rose-500/20'
               : 'text-slate-600 hover:text-rose-700 hover:bg-rose-50'
               }`}
           >
             <History className={`w-4 h-4 ${activeTab === 'eliminados' ? 'text-rose-100' : 'text-slate-400'}`} />
-            <span>Historial de Usuarios Eliminados</span>
+            <span>Historial de Bajas</span>
             <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${activeTab === 'eliminados'
               ? 'bg-white/20 text-white'
               : deletedUsers.length > 0
@@ -627,8 +730,22 @@ Efectos:
         </div>
 
         {activeTab === 'activos' && (
-          <div className="text-xs text-slate-400 font-bold hidden sm:block">
-            {filteredUsers.length} de {users.length} colaboradores activos visibles
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(['todos', 'activos', 'inactivos'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${statusFilter === st
+                  ? st === 'inactivos'
+                    ? 'bg-amber-100 text-amber-800 border-amber-300'
+                    : 'bg-slate-800 text-white border-slate-800'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+              >
+                {st === 'todos' ? `Todos (${users.length})` : st === 'activos' ? `Activos (${activeUsersCount})` : `Inactivos (${inactiveUsersCount})`}
+              </button>
+            ))}
           </div>
         )}
         {activeTab === 'eliminados' && (
@@ -638,11 +755,11 @@ Efectos:
         )}
       </div>
 
-      {/* VISTA 1: DIRECTORIO DE USUARIOS ACTIVOS */}
+      {/* VISTA 1: DIRECTORIO DE USUARIOS */}
       {activeTab === 'activos' && (
         <div className="space-y-4 animate-in fade-in duration-200">
           {/* BARRA DE FILTROS Y BÚSQUEDA */}
-          <div className="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+          <div className="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
 
             {/* Pestañas de departamentos */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
@@ -655,13 +772,13 @@ Efectos:
                     : 'bg-blue-50/70 text-slate-600 hover:bg-blue-100/70 border border-blue-100'
                     }`}
                 >
-                  {dept === 'todos' ? 'Todos los Departamentos' : dept}
+                  {dept === 'todos' ? 'Todos' : dept}
                 </button>
               ))}
             </div>
 
             {/* Input de Búsqueda */}
-            <div className="relative min-w-[240px]">
+            <div className="relative md:w-64 shrink-0">
               <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
@@ -673,34 +790,150 @@ Efectos:
             </div>
           </div>
 
-          {/* TABLA DE USUARIOS ACTIVOS */}
+          {/* DIRECTORIO RESPONSIVO */}
           <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
             {loading ? (
               <div className="p-12 text-center text-slate-400 font-bold text-sm">
                 Cargando directorio de usuarios de la plataforma...
               </div>
+            ) : filteredUsers.length === 0 ? (
+              <div className="py-12 px-4 text-center text-slate-500 font-medium text-xs sm:text-sm">
+                No se encontraron usuarios coincidentes con el filtro actual.
+              </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-[#dbeafe] text-[#1e3a8a] border-b border-blue-200 text-[11px] font-extrabold uppercase tracking-wider">
-                      <th className="py-4 px-6">Usuario & Colaborador</th>
-                      <th className="py-4 px-4">Identificador (@login)</th>
-                      <th className="py-4 px-4 text-center">Departamento</th>
-                      <th className="py-4 px-4 text-center">Rol en KANT</th>
-                      <th className="py-4 px-4 text-center">Clave Asignada</th>
-                      <th className="py-4 px-6 text-right">Acciones TI</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
-                    {filteredUsers.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="py-12 text-center text-slate-500 font-medium">
-                          No se encontraron usuarios coincidentes con el filtro de búsqueda.
-                        </td>
+              <>
+                {/* VISTA MÓVIL / TABLET (< md): TARJETAS SIN CORTE HORIZONTAL */}
+                <div className="md:hidden divide-y divide-slate-100">
+                  {filteredUsers.map((u) => {
+                    const isProtected = isProtectedRootUser(u);
+                    const isActive = u.active !== false;
+                    const isRevealed = Boolean(revealedPasswords[u.id]);
+                    const assignedPass = getAssignedPassword(u);
+                    const initials = u.fullName
+                      .split(' ')
+                      .map(p => p[0])
+                      .slice(0, 2)
+                      .join('')
+                      .toUpperCase();
+
+                    return (
+                      <div key={u.id} className={`p-4 space-y-3 ${!isActive ? 'bg-amber-50/35' : ''}`}>
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className={`w-10 h-10 rounded-xl border font-black flex items-center justify-center text-xs shrink-0 ${isActive ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-amber-100 border-amber-200 text-amber-800'}`}>
+                              {initials}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className={`font-extrabold text-sm ${isActive ? 'text-slate-900' : 'text-slate-600 line-through'}`}>
+                                  {u.fullName}
+                                </span>
+                                {!isActive && (
+                                  <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-black uppercase">
+                                    Inactivo
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 truncate">{u.email}</div>
+                              <div className="text-[11px] font-mono font-bold text-slate-700 mt-0.5">@{u.username}</div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${getDeptBadge(u.department)}`}>
+                              {u.department}
+                            </span>
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${u.role === 'jefatura'
+                              ? 'bg-rose-100 text-rose-800'
+                              : u.role === 'sistemas'
+                                ? 'bg-cyan-100 text-cyan-800'
+                                : 'bg-slate-100 text-slate-700'
+                              }`}>
+                              {u.role === 'jefatura' ? 'Jefatura' : u.role === 'sistemas' ? 'Admin TI' : 'Colaborador'}
+                            </span>
+                          </div>
+
+                          <div className="inline-flex items-center gap-1 px-2 py-1 bg-slate-100 border border-slate-200/80 rounded-lg text-[11px] font-mono font-bold text-slate-700">
+                            <span className={isRevealed ? 'text-slate-900 select-all px-1' : 'text-slate-500 tracking-wider px-1'}>
+                              {isRevealed ? assignedPass : '••••••••'}
+                            </span>
+                            <PasswordVisibilityActions
+                              userLabel={u.fullName}
+                              isRevealed={isRevealed}
+                              isCopied={copiedUserId === u.id}
+                              onToggle={() => toggleRevealPassword(u.id)}
+                              onCopy={() => handleCopyPassword(u)}
+                              showCopy={isRevealed}
+                              compact
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPasswordModal(u)}
+                            className="px-2.5 py-2 bg-sky-50 hover:bg-sky-100 text-sky-700 rounded-xl text-xs font-bold border border-sky-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" /> Clave
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(u)}
+                            className="px-2.5 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold border border-slate-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" /> Editar
+                          </button>
+                          {isProtected ? (
+                            <div className="col-span-2 px-2.5 py-2 bg-slate-50 text-slate-500 rounded-xl text-[11px] font-bold border border-slate-200 flex items-center justify-center gap-1.5">
+                              <Lock className="w-3.5 h-3.5" /> Cuenta Principal Protegida
+                            </div>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleUserStatus(u)}
+                                className={`px-2.5 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 cursor-pointer ${isActive
+                                  ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                                  }`}
+                              >
+                                {isActive ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
+                                <span>{isActive ? 'Inactivar' : 'Activar'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteUser(u)}
+                                className="px-2.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-xs font-bold border border-rose-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" /> Dar de Baja
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* VISTA ESCRITORIO (>= md): TABLA COMPACTA CON ACCIONES FIJAS A LA DERECHA */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#dbeafe] text-[#1e3a8a] border-b border-blue-200 text-[10px] font-extrabold uppercase tracking-wider">
+                        <th className="py-3.5 pl-4 pr-2">Usuario & Acceso</th>
+                        <th className="py-3.5 px-2.5 text-center">Depto / Rol</th>
+                        <th className="py-3.5 px-2.5 text-center">Estado</th>
+                        <th className="py-3.5 px-2.5 text-center">Clave</th>
+                        <th className="py-3.5 pl-2 pr-4 text-right sticky right-0 bg-[#dbeafe] z-10 shadow-[-6px_0_10px_-6px_rgba(30,58,138,0.16)]">Acciones TI</th>
                       </tr>
-                    ) : (
-                      filteredUsers.map((u) => {
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {filteredUsers.map((u) => {
+                        const isProtected = isProtectedRootUser(u);
+                        const isActive = u.active !== false;
                         const initials = u.fullName
                           .split(' ')
                           .map(p => p[0])
@@ -709,54 +942,65 @@ Efectos:
                           .toUpperCase();
 
                         return (
-                          <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
+                          <tr key={u.id} className={`group transition-colors ${isActive ? 'hover:bg-slate-50/90 bg-white' : 'bg-amber-50/35 hover:bg-amber-50/60'}`}>
 
-                            {/* Usuario y Nombre */}
-                            <td className="py-3.5 px-6">
-                              <div className="flex items-center gap-3">
-                                <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 font-black flex items-center justify-center text-xs shrink-0">
+                            {/* Usuario, Correo y @login */}
+                            <td className="py-3 pl-4 pr-2 min-w-[210px] max-w-[260px]">
+                              <div className="flex items-center gap-2.5">
+                                <div className={`w-8 h-8 rounded-xl border font-black flex items-center justify-center text-[11px] shrink-0 ${isActive ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-amber-100 border-amber-200 text-amber-800'}`}>
                                   {initials}
                                 </div>
-                                <div>
-                                  <div className="font-extrabold text-slate-900">{u.fullName}</div>
-                                  <div className="text-[11px] text-slate-400">{u.email}</div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className={`font-extrabold truncate ${isActive ? 'text-slate-900' : 'text-slate-600 line-through'}`}>
+                                      {u.fullName}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-slate-400 truncate" title={u.email}>{u.email}</div>
+                                  <div className="text-[10px] font-mono font-bold text-slate-600">@{u.username}</div>
                                 </div>
                               </div>
                             </td>
 
-                            {/* Login */}
-                            <td className="py-3.5 px-4 font-mono font-bold text-slate-700">
-                              @{u.username}
+                            {/* Departamento + Rol */}
+                            <td className="py-3 px-2.5 text-center whitespace-nowrap">
+                              <div className="flex flex-col items-center gap-1">
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${getDeptBadge(u.department)}`}>
+                                  {u.department}
+                                </span>
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${u.role === 'jefatura'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : u.role === 'sistemas'
+                                    ? 'bg-cyan-100 text-cyan-800'
+                                    : 'bg-slate-100 text-slate-600'
+                                  }`}>
+                                  {u.role === 'jefatura' ? 'Jefatura' : u.role === 'sistemas' ? 'Admin TI' : 'Colaborador'}
+                                </span>
+                              </div>
                             </td>
 
-                            {/* Departamento */}
-                            <td className="py-3.5 px-4 text-center">
-                              <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border ${getDeptBadge(u.department)}`}>
-                                {u.department}
-                              </span>
-                            </td>
-
-                            {/* Rol */}
-                            <td className="py-3.5 px-4 text-center">
-                              <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${u.role === 'jefatura'
-                                ? 'bg-rose-100 text-rose-800'
-                                : u.role === 'sistemas'
-                                  ? 'bg-cyan-100 text-cyan-800'
-                                  : 'bg-slate-100 text-slate-700'
-                                }`}>
-                                {u.role === 'jefatura' ? 'Jefatura' : u.role === 'sistemas' ? 'Administrador TI' : 'Colaborador'}
-                              </span>
+                            {/* Estado */}
+                            <td className="py-3 px-2.5 text-center whitespace-nowrap">
+                              {isActive ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black uppercase tracking-wider">
+                                  Activo
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black uppercase tracking-wider">
+                                  Inactivo
+                                </span>
+                              )}
                             </td>
 
                             {/* Clave */}
-                            <td className="py-3.5 px-4 text-center font-mono">
+                            <td className="py-3 px-2.5 text-center font-mono whitespace-nowrap">
                               {(() => {
                                 const isRevealed = Boolean(revealedPasswords[u.id]);
                                 const assignedPass = getAssignedPassword(u);
                                 return (
                                   <div className="inline-flex items-center gap-1 px-2 py-1 bg-slate-100 border border-slate-200/80 rounded-lg text-[11px] font-bold text-slate-700">
-                                    <span className={isRevealed ? 'text-slate-900 select-all px-1' : 'text-slate-500 tracking-wider px-1'}>
-                                      {isRevealed ? assignedPass : '••••••••'}
+                                    <span className={isRevealed ? 'text-slate-900 select-all px-0.5' : 'text-slate-500 tracking-wider px-0.5'}>
+                                      {isRevealed ? assignedPass : '••••••'}
                                     </span>
                                     <PasswordVisibilityActions
                                       userLabel={u.fullName}
@@ -772,46 +1016,78 @@ Efectos:
                               })()}
                             </td>
 
-                            {/* Acciones */}
-                            <td className="py-3.5 px-6 text-right">
+                            {/* Acciones TI siempre visibles */}
+                            <td className={`py-3 pl-2 pr-4 text-right sticky right-0 z-10 whitespace-nowrap shadow-[-6px_0_10px_-6px_rgba(15,23,42,0.08)] transition-colors ${isActive ? 'bg-white group-hover:bg-slate-50' : 'bg-[#fefaf0] group-hover:bg-amber-50'}`}>
                               <div className="flex items-center justify-end gap-1.5">
 
                                 {/* Cambiar Clave */}
                                 <button
+                                  type="button"
                                   onClick={() => handleOpenPasswordModal(u)}
-                                  className="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer border border-sky-200"
-                                  title="Cambiar la clave de acceso de este usuario"
+                                  className="px-2 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer border border-sky-200"
+                                  title="Cambiar la clave de acceso"
                                 >
                                   <KeyRound className="w-3.5 h-3.5" />
-                                  <span className="hidden sm:inline">Clave</span>
+                                  <span className="hidden lg:inline">Clave</span>
                                 </button>
 
-                                {/* Editar Rol / Depto */}
+                                {/* Editar Datos / Correo / Rol */}
                                 <button
+                                  type="button"
                                   onClick={() => handleOpenEdit(u)}
-                                  className="p-1.5 hover:bg-slate-100 text-slate-400 hover:text-blue-600 rounded-lg transition-colors cursor-pointer"
-                                  title="Editar datos, rol o departamento"
+                                  className="p-1.5 bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200 hover:border-blue-200 rounded-lg transition-colors cursor-pointer"
+                                  title="Editar nombre, correo, departamento o rol"
                                 >
-                                  <Edit3 className="w-4 h-4" />
+                                  <Edit3 className="w-3.5 h-3.5" />
                                 </button>
 
-                                {/* Eliminar */}
-                                <button
-                                  onClick={() => handleDeleteUser(u)}
-                                  className="p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer"
-                                  title="Eliminar usuario del sistema y mover al historial de eliminados"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
+                                {isProtected ? (
+                                  <span
+                                    className="inline-flex items-center gap-1 px-2 py-1.5 bg-slate-100 text-slate-500 border border-slate-200 rounded-lg text-[10px] font-bold"
+                                    title="Cuenta principal del sistema protegida contra inactivación o baja"
+                                  >
+                                    <Lock className="w-3 h-3" />
+                                    <span className="hidden xl:inline">Protegido</span>
+                                  </span>
+                                ) : (
+                                  <>
+                                    {/* Inactivar / Activar */}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleUserStatus(u)}
+                                      className={`px-2 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer border ${isActive
+                                        ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                                        : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                                        }`}
+                                      title={isActive
+                                        ? 'Inactivar acceso temporalmente sin borrar del directorio'
+                                        : 'Reactivar acceso del usuario'}
+                                    >
+                                      {isActive ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
+                                      <span>{isActive ? 'Inactivar' : 'Activar'}</span>
+                                    </button>
+
+                                    {/* Eliminar / Dar de Baja */}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteUser(u)}
+                                      className="px-2 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition-colors flex items-center gap-1 cursor-pointer"
+                                      title="Dar de baja y mover al Historial de Eliminados"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span className="hidden xl:inline">Baja</span>
+                                    </button>
+                                  </>
+                                )}
                               </div>
                             </td>
                           </tr>
                         );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -853,44 +1129,82 @@ Efectos:
             </div>
           </div>
 
-          {/* TABLA DE USUARIOS ELIMINADOS */}
+          {/* TABLA Y TARJETAS DE USUARIOS ELIMINADOS */}
           <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
             {loading ? (
               <div className="p-12 text-center text-slate-400 font-bold text-sm">
                 Cargando historial de cuentas eliminadas...
               </div>
+            ) : filteredDeletedUsers.length === 0 ? (
+              <div className="py-14 px-4 text-center">
+                <div className="flex flex-col items-center justify-center max-w-md mx-auto text-center">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
+                    <History className="w-6 h-6" />
+                  </div>
+                  <h4 className="font-extrabold text-slate-800 text-sm">No hay registros de baja</h4>
+                  <p className="text-slate-400 text-xs mt-1">
+                    {deletedSearchQuery
+                      ? 'No se encontraron coincidencias para la búsqueda actual en el historial.'
+                      : 'No hay usuarios dados de baja actualmente en la plataforma.'}
+                  </p>
+                </div>
+              </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-[#dbeafe] text-[#1e3a8a] border-b border-blue-200 text-[11px] font-extrabold uppercase tracking-wider">
-                      <th className="py-4 px-6">Usuario & Colaborador</th>
-                      <th className="py-4 px-4">Identificador Revocado</th>
-                      <th className="py-4 px-4 text-center">Departamento</th>
-                      <th className="py-4 px-4">Fecha & Hora de Baja</th>
-                      <th className="py-4 px-6">Auditoría / Motivo</th>
-                      <th className="py-4 px-6 text-right">Acciones TI</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
-                    {filteredDeletedUsers.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="py-14 text-center">
-                          <div className="flex flex-col items-center justify-center max-w-md mx-auto text-center">
-                            <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
-                              <History className="w-6 h-6" />
-                            </div>
-                            <h4 className="font-extrabold text-slate-800 text-sm">No hay registros de baja</h4>
-                            <p className="text-slate-400 text-xs mt-1">
-                              {deletedSearchQuery
-                                ? 'No se encontraron coincidencias para la búsqueda actual en el historial.'
-                                : 'No hay usuarios dados de baja actualmente en la plataforma.'}
-                            </p>
+              <>
+                {/* VISTA MÓVIL HISTORIAL */}
+                <div className="md:hidden divide-y divide-slate-100">
+                  {filteredDeletedUsers.map((d) => (
+                    <div key={d.id} className="p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
+                            <span>{d.fullName}</span>
+                            <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[10px] font-black uppercase">Baja</span>
                           </div>
-                        </td>
+                          <div className="text-[11px] text-slate-400">{d.email}</div>
+                          <div className="text-[11px] font-mono text-rose-700 font-bold mt-0.5 line-through">@{d.username}</div>
+                        </div>
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-black uppercase border ${getDeptBadge(d.department)}`}>
+                          {d.department}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {formatDeletedDate(d.deletedAt)} • Por: <span className="font-bold text-cyan-700">{d.deletedBy || 'Óscar (Sistemas TI)'}</span>
+                      </div>
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleRestaurarUsuario(d)}
+                          className="flex-1 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" /> Restaurar Acceso
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePurgarUsuario(d)}
+                          className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Purgar
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* VISTA ESCRITORIO HISTORIAL */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#dbeafe] text-[#1e3a8a] border-b border-blue-200 text-[10px] font-extrabold uppercase tracking-wider">
+                        <th className="py-3.5 pl-4 pr-2">Usuario & Colaborador</th>
+                        <th className="py-3.5 px-2.5">Depto</th>
+                        <th className="py-3.5 px-2.5">Fecha de Baja</th>
+                        <th className="py-3.5 px-2.5">Auditoría / Motivo</th>
+                        <th className="py-3.5 pl-2 pr-4 text-right sticky right-0 bg-[#dbeafe] z-10 shadow-[-6px_0_10px_-6px_rgba(30,58,138,0.16)]">Acciones TI</th>
                       </tr>
-                    ) : (
-                      filteredDeletedUsers.map((d) => {
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {filteredDeletedUsers.map((d) => {
                         const initials = d.fullName
                           .split(' ')
                           .map(p => p[0])
@@ -899,82 +1213,66 @@ Efectos:
                           .toUpperCase() || 'EX';
 
                         return (
-                          <tr key={d.id} className="hover:bg-rose-50/40 transition-colors">
-
-                            {/* Usuario y Nombre */}
-                            <td className="py-4 px-6">
-                              <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-black flex items-center justify-center text-xs shrink-0 relative">
+                          <tr key={d.id} className="group hover:bg-rose-50/40 transition-colors bg-white">
+                            <td className="py-3.5 pl-4 pr-2">
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-black flex items-center justify-center text-xs shrink-0 relative">
                                   {initials}
                                   <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 bg-rose-600 rounded-full border-2 border-white flex items-center justify-center">
                                     <X className="w-2 h-2 text-white stroke-[3]" />
                                   </span>
                                 </div>
                                 <div>
-                                  <div className="font-extrabold text-slate-900 flex items-center gap-2">
+                                  <div className="font-extrabold text-slate-900 flex items-center gap-1.5">
                                     <span>{d.fullName}</span>
-                                    <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[10px] font-black uppercase tracking-wider">
+                                    <span className="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[10px] font-black uppercase">
                                       Baja
                                     </span>
                                   </div>
                                   <div className="text-[11px] text-slate-400">{d.email}</div>
+                                  <div className="text-[10px] font-mono text-rose-700 font-bold line-through">@{d.username}</div>
                                 </div>
                               </div>
                             </td>
 
-                            {/* Identificador Revocado */}
-                            <td className="py-4 px-4">
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-mono font-bold text-xs">
-                                <Lock className="w-3 h-3 text-rose-500" />
-                                <span className="line-through">@{d.username}</span>
-                              </span>
-                            </td>
-
-                            {/* Departamento Previo */}
-                            <td className="py-4 px-4 text-center">
-                              <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border ${getDeptBadge(d.department)}`}>
+                            <td className="py-3.5 px-2.5 whitespace-nowrap">
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${getDeptBadge(d.department)}`}>
                                 {d.department}
                               </span>
                             </td>
 
-                            {/* Fecha de Baja */}
-                            <td className="py-4 px-4">
-                              <div className="flex items-center gap-1.5 text-slate-700 font-bold text-xs">
+                            <td className="py-3.5 px-2.5 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5 text-slate-700 font-bold text-[11px]">
                                 <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                                 <span>{formatDeletedDate(d.deletedAt)}</span>
                               </div>
                             </td>
 
-                            {/* Auditoría / Motivo */}
-                            <td className="py-4 px-6">
-                              <div className="max-w-xs">
-                                <div className="text-[11px] font-black text-slate-700">
-                                  Por: <span className="text-cyan-700">{d.deletedBy || 'Óscar (Sistemas TI)'}</span>
-                                </div>
-                                <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                                  {d.motivo || 'Baja de usuario solicitada por Sistemas & TI'}
-                                </div>
+                            <td className="py-3.5 px-2.5 max-w-[240px]">
+                              <div className="text-[11px] font-black text-slate-700">
+                                Por: <span className="text-cyan-700">{d.deletedBy || 'Óscar (Sistemas TI)'}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                                {d.motivo || 'Baja de usuario solicitada por Sistemas & TI'}
                               </div>
                             </td>
 
-                            {/* Acciones */}
-                            <td className="py-4 px-6 text-right">
-                              <div className="flex items-center justify-end gap-2">
-
-                                {/* Restaurar */}
+                            <td className="py-3.5 pl-2 pr-4 text-right sticky right-0 z-10 bg-white group-hover:bg-[#fff6f6] whitespace-nowrap shadow-[-6px_0_10px_-6px_rgba(15,23,42,0.08)]">
+                              <div className="flex items-center justify-end gap-1.5">
                                 <button
+                                  type="button"
                                   onClick={() => handleRestaurarUsuario(d)}
-                                  className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                                  className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer"
                                   title="Restaurar acceso y reactivar usuario en KANT"
                                 >
                                   <RotateCcw className="w-3.5 h-3.5" />
-                                  <span>Restaurar Acceso</span>
+                                  <span>Restaurar</span>
                                 </button>
 
-                                {/* Purgar */}
                                 <button
+                                  type="button"
                                   onClick={() => handlePurgarUsuario(d)}
-                                  className="p-1.5 hover:bg-rose-100 text-slate-400 hover:text-rose-700 rounded-xl transition-colors cursor-pointer"
+                                  className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-xl transition-colors cursor-pointer"
                                   title="Purgar registro definitivamente del historial"
                                 >
                                   <Trash2 className="w-4 h-4" />
@@ -983,11 +1281,11 @@ Efectos:
                             </td>
                           </tr>
                         );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -1173,51 +1471,107 @@ Efectos:
 
               <div>
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-700 block mb-1">
-                  Departamento de Trabajo *
+                  Correo Electrónico *
                 </label>
-                <select
-                  value={userForm.department}
-                  onChange={(e) => setUserForm({ ...userForm, department: e.target.value as any })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-900 outline-none focus:border-blue-500 cursor-pointer"
-                >
-                  <option value="Legal">Legal (Abogados / Asistentes)</option>
-                  <option value="Marketing">Marketing Digital & Contenido</option>
-                  <option value="Sistemas">Sistemas & Infraestructura TI</option>
-                  <option value="Contabilidad">Contabilidad, Finanzas & SENIAT</option>
-                  <option value="Servicios Generales">Servicios Generales & Sede</option>
-                  <option value="Administración">Administración & Jefatura</option>
-                </select>
+                <input
+                  type="email"
+                  required
+                  value={userForm.email}
+                  onChange={(e) => setUserForm({ ...userForm, email: e.target.value })}
+                  placeholder="correo@romanydelgado.com"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium text-slate-900 outline-none focus:border-blue-500 focus:bg-white transition-all"
+                />
               </div>
 
-              <div>
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-700 block mb-1">
-                  Rol en la Plataforma *
-                </label>
-                <select
-                  value={userForm.role}
-                  onChange={(e) => setUserForm({ ...userForm, role: e.target.value as any })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-900 outline-none focus:border-blue-500 cursor-pointer"
-                >
-                  <option value="empleado">Colaborador / Empleado</option>
-                  <option value="jefatura">Jefatura / Directivo</option>
-                  <option value="sistemas">Administrador de Sistemas TI</option>
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-700 block mb-1">
+                    Departamento de Trabajo *
+                  </label>
+                  <select
+                    value={userForm.department}
+                    onChange={(e) => setUserForm({ ...userForm, department: e.target.value as any })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-900 outline-none focus:border-blue-500 cursor-pointer"
+                  >
+                    <option value="Legal">Legal (Abogados / Asistentes)</option>
+                    <option value="Marketing">Marketing Digital & Contenido</option>
+                    <option value="Sistemas">Sistemas & Infraestructura TI</option>
+                    <option value="Contabilidad">Contabilidad, Finanzas & SENIAT</option>
+                    <option value="Servicios Generales">Servicios Generales & Sede</option>
+                    <option value="Administración">Administración & Jefatura</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-700 block mb-1">
+                    Rol en la Plataforma *
+                  </label>
+                  <select
+                    value={userForm.role}
+                    onChange={(e) => setUserForm({ ...userForm, role: e.target.value as any })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-900 outline-none focus:border-blue-500 cursor-pointer"
+                  >
+                    <option value="empleado">Colaborador / Empleado</option>
+                    <option value="jefatura">Jefatura / Directivo</option>
+                    <option value="sistemas">Administrador de Sistemas TI</option>
+                  </select>
+                </div>
               </div>
 
-              <div className="pt-4 border-t border-slate-100 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setEditModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-bold text-xs cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-black text-xs shadow-lg shadow-blue-600/30 flex items-center gap-2 cursor-pointer transition-all"
-                >
-                  Actualizar Datos
-                </button>
+              {!isProtectedRootUser(editingUser) && (
+                <div>
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-700 block mb-1">
+                    Estado de Acceso
+                  </label>
+                  <select
+                    value={userForm.active ? 'activo' : 'inactivo'}
+                    onChange={(e) => setUserForm({ ...userForm, active: e.target.value === 'activo' })}
+                    className={`w-full border rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none cursor-pointer ${userForm.active
+                      ? 'bg-emerald-50/70 border-emerald-200 text-emerald-800'
+                      : 'bg-amber-50 border-amber-300 text-amber-900'
+                      }`}
+                  >
+                    <option value="activo">Activo (Puede iniciar sesión normalmente)</option>
+                    <option value="inactivo">Inactivo (Acceso suspendido temporalmente)</option>
+                  </select>
+                </div>
+              )}
+
+              <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                {!isProtectedRootUser(editingUser) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = editingUser;
+                      setEditModalOpen(false);
+                      setEditingUser(null);
+                      handleDeleteUser(target);
+                    }}
+                    className="px-3.5 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Dar de Baja
+                  </button>
+                ) : (
+                  <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1">
+                    <Lock className="w-3.5 h-3.5" /> Cuenta raíz protegida
+                  </span>
+                )}
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setEditModalOpen(false)}
+                    className="px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-bold text-xs cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-black text-xs shadow-lg shadow-blue-600/30 flex items-center gap-2 cursor-pointer transition-all"
+                  >
+                    Actualizar Datos
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -1322,10 +1676,14 @@ Efectos:
         showCancel={systemAlert.showCancel}
         confirmText={systemAlert.confirmText}
         cancelText={systemAlert.cancelText}
+        isDestructive={systemAlert.isDestructive}
         onClose={() => setSystemAlert(prev => ({ ...prev, isOpen: false }))}
         onConfirm={() => {
-          if (systemAlert.onConfirm) systemAlert.onConfirm();
-          setSystemAlert(prev => ({ ...prev, isOpen: false }));
+          const confirmCallback = systemAlert.onConfirm;
+          setSystemAlert(prev => ({ ...prev, isOpen: false, onConfirm: undefined }));
+          if (confirmCallback) {
+            Promise.resolve(confirmCallback());
+          }
         }}
       />
     </div>

@@ -1669,11 +1669,30 @@ async function executeAuthLogin(body, dbUrl) {
           String(u.fullName || '').toLowerCase() === cleanUser)
     );
 
+    const inactiveMatched = dirUsers.find(
+      (u) =>
+        u?.active === false &&
+        (String(u.username || '').toLowerCase() === cleanUser ||
+          String(u.email || '').toLowerCase() === cleanUser ||
+          String(u.fullName || '').toLowerCase() === cleanUser)
+    );
+
     const checkSistemas = (u) => {
       const s = String(u || '').toLowerCase();
       return s === 'oscarpc' || s.includes('oscarpc') || s.includes('sistemas ti') || s.includes('oscar');
     };
     const isSuperAdmin = cleanUser === 'victor' || cleanUser === 'luis' || checkSistemas(cleanUser);
+
+    if (inactiveMatched && !isSuperAdmin) {
+      return {
+        status: 403,
+        body: {
+          success: false,
+          error: `Acceso Suspendido: La cuenta "@${inactiveMatched.username || cleanUser}" se encuentra inactiva temporalmente. Contacte a Sistemas & TI.`,
+          message: `Acceso Suspendido: La cuenta "@${inactiveMatched.username || cleanUser}" está inactiva.`,
+        },
+      };
+    }
 
     if (!matched && !isSuperAdmin) {
       return {
