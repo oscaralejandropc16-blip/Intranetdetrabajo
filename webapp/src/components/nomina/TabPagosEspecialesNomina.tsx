@@ -384,13 +384,6 @@ export default function TabPagosEspecialesNomina({
     };
   }, [plantillaPersonal, deletedUsers]);
 
-  // Seleccionar primer beneficiario activo automáticamente si aún no hay selección
-  useEffect(() => {
-    if (!selectedRecipientKey && recipientOptions.active.length > 0) {
-      applyRecipientSelection(recipientOptions.active[0].key);
-    }
-  }, [recipientOptions.active.length]);
-
   const applyCategoryDefaults = (cat: CategoriaPagoEspecial, honorariosFlag: boolean) => {
     setCategoriaEspecial(cat);
     const preset = DEFAULT_CONCEPT_MAP[cat] || DEFAULT_CONCEPT_MAP['Otro Pago Especial'];
@@ -406,12 +399,12 @@ export default function TabPagosEspecialesNomina({
     setSelectedRecipientKey(key);
     setFormError('');
 
-    if (key === 'manual') {
+    if (!key || key === 'manual') {
       setEmpleadoNombre('');
       setCedula('V-');
       setEmpleadoEmail('');
       setEmpleadoTelefono('');
-      setCargo('Beneficiario Externo / Especial');
+      setCargo(key === 'manual' ? 'Beneficiario Externo / Especial' : '');
       setBanco('Banesco');
       setTipoPago('Pago Móvil');
       setNumeroCuenta('');
@@ -577,7 +570,7 @@ export default function TabPagosEspecialesNomina({
     setFormError('');
 
     if (!empleadoNombre.trim()) {
-      setFormError('Debes indicar el nombre completo del beneficiario.');
+      setFormError('Debes seleccionar un beneficiario o escribir su nombre completo.');
       return;
     }
     if (netoVes <= 0 && netoUsd <= 0) {
@@ -748,6 +741,7 @@ export default function TabPagosEspecialesNomina({
               onChange={(e) => applyRecipientSelection(e.target.value)}
               className="w-full max-w-full min-w-0 pl-3.5 sm:pl-4 pr-10 py-3 rounded-2xl border border-slate-200 bg-slate-50/70 text-xs sm:text-sm font-bold text-slate-900 truncate focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
             >
+              <option value="">— Selecciona un beneficiario —</option>
               <optgroup label="Personal Activo en Nómina / Honorarios">
                 {recipientOptions.active.map((opt) => (
                   <option key={opt.key} value={opt.key}>
@@ -1226,7 +1220,15 @@ export default function TabPagosEspecialesNomina({
                 <div className="min-w-0">
                   <span className="text-[10px] uppercase font-bold text-slate-400 block">Naturaleza en PDF</span>
                   <span className="font-black text-indigo-700 block">Pago Especial (No deducible)</span>
-                  <span className="text-[11px] text-slate-500">{excolaborador ? 'Excolaborador' : esHonorarios ? 'Honorarios Prof.' : 'Personal Activo'}</span>
+                  <span className="text-[11px] text-slate-500">
+                    {!selectedRecipientKey && !empleadoNombre.trim()
+                      ? 'Por seleccionar'
+                      : excolaborador
+                        ? 'Excolaborador'
+                        : esHonorarios
+                          ? 'Honorarios Prof.'
+                          : 'Personal Activo'}
+                  </span>
                 </div>
               </div>
 
