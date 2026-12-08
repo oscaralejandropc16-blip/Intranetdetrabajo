@@ -461,3 +461,91 @@ export async function enviarConfirmacionGastoPorCorreo(params: {
     };
   }
 }
+
+export function buildBolsaCandidatoEmailPayload(params: {
+  nombre: string;
+  cargo: string;
+  subject: string;
+  bodyText: string;
+}) {
+  const cleanSubject = String(params.subject || '').trim();
+  const cleanBody = String(params.bodyText || '').trim();
+  const safeCargo = String(params.cargo || 'Talento General').trim();
+
+  const paragraphsHtml = cleanBody
+    .split(/\n{2,}/)
+    .map((block) => {
+      const escapedLines = escapeHtml(block.trim()).replace(/\n/g, '<br />');
+      return `<p style="margin: 0 0 12px 0; color: #1f2937;">${escapedLines}</p>`;
+    })
+    .join('');
+
+  const text = [
+    `ROMÁN & DELGADO C.A. — TALENTO HUMANO (${safeCargo})`,
+    cleanSubject,
+    '',
+    cleanBody,
+    '',
+    'Atentamente,',
+    'Talento Humano y Jefatura — Román & Delgado C.A.'
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; color: #111827; border: 1px solid #d1d5db; border-radius: 12px; overflow: hidden; background: #ffffff;">
+      <div style="background: #172554; color: #ffffff; padding: 20px 24px; border-bottom: 3px solid #1d4ed8;">
+        <div style="font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: #bfdbfe; font-weight: bold;">
+          Román &amp; Delgado C.A. • Bolsa de Empleo (${escapeHtml(safeCargo)})
+        </div>
+        <h2 style="margin: 6px 0 0; font-size: 17px; line-height: 1.35; color: #ffffff;">
+          ${escapeHtml(cleanSubject)}
+        </h2>
+      </div>
+      <div style="padding: 22px 24px; font-size: 14px; line-height: 1.6;">
+        ${paragraphsHtml}
+        <div style="margin-top: 20px; padding-top: 14px; border-top: 1px solid #e5e7eb; font-size: 12.5px; color: #4b5563;">
+          <strong style="color: #111827; display: block;">Atentamente,</strong>
+          <span>Talento Humano y Jefatura — Román &amp; Delgado C.A.</span>
+        </div>
+      </div>
+    </div>
+  `.trim();
+
+  return { subject: cleanSubject, text, html };
+}
+
+export async function enviarCorreoCandidatoBolsa(params: {
+  destinoEmail: string;
+  nombre: string;
+  cargo: string;
+  subject: string;
+  bodyText: string;
+}): Promise<SendReciboEmailResult> {
+  try {
+    const { subject, text, html } = buildBolsaCandidatoEmailPayload(params);
+    const apiRes = await sendEmailApiRequest({
+      to: params.destinoEmail.trim(),
+      subject,
+      text,
+      html
+    });
+    if (!apiRes.ok) {
+      return {
+        ok: false,
+        errorCode: apiRes.errorCode,
+        errorMessage: apiRes.errorMessage
+      };
+    }
+    return {
+      ok: true,
+      provider: apiRes.data?.provider,
+      from: apiRes.data?.from,
+      to: apiRes.data?.to || params.destinoEmail.trim()
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      errorCode: 'NETWORK_ERROR',
+      errorMessage: err?.message || 'No se pudo conectar con el servidor de correo.'
+    };
+  }
+}

@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import EmployeeDashboard from './components/EmployeeDashboard';
 import AdminDashboard from './components/AdminDashboard';
 import Login from './components/Login';
+import PublicPostulacionPage from './components/talento/PublicPostulacionPage';
 import KantMascot from './components/common/KantMascot';
 import { Modal } from './components/ui/Modal';
 import { 
@@ -296,6 +297,13 @@ function App() {
       </button>
     </div>
   ) : null;
+
+  const isPublicPostulacionRoute =
+    typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/postulacion';
+
+  if (isPublicPostulacionRoute) {
+    return <PublicPostulacionPage />;
+  }
 
   if (!authToken) {
     return (

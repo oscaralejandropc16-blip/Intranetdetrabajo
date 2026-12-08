@@ -280,7 +280,7 @@ function createPgClient(rawUrl) {
   });
 }
 
-async function runWithConnection(dbUrl, fn) {
+export async function runWithConnection(dbUrl, fn) {
   const url = String(dbUrl || process.env.DATABASE_URL || '').trim();
   if (!url) {
     throw new Error('DATABASE_URL no está configurada en el servidor.');

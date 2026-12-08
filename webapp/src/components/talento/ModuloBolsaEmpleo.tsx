@@ -4,10 +4,11 @@ import {
   MessageCircle, Mail, FileText, Clock, 
   Trash2, AlertCircle, MessageSquare, Save, X,
   ChevronLeft, ChevronRight, CheckCircle2, Users,
-  Phone
+  Phone, Send, Loader2, Copy, Check, Link2
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { supabaseGetCandidatosBolsa, invalidateCandidatosCache } from '../../lib/supabaseAdapter';
+import { enviarCorreoCandidatoBolsa } from '../../lib/emailClient';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 
@@ -23,6 +24,48 @@ export interface CandidatoBolsa {
   created_at: string;
 }
 
+type BolsaTemplateId = 'acuse' | 'entrevista' | 'personalizado';
+
+function buildCandidatoTemplate(tplId: BolsaTemplateId, c: CandidatoBolsa): { subject: string; body: string } {
+  const nombre = c.nombre || 'Postulante';
+  const cargo = c.cargo || 'Talento General';
+
+  if (tplId === 'acuse') {
+    return {
+      subject: `Confirmación de Postulación Recibida — ${cargo} • Román & Delgado C.A.`,
+      body: [
+        `Estimado(a) ${nombre},`,
+        '',
+        `Le confirmamos que hemos recibido satisfactoriamente su currículum vitae y los datos de su postulación para el área de ${cargo} en Román & Delgado C.A.`,
+        '',
+        `Nuestro equipo de Talento Humano y Jefatura ya cuenta con su perfil profesional para revisarlo detalladamente. En caso de avanzar a la siguiente etapa de evaluación, nos pondremos en contacto con usted oportunamente por esta vía electrónica o al número telefónico registrado.`,
+        '',
+        'Agradecemos su interés en formar parte de nuestra firma.'
+      ].join('\n')
+    };
+  }
+
+  if (tplId === 'entrevista') {
+    return {
+      subject: `Invitación a Entrevista — ${cargo} • Román & Delgado C.A.`,
+      body: [
+        `Estimado(a) ${nombre},`,
+        '',
+        `Tras revisar tu postulación para el área de ${cargo}, nuestro equipo de Jefatura en Román & Delgado C.A. desea invitarte a sostener una entrevista de evaluación.`,
+        '',
+        'Por favor indícanos tu disponibilidad horaria en los próximos días para coordinar la fecha y hora de la reunión (presencial en Valencia o por videollamada).',
+        '',
+        'Quedamos atentos a tu respuesta.'
+      ].join('\n')
+    };
+  }
+
+  return {
+    subject: `Seguimiento a tu Postulación — ${cargo} • Román & Delgado C.A.`,
+    body: `Estimado(a) ${nombre},\n\nTe escribimos desde el equipo de Talento Humano de Román & Delgado C.A. en relación con tu postulación para el área de ${cargo}.\n\n`
+  };
+}
+
 export default function ModuloBolsaEmpleo() {
   const [candidatos, setCandidatos] = useState<CandidatoBolsa[]>([]);
   const [loading, setLoading] = useState(true);
@@ -33,6 +76,16 @@ export default function ModuloBolsaEmpleo() {
   const [editingNotesId, setEditingNotesId] = useState<number | null>(null);
   const [tempNotes, setTempNotes] = useState('');
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+
+  // Modal de correo formal desde asistente@romanydelgado.com
+  const [emailModalCandidate, setEmailModalCandidate] = useState<CandidatoBolsa | null>(null);
+  const [emailTemplateId, setEmailTemplateId] = useState<BolsaTemplateId>('acuse');
+  const [emailSubject, setEmailSubject] = useState<string>('');
+  const [emailBody, setEmailBody] = useState<string>('');
+  const [isSendingEmail, setIsSendingEmail] = useState<boolean>(false);
+  const [emailStatusBanner, setEmailStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [showIntegrationBox, setShowIntegrationBox] = useState<boolean>(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Paginación
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -157,6 +210,68 @@ export default function ModuloBolsaEmpleo() {
 
   const cargosDisponibles = Array.from(new Set(candidatos.map(c => c.cargo))).filter(Boolean);
 
+  const handleOpenEmailModal = (c: CandidatoBolsa, defaultTpl: BolsaTemplateId = 'acuse') => {
+    const preset = buildCandidatoTemplate(defaultTpl, c);
+    setEmailModalCandidate(c);
+    setEmailTemplateId(defaultTpl);
+    setEmailSubject(preset.subject);
+    setEmailBody(preset.body);
+    setEmailStatusBanner(null);
+  };
+
+  const handleSelectEmailTemplate = (tplId: BolsaTemplateId) => {
+    if (!emailModalCandidate) return;
+    const preset = buildCandidatoTemplate(tplId, emailModalCandidate);
+    setEmailTemplateId(tplId);
+    setEmailSubject(preset.subject);
+    setEmailBody(preset.body);
+    setEmailStatusBanner(null);
+  };
+
+  const handleSendCandidateEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!emailModalCandidate || !emailModalCandidate.email) return;
+    setIsSendingEmail(true);
+    setEmailStatusBanner(null);
+
+    try {
+      const res = await enviarCorreoCandidatoBolsa({
+        destinoEmail: emailModalCandidate.email,
+        nombre: emailModalCandidate.nombre,
+        cargo: emailModalCandidate.cargo,
+        subject: emailSubject,
+        bodyText: emailBody
+      });
+
+      if (!res.ok) {
+        setEmailStatusBanner({
+          type: 'error',
+          text: res.errorMessage || 'No se pudo enviar el correo al postulante.'
+        });
+        return;
+      }
+
+      if (emailModalCandidate.estado === 'nuevo') {
+        await handleCambiarEstado(emailModalCandidate.id, 'contactado');
+      }
+
+      setEmailStatusBanner({
+        type: 'success',
+        text: `Correo enviado exitosamente a ${res.to || emailModalCandidate.email} desde ${res.from || 'asistente@romanydelgado.com'}.`
+      });
+    } finally {
+      setIsSendingEmail(false);
+    }
+  };
+
+  const handleCopyText = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
+    } catch {}
+  };
+
   // Formato de enlace a WhatsApp
   const getWhatsAppLink = (c: CandidatoBolsa) => {
     let cleanPhone = c.telefono.replace(/[^0-9]/g, '');
@@ -193,15 +308,69 @@ export default function ModuloBolsaEmpleo() {
             </p>
           </div>
 
-          <button
-            onClick={() => fetchCandidatos(true)}
-            disabled={refreshing}
-            className="self-start md:self-center px-4 py-2.5 bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 border border-slate-200 rounded-xl font-bold text-xs flex items-center gap-2 shadow-2xs transition-all cursor-pointer shrink-0"
-          >
-            <RefreshCw className={`w-4 h-4 text-slate-500 ${refreshing ? 'animate-spin text-blue-600' : ''}`} />
-            <span>Actualizar</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start md:self-center shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowIntegrationBox((prev) => !prev)}
+              className="px-3.5 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer"
+            >
+              <Link2 className="w-4 h-4 text-blue-600" />
+              <span>Formulario Web &amp; Auto-Acuse</span>
+            </button>
+            <button
+              onClick={() => fetchCandidatos(true)}
+              disabled={refreshing}
+              className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 border border-slate-200 rounded-xl font-bold text-xs flex items-center gap-2 shadow-2xs transition-all cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 text-slate-500 ${refreshing ? 'animate-spin text-blue-600' : ''}`} />
+              <span>Actualizar</span>
+            </button>
+          </div>
         </div>
+
+        {showIntegrationBox && (
+          <div className="relative z-10 mt-5 p-4 rounded-2xl bg-blue-50/80 border border-blue-200 space-y-3 text-xs">
+            <div>
+              <strong className="text-slate-900 font-black block">
+                Acuse Automático desde asistente@romanydelgado.com al Recibir CV
+              </strong>
+              <p className="text-slate-600 mt-0.5 leading-relaxed">
+                Todo postulante que envíe su currículum mediante el formulario público de KANT o el endpoint conectado desde{' '}
+                <code className="px-1 py-0.5 bg-white border border-blue-200 rounded">romanydelgado.com</code> queda guardado aquí y recibe al instante un correo formal confirmando que nuestro equipo revisará sus datos.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <div className="bg-white border border-blue-200 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-black uppercase text-slate-400 block">Enlace Público (Trabaja con Nosotros)</span>
+                  <code className="text-[11px] font-mono text-blue-800 truncate block">https://kant.romanydelgado.com/postulacion</code>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopyText('public_url', 'https://kant.romanydelgado.com/postulacion')}
+                  className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  {copiedKey === 'public_url' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedKey === 'public_url' ? 'Copiado' : 'Copiar'}</span>
+                </button>
+              </div>
+              <div className="bg-white border border-blue-200 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-black uppercase text-slate-400 block">Endpoint API / Webhook Web (POST JSON)</span>
+                  <code className="text-[11px] font-mono text-blue-800 truncate block">https://kant.romanydelgado.com/api/bolsa-postulacion</code>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopyText('api_url', 'https://kant.romanydelgado.com/api/bolsa-postulacion')}
+                  className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  {copiedKey === 'api_url' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedKey === 'api_url' ? 'Copiado' : 'Copiar'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* 2. MÉTRICAS KPI RESUMEN */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6 pt-6 border-t border-slate-100">
@@ -476,18 +645,16 @@ export default function ModuloBolsaEmpleo() {
                     <span>WhatsApp</span>
                   </a>
 
-                  {/* BOTÓN CORREO */}
-                  <a
-                    href={`mailto:${c.email}?subject=${encodeURIComponent(`Postulación Román & Delgado - ${c.cargo}`)}`}
-                    onClick={() => {
-                      if (c.estado === 'nuevo') handleCambiarEstado(c.id, 'contactado');
-                    }}
+                  {/* BOTÓN CORREO FORMAL DESDE ASISTENTE@ROMANYDELGADO.COM */}
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEmailModal(c, c.estado === 'nuevo' ? 'acuse' : 'entrevista')}
                     className="px-3.5 py-2 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 active:scale-95 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
-                    title="Enviar correo"
+                    title="Enviar correo formal desde asistente@romanydelgado.com"
                   >
                     <Mail className="w-4 h-4 text-sky-600" />
-                    <span>Correo</span>
-                  </a>
+                    <span>{c.estado === 'nuevo' ? 'Enviar Acuse / Correo' : 'Correo'}</span>
+                  </button>
 
                   {/* BOTÓN VER / DESCARGAR CV (AZUL EJECUTIVO, SIN AMARILLO) */}
                   <a
@@ -592,6 +759,112 @@ export default function ModuloBolsaEmpleo() {
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* 6. MODAL DE ENVÍO DE CORREO FORMAL AL CANDIDATO (DESDE ASISTENTE@ROMANYDELGADO.COM) */}
+      {emailModalCandidate && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl shadow-2xl shadow-blue-950/25 border border-blue-200 w-full max-w-lg overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
+            <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white p-5 flex items-center justify-between border-b border-blue-800/60">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                  <Mail className="w-5 h-5 text-sky-200" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-extrabold text-white truncate">Enviar Correo Formal al Postulante</h3>
+                  <p className="text-xs text-blue-100/85 truncate">
+                    Para: {emailModalCandidate.nombre} ({emailModalCandidate.email})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEmailModalCandidate(null)}
+                className="p-2 text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded-xl cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSendCandidateEmail} className="p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold text-slate-400">Plantilla:</span>
+                {([
+                  ['acuse', 'Acuse Formal (Revisión)'],
+                  ['entrevista', 'Invitar a Entrevista'],
+                  ['personalizado', 'Personalizado']
+                ] as const).map(([tplKey, tplLabel]) => (
+                  <button
+                    key={tplKey}
+                    type="button"
+                    onClick={() => handleSelectEmailTemplate(tplKey)}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                      emailTemplateId === tplKey
+                        ? 'bg-blue-700 text-white border-blue-700'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {tplLabel}
+                  </button>
+                ))}
+              </div>
+
+              {emailStatusBanner && (
+                <div
+                  className={`p-3 rounded-2xl border text-xs font-bold ${
+                    emailStatusBanner.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  {emailStatusBanner.text}
+                </div>
+              )}
+
+              <div>
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Asunto</label>
+                <input
+                  type="text"
+                  required
+                  value={emailSubject}
+                  onChange={(e) => setEmailSubject(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                  Mensaje Formal (se enviará desde asistente@romanydelgado.com)
+                </label>
+                <textarea
+                  rows={8}
+                  required
+                  value={emailBody}
+                  onChange={(e) => setEmailBody(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 text-xs text-slate-900 leading-relaxed focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEmailModalCandidate(null)}
+                  className="px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-bold text-xs cursor-pointer"
+                >
+                  Cerrar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSendingEmail}
+                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl font-black text-xs flex items-center gap-2 cursor-pointer shadow-md shadow-blue-600/20"
+                >
+                  {isSendingEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  <span>{isSendingEmail ? 'Enviando...' : 'Enviar Correo Formal'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

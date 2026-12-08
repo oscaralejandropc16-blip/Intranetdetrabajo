@@ -67,6 +67,193 @@ function parseRecipients(rawTo) {
   return { valid: true, recipients: unique };
 }
 
+export function escapeEmailHtml(raw) {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export async function deliverTransactionalEmail({
+  recipients,
+  subject,
+  text,
+  html,
+  attachment = null,
+  env = process.env,
+  fetchImpl = fetch,
+  createTransportImpl = nodemailer.createTransport
+}) {
+  const resendKey = String(env.RESEND_API_KEY || '').trim();
+  const smtpPass = String(env.SMTP_PASS || '').trim();
+  const smtpUser = String(env.SMTP_USER || 'asistente@romanydelgado.com').trim();
+  const smtpHost = String(env.SMTP_HOST || 'mail.privateemail.com').trim();
+  const smtpPort = Math.max(1, Number(env.SMTP_PORT || 465) || 465);
+  const fromAddress = cleanHeaderText(
+    env.EMAIL_FROM || `Román & Delgado C.A. <${smtpUser || 'asistente@romanydelgado.com'}>`,
+    180
+  );
+
+  if (!resendKey && !smtpPass) {
+    return {
+      ok: false,
+      status: 503,
+      errorCode: 'EMAIL_NOT_CONFIGURED',
+      errorMessage:
+        'El envío automático aún no tiene credenciales configuradas en Vercel. Configura SMTP_USER + SMTP_PASS de asistente@romanydelgado.com (o RESEND_API_KEY) en Environment Variables.'
+    };
+  }
+
+  // Modo 1: Resend API
+  if (resendKey) {
+    const sent = [];
+    const failed = [];
+    let firstId = null;
+
+    for (const recipient of recipients) {
+      try {
+        const resendBody = {
+          from: fromAddress,
+          to: [recipient],
+          subject,
+          text: text || undefined,
+          html,
+          ...(attachment
+            ? {
+                attachments: [
+                  {
+                    filename: attachment.filename,
+                    content: attachment.base64
+                  }
+                ]
+              }
+            : {})
+        };
+
+        const res = await fetchImpl('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(resendBody)
+        });
+        const resJson = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          failed.push({
+            email: recipient,
+            message: resJson?.message || `Error HTTP ${res.status} con Resend.`
+          });
+        } else {
+          if (!firstId && resJson?.id) firstId = resJson.id;
+          sent.push(recipient);
+        }
+      } catch (err) {
+        failed.push({
+          email: recipient,
+          message: err?.message || 'Error de conexión con Resend.'
+        });
+      }
+    }
+
+    if (sent.length === 0) {
+      return {
+        ok: false,
+        status: 502,
+        errorCode: 'RESEND_ERROR',
+        errorMessage: failed[0]?.message || 'No se pudo enviar el correo vía Resend.'
+      };
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      data: { id: firstId, provider: 'resend', from: fromAddress, to: sent[0], sent, failed }
+    };
+  }
+
+  // Modo 2: SMTP directo (PrivateEmail mail.privateemail.com o Google Workspace)
+  let transporter = null;
+  try {
+    transporter = createTransportImpl({
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpPort === 465,
+      pool: recipients.length > 1,
+      maxConnections: 2,
+      auth: {
+        user: smtpUser,
+        pass: smtpPass
+      },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 12000
+    });
+
+    const sent = [];
+    const failed = [];
+    let firstId = null;
+
+    for (const recipient of recipients) {
+      try {
+        const info = await transporter.sendMail({
+          from: fromAddress,
+          to: recipient,
+          subject,
+          text,
+          html,
+          ...(attachment
+            ? {
+                attachments: [
+                  {
+                    filename: attachment.filename,
+                    content: attachment.buffer,
+                    contentType: attachment.contentType
+                  }
+                ]
+              }
+            : {})
+        });
+        if (!firstId && info?.messageId) firstId = info.messageId;
+        sent.push(recipient);
+      } catch (err) {
+        failed.push({
+          email: recipient,
+          message: err?.message || 'Error enviando al destinatario.'
+        });
+      }
+    }
+
+    if (sent.length === 0) {
+      return {
+        ok: false,
+        status: 502,
+        errorCode: 'SMTP_ERROR',
+        errorMessage: failed[0]?.message || 'No se pudo autenticar o enviar por el servidor SMTP.'
+      };
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      data: { id: firstId, provider: 'smtp', from: fromAddress, to: sent[0], sent, failed }
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 502,
+      errorCode: 'SMTP_ERROR',
+      errorMessage: err?.message || 'No se pudo conectar al servidor SMTP.'
+    };
+  } finally {
+    if (transporter && typeof transporter.close === 'function') {
+      try { transporter.close(); } catch {}
+    }
+  }
+}
+
 /**
  * Envía un correo transaccional o circular oficial (1 o múltiples destinatarios,
  * con PDF adjunto opcional) usando Resend API o SMTP directo (PrivateEmail / Google Workspace).
@@ -151,190 +338,35 @@ export async function handleSendEmailRequest({
     };
   }
 
-  const resendKey = String(env.RESEND_API_KEY || '').trim();
-  const smtpPass = String(env.SMTP_PASS || '').trim();
-  const smtpUser = String(env.SMTP_USER || 'asistente@romanydelgado.com').trim();
-  const smtpHost = String(env.SMTP_HOST || 'mail.privateemail.com').trim();
-  const smtpPort = Math.max(1, Number(env.SMTP_PORT || 465) || 465);
-  const fromAddress = cleanHeaderText(
-    env.EMAIL_FROM || `Román & Delgado C.A. <${smtpUser || 'asistente@romanydelgado.com'}>`,
-    180
-  );
+  const result = await deliverTransactionalEmail({
+    recipients,
+    subject,
+    text,
+    html,
+    attachment,
+    env,
+    fetchImpl,
+    createTransportImpl
+  });
 
-  if (!resendKey && !smtpPass) {
+  if (!result.ok) {
     return {
-      status: 503,
+      status: result.status,
       body: {
         data: null,
         error: {
-          code: 'EMAIL_NOT_CONFIGURED',
-          message:
-            'El envío automático aún no tiene credenciales configuradas en Vercel. Configura SMTP_USER + SMTP_PASS de asistente@romanydelgado.com (o RESEND_API_KEY) en Environment Variables.'
+          code: result.errorCode,
+          message: result.errorMessage
         }
       }
     };
   }
 
-  // Modo 1: Resend API
-  if (resendKey) {
-    const sent = [];
-    const failed = [];
-    let firstId = null;
-
-    for (const recipient of recipients) {
-      try {
-        const resendBody = {
-          from: fromAddress,
-          to: [recipient],
-          subject,
-          text: text || undefined,
-          html,
-          ...(attachment
-            ? {
-                attachments: [
-                  {
-                    filename: attachment.filename,
-                    content: attachment.base64
-                  }
-                ]
-              }
-            : {})
-        };
-
-        const res = await fetchImpl('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${resendKey}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(resendBody)
-        });
-        const resJson = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          failed.push({
-            email: recipient,
-            message: resJson?.message || `Error HTTP ${res.status} con Resend.`
-          });
-        } else {
-          if (!firstId && resJson?.id) firstId = resJson.id;
-          sent.push(recipient);
-        }
-      } catch (err) {
-        failed.push({
-          email: recipient,
-          message: err?.message || 'Error de conexión con Resend.'
-        });
-      }
+  return {
+    status: 200,
+    body: {
+      data: result.data,
+      error: null
     }
-
-    if (sent.length === 0) {
-      return {
-        status: 502,
-        body: {
-          data: null,
-          error: {
-            code: 'RESEND_ERROR',
-            message: failed[0]?.message || 'No se pudo enviar el correo vía Resend.'
-          }
-        }
-      };
-    }
-
-    return {
-      status: 200,
-      body: {
-        data: { id: firstId, provider: 'resend', from: fromAddress, to: sent[0], sent, failed },
-        error: null
-      }
-    };
-  }
-
-  // Modo 2: SMTP directo (PrivateEmail mail.privateemail.com o Google Workspace)
-  let transporter = null;
-  try {
-    transporter = createTransportImpl({
-      host: smtpHost,
-      port: smtpPort,
-      secure: smtpPort === 465,
-      pool: recipients.length > 1,
-      maxConnections: 2,
-      auth: {
-        user: smtpUser,
-        pass: smtpPass
-      },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 12000
-    });
-
-    const sent = [];
-    const failed = [];
-    let firstId = null;
-
-    for (const recipient of recipients) {
-      try {
-        const info = await transporter.sendMail({
-          from: fromAddress,
-          to: recipient,
-          subject,
-          text,
-          html,
-          ...(attachment
-            ? {
-                attachments: [
-                  {
-                    filename: attachment.filename,
-                    content: attachment.buffer,
-                    contentType: attachment.contentType
-                  }
-                ]
-              }
-            : {})
-        });
-        if (!firstId && info?.messageId) firstId = info.messageId;
-        sent.push(recipient);
-      } catch (err) {
-        failed.push({
-          email: recipient,
-          message: err?.message || 'Error enviando al destinatario.'
-        });
-      }
-    }
-
-    if (sent.length === 0) {
-      return {
-        status: 502,
-        body: {
-          data: null,
-          error: {
-            code: 'SMTP_ERROR',
-            message: failed[0]?.message || 'No se pudo autenticar o enviar por el servidor SMTP.'
-          }
-        }
-      };
-    }
-
-    return {
-      status: 200,
-      body: {
-        data: { id: firstId, provider: 'smtp', from: fromAddress, to: sent[0], sent, failed },
-        error: null
-      }
-    };
-  } catch (err) {
-    return {
-      status: 502,
-      body: {
-        data: null,
-        error: {
-          code: 'SMTP_ERROR',
-          message: err?.message || 'No se pudo conectar al servidor SMTP.'
-        }
-      }
-    };
-  } finally {
-    if (transporter && typeof transporter.close === 'function') {
-      try { transporter.close(); } catch {}
-    }
-  }
+  };
 }
