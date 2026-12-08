@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Banknote,
@@ -263,6 +263,7 @@ export default function TabPagosEspecialesNomina({
   const [tasaInput, setTasaInput] = useState<string>(() => (tasaCambio > 0 ? String(tasaCambio) : '1'));
   const [isFetchingBcv, setIsFetchingBcv] = useState<boolean>(false);
   const [bcvStatusNote, setBcvStatusNote] = useState<string>('');
+  const bcvRequestSeqRef = useRef<number>(0);
   const [showFraccionHelper, setShowFraccionHelper] = useState<boolean>(false);
   const [mesesFraccion, setMesesFraccion] = useState<string>('6');
 
@@ -507,26 +508,46 @@ export default function TabPagosEspecialesNomina({
     return round2((sueldoBaseMensual * m) / 12);
   }, [sueldoBaseMensual, mesesFraccion]);
 
-  const handleConsultarBcvFecha = async () => {
+  const lookupBcvForDate = async (targetDate: string, forceRefresh: boolean) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) return;
+    const reqId = ++bcvRequestSeqRef.current;
     setIsFetchingBcv(true);
     setBcvStatusNote('');
     try {
-      const res = await fetchOfficialBcvByDate(fechaPago || todayIso, true);
+      const res = await fetchOfficialBcvByDate(targetDate, forceRefresh);
+      if (reqId !== bcvRequestSeqRef.current) return;
       if (res && res.rate > 0) {
-        setTasaInput(res.rate.toFixed(2));
+        const hasMoreDecimals = Math.abs(res.rate * 100 - Math.round(res.rate * 100)) >= 1e-6;
+        const rateFormatted = hasMoreDecimals ? res.rate.toFixed(4) : res.rate.toFixed(2);
+        setTasaInput(rateFormatted);
         setBcvStatusNote(
           res.exactMatch
-            ? `BCV oficial (${res.effectiveDate}): ${res.rate.toFixed(2)} Bs/$`
-            : `Último BCV hábil (${res.effectiveDate}): ${res.rate.toFixed(2)} Bs/$`
+            ? `BCV oficial (${res.effectiveDate}): ${rateFormatted} Bs/$`
+            : `Último BCV hábil (${res.effectiveDate}): ${rateFormatted} Bs/$`
         );
       } else {
         setBcvStatusNote('No se pudo obtener BCV en línea; usa la tasa manual.');
       }
     } catch {
-      setBcvStatusNote('Error consultando tasa BCV.');
+      if (reqId === bcvRequestSeqRef.current) {
+        setBcvStatusNote('Error consultando tasa BCV.');
+      }
     } finally {
-      setIsFetchingBcv(false);
+      if (reqId === bcvRequestSeqRef.current) {
+        setIsFetchingBcv(false);
+      }
     }
+  };
+
+  const handleFechaPagoChange = (nextDate: string) => {
+    setFechaPago(nextDate);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+      void lookupBcvForDate(nextDate, false);
+    }
+  };
+
+  const handleConsultarBcvFecha = async () => {
+    await lookupBcvForDate(fechaPago || todayIso, true);
   };
 
   const handleAplicarFraccion = () => {
@@ -1085,7 +1106,7 @@ export default function TabPagosEspecialesNomina({
                 <input
                   type="date"
                   value={fechaPago}
-                  onChange={(e) => setFechaPago(e.target.value)}
+                  onChange={(e) => handleFechaPagoChange(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
                 />
               </div>
