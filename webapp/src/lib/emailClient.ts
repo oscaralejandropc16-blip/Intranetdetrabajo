@@ -1,11 +1,110 @@
 import { getAuthHeaders } from './supabase';
 import { generarReciboNominaBlob } from './pdfExportNomina';
 import {
+  KNOWN_USERS_DIR,
+  normalizeName,
+  supabaseGetPlantillaNomina,
+  supabaseGetSystemUsers,
+  type SystemUser
+} from './supabaseAdapter';
+import {
   getReciboNominaTitulo,
   getReciboPeriodoTexto,
   isPagoEspecialRecibo,
+  type PlantillaEmpleadoNomina,
   type ReciboNomina
 } from '../types/nomina';
+import type { MetodoPagoGasto, RelacionGastos } from '../types/gastos';
+
+const EMAIL_BASIC_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const LEGACY_PLACEHOLDER_EMAILS = new Set(['castillo@romanydelgado.com']);
+
+function isUsableEmail(raw?: string | null): boolean {
+  const clean = String(raw || '').trim().toLowerCase();
+  return EMAIL_BASIC_RE.test(clean) && !LEGACY_PLACEHOLDER_EMAILS.has(clean);
+}
+
+function samePersonNormalized(a?: string | null, b?: string | null): boolean {
+  const na = normalizeName(a);
+  const nb = normalizeName(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  if (na.includes('castillo') && nb.includes('castillo')) return true;
+  const ta = na.split(/\s+/).filter(w => w.length >= 3);
+  const tb = nb.split(/\s+/).filter(w => w.length >= 3);
+  if (ta.length === 0 || tb.length === 0) return false;
+  const [shortT, longSet] = ta.length <= tb.length ? [ta, new Set(tb)] : [tb, new Set(ta)];
+  return shortT.length >= 2 && shortT.every(w => longSet.has(w));
+}
+
+export async function resolveEmployeeEmailAddress(params: {
+  explicitEmail?: string | null;
+  nombre?: string | null;
+  cedula?: string | null;
+  plantillaPersonal?: PlantillaEmpleadoNomina[];
+  systemUsers?: SystemUser[];
+}): Promise<string> {
+  const direct = String(params.explicitEmail || '').trim();
+  if (isUsableEmail(direct)) return direct;
+
+  const targetCedula = String(params.cedula || '').replace(/\D/g, '');
+  let plantilla = params.plantillaPersonal;
+  if (!plantilla || plantilla.length === 0) {
+    try {
+      plantilla = await supabaseGetPlantillaNomina();
+    } catch {
+      plantilla = [];
+    }
+  }
+
+  const empMatch = (plantilla || []).find(p => {
+    const pCed = String(p.cedula || '').replace(/\D/g, '');
+    if (targetCedula && pCed && pCed === targetCedula) return true;
+    return samePersonNormalized(p.nombre, params.nombre);
+  });
+  if (isUsableEmail(empMatch?.email)) return String(empMatch?.email).trim();
+
+  let sysUsers = params.systemUsers;
+  if (!sysUsers || sysUsers.length === 0) {
+    try {
+      sysUsers = await supabaseGetSystemUsers();
+    } catch {
+      sysUsers = [];
+    }
+  }
+  const sysMatch = (sysUsers || []).find(u => samePersonNormalized(u.fullName, params.nombre) || samePersonNormalized(u.username, params.nombre));
+  if (isUsableEmail(sysMatch?.email)) return String(sysMatch?.email).trim();
+
+  const knownKey = normalizeName(params.nombre);
+  const knownDirect = KNOWN_USERS_DIR[knownKey];
+  if (isUsableEmail(knownDirect?.email)) return knownDirect.email;
+
+  return EMAIL_BASIC_RE.test(direct) ? direct : '';
+}
+
+async function sendEmailApiRequest(payload: {
+  to: string | string[];
+  subject: string;
+  text: string;
+  html: string;
+  attachment?: { filename: string; contentBase64: string; contentType: string };
+}): Promise<{ ok: boolean; data?: any; errorCode?: string; errorMessage?: string }> {
+  const response = await fetch('/api/send-email', {
+    method: 'POST',
+    headers: getAuthHeaders(true),
+    body: JSON.stringify(payload)
+  });
+
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok || json?.error) {
+    return {
+      ok: false,
+      errorCode: json?.error?.code || `HTTP_${response.status}`,
+      errorMessage: json?.error?.message || `Error HTTP ${response.status} al enviar correo.`
+    };
+  }
+  return { ok: true, data: json?.data };
+}
 
 export interface SendReciboEmailResult {
   ok: boolean;
@@ -123,36 +222,31 @@ export async function enviarReciboPorCorreo(recibo: ReciboNomina, destinoEmail: 
     const pdfBase64 = await blobToBase64(blob);
     const { subject, text, html } = buildReciboEmailPayload(recibo);
 
-    const response = await fetch('/api/send-email', {
-      method: 'POST',
-      headers: getAuthHeaders(true),
-      body: JSON.stringify({
-        to: destinoEmail.trim(),
-        subject,
-        text,
-        html,
-        attachment: {
-          filename: fileName,
-          contentBase64: pdfBase64,
-          contentType: 'application/pdf'
-        }
-      })
+    const apiRes = await sendEmailApiRequest({
+      to: destinoEmail.trim(),
+      subject,
+      text,
+      html,
+      attachment: {
+        filename: fileName,
+        contentBase64: pdfBase64,
+        contentType: 'application/pdf'
+      }
     });
 
-    const json = await response.json().catch(() => ({}));
-    if (!response.ok || json?.error) {
+    if (!apiRes.ok) {
       return {
         ok: false,
-        errorCode: json?.error?.code || `HTTP_${response.status}`,
-        errorMessage: json?.error?.message || `Error HTTP ${response.status} al enviar correo.`
+        errorCode: apiRes.errorCode,
+        errorMessage: apiRes.errorMessage
       };
     }
 
     return {
       ok: true,
-      provider: json?.data?.provider,
-      from: json?.data?.from,
-      to: json?.data?.to || destinoEmail.trim()
+      provider: apiRes.data?.provider,
+      from: apiRes.data?.from,
+      to: apiRes.data?.to || destinoEmail.trim()
     };
   } catch (err: any) {
     return {
@@ -231,40 +325,137 @@ export async function enviarComunicadoPorCorreo(params: {
 }): Promise<SendComunicadoEmailResult> {
   try {
     const { subject, text, html } = buildComunicadoEmailPayload(params);
-    const response = await fetch('/api/send-email', {
-      method: 'POST',
-      headers: getAuthHeaders(true),
-      body: JSON.stringify({
-        to: params.recipients,
-        subject,
-        text,
-        html
-      })
+    const apiRes = await sendEmailApiRequest({
+      to: params.recipients,
+      subject,
+      text,
+      html
     });
 
-    const json = await response.json().catch(() => ({}));
-    if (!response.ok || json?.error) {
+    if (!apiRes.ok) {
       return {
         ok: false,
         sent: [],
         failed: [],
-        errorCode: json?.error?.code || `HTTP_${response.status}`,
-        errorMessage: json?.error?.message || `Error HTTP ${response.status} al enviar comunicado.`
+        errorCode: apiRes.errorCode,
+        errorMessage: apiRes.errorMessage
       };
     }
 
     return {
       ok: true,
-      provider: json?.data?.provider,
-      from: json?.data?.from,
-      sent: Array.isArray(json?.data?.sent) ? json.data.sent : [],
-      failed: Array.isArray(json?.data?.failed) ? json.data.failed : []
+      provider: apiRes.data?.provider,
+      from: apiRes.data?.from,
+      sent: Array.isArray(apiRes.data?.sent) ? apiRes.data.sent : [],
+      failed: Array.isArray(apiRes.data?.failed) ? apiRes.data.failed : []
     };
   } catch (err: any) {
     return {
       ok: false,
       sent: [],
       failed: [],
+      errorCode: 'NETWORK_ERROR',
+      errorMessage: err?.message || 'No se pudo conectar con el servidor de correo.'
+    };
+  }
+}
+
+export async function enviarConfirmacionGastoPorCorreo(params: {
+  relacion: RelacionGastos;
+  metodoPago: MetodoPagoGasto;
+  referenciaPago?: string;
+  fechaPago?: string;
+  comentario?: string;
+  destinoEmail: string;
+}): Promise<SendReciboEmailResult> {
+  try {
+    const { relacion, metodoPago, referenciaPago, fechaPago, comentario, destinoEmail } = params;
+    const totalUsd = Number(relacion.totalUsd || 0).toFixed(2);
+    const totalBs = Number(relacion.totalVes || 0).toLocaleString('es-VE', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+    const titulo = String(relacion.titulo || `Relación de Gastos (${relacion.periodo})`).trim();
+    const fechaTxt = String(fechaPago || new Date().toISOString().split('T')[0]).trim();
+    const refTxt = String(referenciaPago || '').trim();
+    const obsTxt = String(comentario || '').trim();
+
+    const subject = `Reembolso Pagado: ${titulo} • Román & Delgado`;
+    const text = [
+      'ROMÁN & DELGADO C.A. — ADMINISTRACIÓN',
+      `CONFIRMACIÓN DE PAGO / REEMBOLSO DE GASTOS`,
+      '',
+      `Estimado(a) ${relacion.empleado}:`,
+      `Le confirmamos que su relación de gastos "${titulo}" ha sido liquidada y pagada:`,
+      `- Monto Total: Bs. ${totalBs} (Ref. $ ${totalUsd} USD)`,
+      `- Vía de Pago: ${metodoPago}${refTxt ? ` • Ref: ${refTxt}` : ''}`,
+      `- Fecha de Liquidación: ${fechaTxt}`,
+      ...(obsTxt ? [`- Nota de Administración: ${obsTxt}`] : []),
+      '',
+      'Puede consultar el detalle completo ingresando al módulo Gastos & Reembolsos en KANT.',
+      'Atentamente, Administración — Román & Delgado C.A.'
+    ].join('\n');
+
+    const html = `
+      <div style="font-family: Arial, Helvetica, sans-serif; max-width: 580px; margin: 0 auto; color: #111827; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden;">
+        <div style="background: #111827; color: #ffffff; padding: 18px 22px;">
+          <div style="font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: #cbd5e1;">Román &amp; Delgado C.A. • Confirmación de Pago</div>
+          <h2 style="margin: 6px 0 0; font-size: 17px;">Reembolso de Gastos Liquidado</h2>
+        </div>
+        <div style="padding: 20px 22px; font-size: 13px; line-height: 1.55;">
+          <p style="margin-top: 0;">Estimado(a) <strong>${escapeHtml(relacion.empleado)}</strong>,</p>
+          <p>Le informamos que se ha procesado el pago de su relación de gastos <strong>${escapeHtml(titulo)}</strong>:</p>
+          <table style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 12.5px;">
+            <tr>
+              <td style="padding: 8px 10px; border: 1px solid #e5e7eb; background: #f9fafb; color: #4b5563; width: 38%;">Concepto</td>
+              <td style="padding: 8px 10px; border: 1px solid #e5e7eb; font-weight: bold;">${escapeHtml(titulo)}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 10px; border: 1px solid #e5e7eb; background: #f9fafb; color: #4b5563;">Monto Liquidado</td>
+              <td style="padding: 8px 10px; border: 1px solid #e5e7eb; font-weight: bold;">Bs. ${escapeHtml(totalBs)} <span style="color: #6b7280; font-weight: normal;">(Ref. $ ${escapeHtml(totalUsd)} USD)</span></td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 10px; border: 1px solid #e5e7eb; background: #f9fafb; color: #4b5563;">Forma de Pago</td>
+              <td style="padding: 8px 10px; border: 1px solid #e5e7eb;">${escapeHtml(metodoPago)}${refTxt ? ` • Ref: ${escapeHtml(refTxt)}` : ''}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 10px; border: 1px solid #e5e7eb; background: #f9fafb; color: #4b5563;">Fecha de Pago</td>
+              <td style="padding: 8px 10px; border: 1px solid #e5e7eb;">${escapeHtml(fechaTxt)}</td>
+            </tr>
+            ${obsTxt ? `
+            <tr>
+              <td style="padding: 8px 10px; border: 1px solid #e5e7eb; background: #f9fafb; color: #4b5563;">Observación</td>
+              <td style="padding: 8px 10px; border: 1px solid #e5e7eb;">${escapeHtml(obsTxt)}</td>
+            </tr>` : ''}
+          </table>
+          <p style="margin-bottom: 0; color: #4b5563; font-size: 12px;">El comprobante y detalle permanecen disponibles en el módulo Gastos &amp; Reembolsos de KANT.</p>
+        </div>
+      </div>
+    `.trim();
+
+    const apiRes = await sendEmailApiRequest({
+      to: destinoEmail.trim(),
+      subject,
+      text,
+      html
+    });
+    if (!apiRes.ok) {
+      return {
+        ok: false,
+        errorCode: apiRes.errorCode,
+        errorMessage: apiRes.errorMessage
+      };
+    }
+
+    return {
+      ok: true,
+      provider: apiRes.data?.provider,
+      from: apiRes.data?.from,
+      to: apiRes.data?.to || destinoEmail.trim()
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
       errorCode: 'NETWORK_ERROR',
       errorMessage: err?.message || 'No se pudo conectar con el servidor de correo.'
     };

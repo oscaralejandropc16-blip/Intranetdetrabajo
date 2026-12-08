@@ -267,7 +267,7 @@ export default function TabPagosEspecialesNomina({
   const [captureNombre, setCaptureNombre] = useState<string>('');
   const [isCompressingCapture, setIsCompressingCapture] = useState<boolean>(false);
   const [autoOpenWhatsApp, setAutoOpenWhatsApp] = useState<boolean>(false);
-  const [autoSendEmail, setAutoSendEmail] = useState<boolean>(false);
+  const [autoSendEmail, setAutoSendEmail] = useState<boolean>(true);
   const [formError, setFormError] = useState<string>('');
 
   // Filtros del historial inferior de pagos especiales
@@ -1175,7 +1175,7 @@ export default function TabPagosEspecialesNomina({
                   onChange={(e) => setAutoSendEmail(e.target.checked)}
                   className="w-4 h-4 rounded border-slate-300 text-sky-600"
                 />
-                <span>Enviar comprobante PDF automáticamente al correo electrónico del beneficiario</span>
+                <span>Enviar comprobante PDF automáticamente por correo (desde asistente@romanydelgado.com)</span>
               </label>
             </div>
           </div>

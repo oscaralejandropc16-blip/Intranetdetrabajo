@@ -9,7 +9,7 @@ import {
   Building2, Smartphone, MessageCircle, Mail, Info, FileDown,
   FolderGit2, ChevronLeft, ChevronRight, Loader2
 } from 'lucide-react';
-import { enviarReciboPorCorreo } from '../../lib/emailClient';
+import { enviarReciboPorCorreo, resolveEmployeeEmailAddress } from '../../lib/emailClient';
 import TabPagosEspecialesNomina from './TabPagosEspecialesNomina';
 import {
   type ReciboNomina,
@@ -112,8 +112,14 @@ export default function ModuloNominaJefatura() {
   const [editingInlineCuenta, setEditingInlineCuenta] = useState<boolean>(false);
   const [inlineCuentaVal, setInlineCuentaVal] = useState<string>('');
   const [notificacionModal, setNotificacionModal] = useState<ReciboNomina | null>(null);
+  const [autoEmailNotice, setAutoEmailNotice] = useState<{
+    status: 'sent' | 'failed' | 'missing_email' | 'disabled';
+    email?: string;
+    from?: string;
+    errorMessage?: string;
+  } | null>(null);
   const [autoOpenWhatsApp, setAutoOpenWhatsApp] = useState<boolean>(true);
-  const [autoSendEmail, setAutoSendEmail] = useState<boolean>(false);
+  const [autoSendEmail, setAutoSendEmail] = useState<boolean>(true);
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
 
   // Alerta del sistema
@@ -706,7 +712,7 @@ export default function ModuloNominaJefatura() {
     await persistReciboPagado(reciboPagado, autoOpenWhatsApp, autoSendEmail);
   };
 
-  async function persistReciboPagado(reciboPagado: ReciboNomina, shouldAutoWhatsApp = false, shouldAutoEmail = false): Promise<boolean> {
+  async function persistReciboPagado(reciboPagado: ReciboNomina, shouldAutoWhatsApp = false, shouldAutoEmail = true): Promise<boolean> {
     // Actualización optimista inmediata en estado para que pase a PAGADO al instante sin colisionar pagos especiales con quincenas
     setRecibos(prev => {
       const filtered = prev.filter(r => {
@@ -733,22 +739,37 @@ export default function ModuloNominaJefatura() {
       // 2. Generar y descargar el PDF oficial inmediatamente
       await exportarReciboNominaPDF(reciboPagado);
 
-      // 3. Envío automático de PDF por correo si está activado y el trabajador tiene email registrado
+      // 3. Envío automático de PDF por correo desde asistente@romanydelgado.com
+      let nextEmailNotice: {
+        status: 'sent' | 'failed' | 'missing_email' | 'disabled';
+        email?: string;
+        from?: string;
+        errorMessage?: string;
+      } = { status: 'disabled' };
+
       if (shouldAutoEmail) {
-        const empMatch = plantillaPersonal.find(p =>
-          p.nombre.toLowerCase().trim() === reciboPagado.empleadoNombre.toLowerCase().trim() ||
-          (p.cedula && reciboPagado.cedula && p.cedula.trim() === reciboPagado.cedula.trim())
-        );
-        const targetEmail = (reciboPagado.empleadoEmail || empMatch?.email || '').trim();
-        if (targetEmail) {
+        const targetEmail = await resolveEmployeeEmailAddress({
+          explicitEmail: reciboPagado.empleadoEmail,
+          nombre: reciboPagado.empleadoNombre,
+          cedula: reciboPagado.cedula,
+          plantillaPersonal
+        });
+        if (!targetEmail) {
+          nextEmailNotice = { status: 'missing_email' };
+        } else {
           const emailRes = await enviarReciboPorCorreo(reciboPagado, targetEmail);
-          if (!emailRes.ok) {
-            setSystemAlert({
-              isOpen: true,
-              type: 'warning',
-              title: 'Recibo Guardado (Correo Pendiente)',
-              message: `El recibo ${reciboPagado.numeroRecibo} se guardó correctamente, pero no se pudo enviar por correo a ${targetEmail}: ${emailRes.errorMessage || 'revisa las credenciales en Vercel.'}`
-            });
+          if (emailRes.ok) {
+            nextEmailNotice = {
+              status: 'sent',
+              email: emailRes.to || targetEmail,
+              from: emailRes.from || 'asistente@romanydelgado.com'
+            };
+          } else {
+            nextEmailNotice = {
+              status: 'failed',
+              email: targetEmail,
+              errorMessage: emailRes.errorMessage || 'No se pudo autenticar o enviar por correo.'
+            };
           }
         }
       }
@@ -766,7 +787,8 @@ export default function ModuloNominaJefatura() {
         setEditingRecibo(null);
       }
 
-      // 6. Abrir modal interactivo para enviar por WhatsApp o Correo con 1 clic
+      // 6. Abrir modal interactivo mostrando estado de correo automático y opciones rápidas
+      setAutoEmailNotice(nextEmailNotice);
       setNotificacionModal(reciboPagado);
       return true;
     } catch (err: any) {
@@ -898,13 +920,14 @@ Jefatura — Román & Delgado`;
     window.open(`https://wa.me/${finalPhone}?text=${text}`, '_blank');
   };
 
-  // Enviar comprobante oficial PDF directamente al correo del empleado desde @romanydelgado.com
+  // Enviar comprobante oficial PDF directamente al correo del empleado desde asistente@romanydelgado.com
   const handleEnviarEmail = async (recibo: ReciboNomina) => {
-    const empItem = plantillaPersonal.find(p =>
-      p.nombre.toLowerCase().trim() === recibo.empleadoNombre.toLowerCase().trim() ||
-      (p.cedula && recibo.cedula && p.cedula.trim() === recibo.cedula.trim())
-    );
-    let email = (recibo.empleadoEmail || empItem?.email || '').trim();
+    let email = await resolveEmployeeEmailAddress({
+      explicitEmail: recibo.empleadoEmail,
+      nombre: recibo.empleadoNombre,
+      cedula: recibo.cedula,
+      plantillaPersonal
+    });
     if (!email) {
       const inputEmail = window.prompt(`Ingresa el correo electrónico de ${recibo.empleadoNombre} para enviarle el recibo PDF:`);
       if (!inputEmail || !inputEmail.trim()) return;
@@ -915,6 +938,13 @@ Jefatura — Román & Delgado`;
     try {
       const result = await enviarReciboPorCorreo(recibo, email);
       if (result.ok) {
+        if (notificacionModal?.id === recibo.id) {
+          setAutoEmailNotice({
+            status: 'sent',
+            email: result.to || email,
+            from: result.from || 'asistente@romanydelgado.com'
+          });
+        }
         setSystemAlert({
           isOpen: true,
           type: 'success',
@@ -922,6 +952,13 @@ Jefatura — Román & Delgado`;
           message: `Se envió el comprobante ${recibo.numeroRecibo} en formato PDF a ${result.to}${result.from ? ` desde ${result.from}` : ''}.`
         });
       } else {
+        if (notificacionModal?.id === recibo.id) {
+          setAutoEmailNotice({
+            status: 'failed',
+            email,
+            errorMessage: result.errorMessage || 'Ocurrió un error al intentar enviar el correo.'
+          });
+        }
         setSystemAlert({
           isOpen: true,
           type: result.errorCode === 'EMAIL_NOT_CONFIGURED' ? 'warning' : 'error',
@@ -3303,7 +3340,7 @@ Lo que se mantendrá 100% seguro e intacto:
                                     />
                                     <span className="text-[11px] font-bold text-sky-800 flex items-center gap-1.5">
                                       <Mail className="w-3.5 h-3.5 text-sky-600" />
-                                      Enviar PDF al correo
+                                      Enviar PDF automático al correo
                                     </span>
                                   </label>
                                 </div>
@@ -3818,6 +3855,36 @@ Lo que se mantendrá 100% seguro e intacto:
                                                               )}
                                                             </div>
 
+                                                            {autoEmailNotice?.status === 'sent' && (
+                                                              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-[11px] text-emerald-900 flex items-start gap-2 leading-relaxed">
+                                                                <Mail className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                                                                <div>
+                                                                  <strong className="block font-extrabold text-emerald-950">Correo enviado automáticamente</strong>
+                                                                  El recibo en PDF se envió a <strong>{autoEmailNotice.email}</strong> desde <strong>{autoEmailNotice.from || 'asistente@romanydelgado.com'}</strong>.
+                                                                </div>
+                                                              </div>
+                                                            )}
+
+                                                            {autoEmailNotice?.status === 'missing_email' && (
+                                                              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-[11px] text-amber-900 flex items-start gap-2 leading-relaxed">
+                                                                <Mail className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                                                <div>
+                                                                  <strong className="block font-extrabold text-amber-950">Falta correo del trabajador</strong>
+                                                                  No hay correo registrado en su ficha. Pulsa el botón de abajo para escribirlo y enviárselo ahora.
+                                                                </div>
+                                                              </div>
+                                                            )}
+
+                                                            {autoEmailNotice?.status === 'failed' && (
+                                                              <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 text-[11px] text-rose-900 flex items-start gap-2 leading-relaxed">
+                                                                <Mail className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                                                                <div>
+                                                                  <strong className="block font-extrabold text-rose-950">Correo automático pendiente ({autoEmailNotice.email})</strong>
+                                                                  {autoEmailNotice.errorMessage || 'Revisa la configuración de asistente@romanydelgado.com en Vercel.'}
+                                                                </div>
+                                                              </div>
+                                                            )}
+
                                                             <div className="bg-blue-50 border border-blue-200/80 rounded-2xl p-3 text-[11px] text-blue-900 flex items-start gap-2.5 leading-relaxed">
                                                               <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                                                               <div>
@@ -3858,7 +3925,9 @@ Lo que se mantendrá 100% seguro e intacto:
                                                                 <span>
                                                                   {sendingEmailId === notificacionModal.id
                                                                     ? 'Enviando recibo PDF al correo...'
-                                                                    : 'Enviar Recibo PDF al Correo del Trabajador'}
+                                                                    : autoEmailNotice?.status === 'sent'
+                                                                      ? 'Reenviar Recibo PDF por Correo'
+                                                                      : 'Enviar Recibo PDF al Correo del Trabajador'}
                                                                 </span>
                                                               </button>
                                                             </div>

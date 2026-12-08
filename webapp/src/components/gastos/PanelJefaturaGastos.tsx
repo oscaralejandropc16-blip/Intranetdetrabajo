@@ -3,11 +3,12 @@ import {
   CheckCircle2, Clock, Search, 
   Download, Eye, AlertCircle, X, ChevronDown, ChevronUp,
   Receipt, User, RefreshCw, Send, Trash2, RotateCcw, ExternalLink,
-  ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight
+  ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Mail
 } from 'lucide-react';
 import { format, isWithinInterval, startOfWeek, endOfWeek, subWeeks, startOfMonth, endOfMonth } from 'date-fns';
 import type { RelacionGastos, MetodoPagoGasto } from '../../types/gastos';
 import { submitToServer } from '../../lib/api';
+import { enviarConfirmacionGastoPorCorreo, resolveEmployeeEmailAddress } from '../../lib/emailClient';
 import { exportarRelacionGastosPDF } from './pdfExportGastos';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 
@@ -62,13 +63,15 @@ export default function PanelJefaturaGastos({
     referenciaPago: string;
     fechaPago: string;
     comentario: string;
+    autoSendEmail: boolean;
   }>({
     isOpen: false,
     relacion: null,
     metodoPago: 'Pago Móvil',
     referenciaPago: '',
     fechaPago: format(new Date(), 'yyyy-MM-dd'),
-    comentario: ''
+    comentario: '',
+    autoSendEmail: true
   });
 
   const [rechazoModal, setRechazoModal] = useState<{
@@ -201,7 +204,8 @@ export default function PanelJefaturaGastos({
       metodoPago: 'Pago Móvil',
       referenciaPago: '',
       fechaPago: format(new Date(), 'yyyy-MM-dd'),
-      comentario: ''
+      comentario: '',
+      autoSendEmail: true
     });
   };
 
@@ -217,12 +221,35 @@ export default function PanelJefaturaGastos({
         comentariosJefatura: pagoModal.comentario
       });
 
+      let emailStatusLine = '';
+      if (pagoModal.autoSendEmail) {
+        const targetEmail = await resolveEmployeeEmailAddress({
+          explicitEmail: pagoModal.relacion.empleadoEmail,
+          nombre: pagoModal.relacion.empleado
+        });
+        if (targetEmail) {
+          const emailRes = await enviarConfirmacionGastoPorCorreo({
+            relacion: pagoModal.relacion,
+            metodoPago: pagoModal.metodoPago,
+            referenciaPago: pagoModal.referenciaPago,
+            fechaPago: pagoModal.fechaPago,
+            comentario: pagoModal.comentario,
+            destinoEmail: targetEmail
+          });
+          emailStatusLine = emailRes.ok
+            ? `\n\nCorreo de confirmación enviado automáticamente a ${emailRes.to || targetEmail} desde ${emailRes.from || 'asistente@romanydelgado.com'}.`
+            : `\n\nAviso de correo: el gasto quedó pagado, pero no se pudo enviar el aviso a ${targetEmail} (${emailRes.errorMessage || 'error SMTP'}).`;
+        } else {
+          emailStatusLine = '\n\nAviso de correo: no se encontró un correo electrónico registrado para este colaborador.';
+        }
+      }
+
       setPagoModal(prev => ({ ...prev, isOpen: false }));
       setSystemAlert({
         isOpen: true,
         type: 'success',
         title: '¡Gasto Liquidado y Pagado!',
-        message: `La relación de gastos de ${pagoModal.relacion.empleado} ha sido marcada como PAGADA exitosamente.`
+        message: `La relación de gastos de ${pagoModal.relacion.empleado} ha sido marcada como PAGADA exitosamente.${emailStatusLine}`
       });
       onRefresh();
     } catch (err: any) {
@@ -454,6 +481,17 @@ export default function PanelJefaturaGastos({
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 font-medium text-slate-800 outline-none resize-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                 />
               </div>
+
+              <label className="flex items-center gap-2 pt-1 text-[11px] font-bold text-sky-800 bg-sky-50 border border-sky-200 px-3 py-2 rounded-xl cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={pagoModal.autoSendEmail}
+                  onChange={(e) => setPagoModal(prev => ({ ...prev, autoSendEmail: e.target.checked }))}
+                  className="w-4 h-4 rounded text-sky-600 border-slate-300 cursor-pointer shrink-0"
+                />
+                <Mail className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                <span>Notificar pago por correo automático (asistente@romanydelgado.com)</span>
+              </label>
             </div>
 
             <div className="flex gap-2 pt-2">
