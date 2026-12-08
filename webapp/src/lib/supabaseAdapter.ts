@@ -94,7 +94,7 @@ export const checkIsJefatura = (nameOrEmail?: string | null, flag?: boolean): bo
   const lower = normalizeName(nameOrEmail);
 
   // Empleados que JAMÁS deben ser jefatura / admin
-  const employees = ['carmen', 'carmen luisa', 'abgcarmendelgado', 'mariela', 'mariela isabel', 'hector', 'david', 'davidmoya', 'doris', 'dorisrangel', 'castillo', 'castillo l'];
+  const employees = ['carmen', 'carmen luisa', 'abgcarmendelgado', 'mariela', 'mariela isabel', 'hector', 'david', 'davidmoya', 'doris', 'dorisrangel', 'castillo', 'castillo l', 'luis castillo', 'luis alejandro castillo', 'lcastillog711'];
   if (employees.some(e => lower === e || lower.startsWith(e) || lower.includes(e))) {
     return false;
   }
@@ -351,20 +351,44 @@ export const KNOWN_USERS_DIR: Record<string, { email: string; displayName: strin
     department: 'Contabilidad'
   },
   'castillo': {
-    email: 'castillo@romanydelgado.com',
-    displayName: 'Castillo L',
+    email: 'lcastillog711@gmail.com',
+    displayName: 'Luis Alejandro Castillo García',
     role: 'empleado',
     department: 'Legal'
   },
   'castillo l': {
-    email: 'castillo@romanydelgado.com',
-    displayName: 'Castillo L',
+    email: 'lcastillog711@gmail.com',
+    displayName: 'Luis Alejandro Castillo García',
     role: 'empleado',
     department: 'Legal'
   },
   'castillo@romanydelgado.com': {
-    email: 'castillo@romanydelgado.com',
-    displayName: 'Castillo L',
+    email: 'lcastillog711@gmail.com',
+    displayName: 'Luis Alejandro Castillo García',
+    role: 'empleado',
+    department: 'Legal'
+  },
+  'luis castillo': {
+    email: 'lcastillog711@gmail.com',
+    displayName: 'Luis Alejandro Castillo García',
+    role: 'empleado',
+    department: 'Legal'
+  },
+  'luis alejandro castillo': {
+    email: 'lcastillog711@gmail.com',
+    displayName: 'Luis Alejandro Castillo García',
+    role: 'empleado',
+    department: 'Legal'
+  },
+  'luis alejandro castillo garcia': {
+    email: 'lcastillog711@gmail.com',
+    displayName: 'Luis Alejandro Castillo García',
+    role: 'empleado',
+    department: 'Legal'
+  },
+  'lcastillog711@gmail.com': {
+    email: 'lcastillog711@gmail.com',
+    displayName: 'Luis Alejandro Castillo García',
     role: 'empleado',
     department: 'Legal'
   }
@@ -392,11 +416,12 @@ export function getUserDepartment(nameOrEmail?: string | null): 'Legal' | 'Marke
     return KNOWN_USERS_DIR[clean].department!;
   }
   
+  if (clean.includes('castillo') || clean.includes('lcastillog711')) return 'Legal';
   if (clean.includes('david') || clean.includes('moya') || clean.includes('market')) return 'Marketing';
   if (clean.includes('doris') || clean.includes('rangel') || clean.includes('mantenimiento') || clean.includes('servicio')) return 'Servicios Generales';
   if (clean.includes('martin') || clean.includes('martindelgado') || clean.includes('contab') || clean.includes('finanza')) return 'Contabilidad';
   if (clean.includes('oscar') || clean.includes('sistemas') || clean.includes('tecnolog')) return 'Sistemas';
-  if (clean.includes('victor') || clean.includes('luis') || clean.includes('jefatura') || clean.includes('admin')) return 'Administración';
+  if (clean.includes('victor') || (clean.includes('luis') && !clean.includes('carmen')) || clean.includes('jefatura') || clean.includes('admin')) return 'Administración';
   
   return 'Legal';
 }
@@ -626,7 +651,7 @@ export async function supabaseClockIn(data?: any): Promise<any> {
 export function normalizeSupervisorName(supervisor?: string, date?: string): string {
   const s = (supervisor || '').trim().toLowerCase();
   if (s.includes('victor') || s.includes('román') || s.includes('roman')) return 'Víctor Román';
-  if (s.includes('luis') || s.includes('delgado')) return 'Luis Delgado';
+  if ((s.includes('luis') || s.includes('delgado')) && !s.includes('castillo') && !s.includes('carmen') && !s.includes('martin')) return 'Luis Delgado';
 
   // Si dice Jefatura o viene genérico, identificar con precisión por fecha histórica:
   if (date) {
@@ -930,12 +955,14 @@ function buildBitacoraUserFilters(cleanFilter: string): any[] {
   if (!cleanFilter) return [];
   if (cleanFilter.includes('mariela')) return [{ type: 'ilike', col: 'user_name', val: '%mariela%' }];
   if (cleanFilter.includes('carmen')) return [{ type: 'ilike', col: 'user_name', val: '%carmen%' }];
+  if (cleanFilter.includes('castillo')) return [{ type: 'ilike', col: 'user_name', val: '%castillo%' }];
   if (cleanFilter.includes('hector')) return [{ type: 'ilike', col: 'user_name', val: '%hector%' }];
   if (cleanFilter.includes('oscar')) return [{ type: 'ilike', col: 'user_name', val: '%oscar%' }];
   if (cleanFilter.includes('luis')) {
     return [
       { type: 'ilike', col: 'user_name', val: '%luis%' },
       { type: 'not', col: 'user_name', op: 'ilike', val: '%carmen%' },
+      { type: 'not', col: 'user_name', op: 'ilike', val: '%castillo%' },
     ];
   }
   if (cleanFilter.includes('victor') || cleanFilter.includes('víctor')) return [{ type: 'ilike', col: 'user_name', val: '%victor%' }];
@@ -963,12 +990,14 @@ export async function supabaseGetBitacoras(userFilter?: string): Promise<any[]> 
         query = query.ilike('user_name', '%mariela%');
       } else if (cleanFilter.includes('carmen')) {
         query = query.ilike('user_name', '%carmen%');
+      } else if (cleanFilter.includes('castillo')) {
+        query = query.ilike('user_name', '%castillo%');
       } else if (cleanFilter.includes('hector')) {
         query = query.ilike('user_name', '%hector%');
       } else if (cleanFilter.includes('oscar')) {
         query = query.ilike('user_name', '%oscar%');
       } else if (cleanFilter.includes('luis')) {
-        query = query.ilike('user_name', '%luis%').not('user_name', 'ilike', '%carmen%');
+        query = query.ilike('user_name', '%luis%').not('user_name', 'ilike', '%carmen%').not('user_name', 'ilike', '%castillo%');
       } else if (cleanFilter.includes('victor') || cleanFilter.includes('víctor')) {
         query = query.ilike('user_name', '%victor%');
       } else {
@@ -1120,6 +1149,7 @@ export async function supabaseSubmitBitacora(params: Record<string, any>): Promi
   let userKeyword = cleanCurrent;
   if (cleanCurrent.includes('mariela')) userKeyword = 'mariela';
   else if (cleanCurrent.includes('carmen')) userKeyword = 'carmen';
+  else if (cleanCurrent.includes('castillo')) userKeyword = 'castillo';
   else if (cleanCurrent.includes('hector')) userKeyword = 'hector';
   else if (cleanCurrent.includes('oscar')) userKeyword = 'oscar';
   else if (cleanCurrent.includes('luis')) userKeyword = 'luis';
@@ -1242,10 +1272,11 @@ function matchesBitacoraUserName(candidateName: string | undefined | null, curre
   const u = (candidateName || '').toLowerCase().trim();
   if (!u || !cleanCur) return false;
   if (cleanCur.includes('carmen')) return u.includes('carmen');
+  if (cleanCur.includes('castillo')) return u.includes('castillo');
   if (cleanCur.includes('mariela')) return u.includes('mariela');
   if (cleanCur.includes('hector')) return u.includes('hector');
   if (cleanCur.includes('oscar')) return u.includes('oscar');
-  if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen');
+  if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen') && !u.includes('castillo');
   if (cleanCur.includes('victor')) return u.includes('victor');
   return u === cleanCur;
 }
@@ -1289,6 +1320,7 @@ export async function supabaseGetDraft(): Promise<any> {
     let userKeyword = cleanCur;
     if (cleanCur.includes('mariela')) userKeyword = 'mariela';
     else if (cleanCur.includes('carmen')) userKeyword = 'carmen';
+    else if (cleanCur.includes('castillo')) userKeyword = 'castillo';
     else if (cleanCur.includes('hector')) userKeyword = 'hector';
     else if (cleanCur.includes('oscar')) userKeyword = 'oscar';
     else if (cleanCur.includes('luis')) userKeyword = 'luis';
@@ -1332,10 +1364,11 @@ export async function supabaseSaveDraft(draftData: any): Promise<any> {
   const alreadySubmitted = (bitacoraRows || []).some(b => {
     const u = (b.user_name || '').toLowerCase().trim();
     if (cleanCur.includes('carmen')) return u.includes('carmen');
+    if (cleanCur.includes('castillo')) return u.includes('castillo');
     if (cleanCur.includes('mariela')) return u.includes('mariela');
     if (cleanCur.includes('hector')) return u.includes('hector');
     if (cleanCur.includes('oscar')) return u.includes('oscar');
-    if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen');
+    if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen') && !u.includes('castillo');
     if (cleanCur.includes('victor')) return u.includes('victor');
     return u === cleanCur;
   });
@@ -1367,6 +1400,7 @@ export async function supabaseSaveDraft(draftData: any): Promise<any> {
   let userKeyword = cleanCur;
   if (cleanCur.includes('mariela')) userKeyword = 'mariela';
   else if (cleanCur.includes('carmen')) userKeyword = 'carmen';
+  else if (cleanCur.includes('castillo')) userKeyword = 'castillo';
   else if (cleanCur.includes('hector')) userKeyword = 'hector';
   else if (cleanCur.includes('oscar')) userKeyword = 'oscar';
   else if (cleanCur.includes('luis')) userKeyword = 'luis';
@@ -1382,10 +1416,11 @@ export async function supabaseSaveDraft(draftData: any): Promise<any> {
   const existingRow = (rows || []).find(r => {
     const u = (r.draft_data?.user || r.draft_data?.user_name || '').toLowerCase().trim();
     if (cleanCur.includes('carmen')) return u.includes('carmen');
+    if (cleanCur.includes('castillo')) return u.includes('castillo');
     if (cleanCur.includes('mariela')) return u.includes('mariela');
     if (cleanCur.includes('hector')) return u.includes('hector');
     if (cleanCur.includes('oscar')) return u.includes('oscar');
-    if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen');
+    if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen') && !u.includes('castillo');
     if (cleanCur.includes('victor')) return u.includes('victor');
     return u === cleanCur;
   });
@@ -2110,6 +2145,7 @@ export async function supabaseGetChatConversations(paramUser?: string): Promise<
       { full_name: 'Victor Roman', role: 'jefatura' },
       { full_name: 'Mariela Isabel', role: 'empleado' },
       { full_name: 'Hector', role: 'empleado' },
+      { full_name: 'Luis Alejandro Castillo García', role: 'empleado' },
       { full_name: 'oscarpc20', role: 'empleado' }
     ];
 
@@ -2135,7 +2171,8 @@ export async function supabaseGetChatConversations(paramUser?: string): Promise<
         const nLower = normalizeName(name);
         if (isDeletedContact(name)) continue;
 
-        if (nLower.includes('luis')) contactsMap.set('luis delgado', { full_name: 'Luis Delgado', role: 'jefatura' });
+        if (nLower.includes('castillo')) contactsMap.set('luis alejandro castillo garcia', { full_name: 'Luis Alejandro Castillo García', role: 'empleado' });
+        else if (nLower.includes('luis') && !nLower.includes('carmen')) contactsMap.set('luis delgado', { full_name: 'Luis Delgado', role: 'jefatura' });
         else if (nLower.includes('victor') || nLower.includes('roman')) contactsMap.set('victor roman', { full_name: 'Victor Roman', role: 'jefatura' });
         else if (nLower.includes('mariela')) contactsMap.set('mariela isabel', { full_name: 'Mariela Isabel', role: 'empleado' });
         else if (nLower.includes('hector')) contactsMap.set('hector', { full_name: 'Hector', role: 'empleado' });
@@ -2282,7 +2319,7 @@ export async function supabaseMarkChatRead(contact?: string, currentUser?: strin
       .eq('leido', false);
 
     if (data && data.length > 0) {
-      const isJefe = normCur.includes('luis') || normCur.includes('delgado') || normCur.includes('roman') || normCur.includes('victor') || localStorage.getItem('rd_is_admin') === 'true';
+      const isJefe = (!normCur.includes('castillo') && !normCur.includes('carmen') && !normCur.includes('martin') && (normCur.includes('luis') || normCur.includes('delgado'))) || normCur.includes('roman') || normCur.includes('victor') || localStorage.getItem('rd_is_admin') === 'true';
 
       const idsToMark = data.filter((m: any) => {
         const sNorm = normalizeName(m.sender_name);
@@ -2869,14 +2906,42 @@ export async function supabaseGetPlantillaNomina(): Promise<PlantillaEmpleadoNom
         if (Array.isArray(parsed) && parsed.length > 0) {
           const seen = new Set<string>();
           const deduped: PlantillaEmpleadoNomina[] = [];
-          for (const w of parsed) {
-            const k = (w.nombre || '').toLowerCase().trim();
-            if (k && !seen.has(k) && !k.includes('juan prueba')) {
+          let mutated = false;
+          for (const rawEmp of parsed) {
+            const w = { ...rawEmp };
+            const nNorm = normalizeName(w.nombre);
+            const eNorm = String(w.email || '').toLowerCase().trim();
+            if (!nNorm || nNorm.includes('juan prueba')) {
+              mutated = true;
+              continue;
+            }
+            if (nNorm.includes('castillo') || eNorm === 'castillo@romanydelgado.com' || eNorm === 'lcastillog711@gmail.com') {
+              const targetEmail = eNorm && eNorm !== 'castillo@romanydelgado.com' ? String(w.email).trim() : 'lcastillog711@gmail.com';
+              if (w.nombre !== 'Luis Alejandro Castillo García' || w.email !== targetEmail || !w.departamento) {
+                mutated = true;
+              }
+              w.nombre = 'Luis Alejandro Castillo García';
+              w.email = targetEmail;
+              w.departamento = w.departamento || 'Legal';
+              w.cargo = w.cargo || 'Abogado adjunto';
+            }
+            const k = w.nombre.toLowerCase().trim();
+            if (k && !seen.has(k)) {
               seen.add(k);
               deduped.push(w);
+            } else if (k && seen.has(k)) {
+              // Fusionar email real si una segunda entrada duplicada lo traía
+              const existingIdx = deduped.findIndex(item => item.nombre.toLowerCase().trim() === k);
+              if (existingIdx >= 0 && (!deduped[existingIdx].email || deduped[existingIdx].email === 'castillo@romanydelgado.com') && w.email) {
+                deduped[existingIdx] = { ...deduped[existingIdx], ...w, nombre: deduped[existingIdx].nombre, email: w.email };
+              }
+              mutated = true;
             }
           }
           localStorage.setItem('rd_nomina_plantilla_personal', JSON.stringify(deduped));
+          if (mutated) {
+            void supabaseSavePlantillaNomina(deduped);
+          }
           return setCachedValue('nomina_plantilla:all', deduped);
         }
       }
@@ -3079,8 +3144,8 @@ export const DEFAULT_SYSTEM_USERS: SystemUser[] = [
   {
     id: 'usr_castillo',
     username: 'castillo',
-    email: 'castillo@romanydelgado.com',
-    fullName: 'Castillo L',
+    email: 'lcastillog711@gmail.com',
+    fullName: 'Luis Alejandro Castillo García',
     role: 'empleado',
     department: 'Legal',
     passwordHash: '123456',
@@ -3105,20 +3170,68 @@ function filterActiveUsersAgainstDeleted(list: SystemUser[], deletedList: Delete
   return list.filter((u: any) => !isUserInDeletedList(u, deletedList));
 }
 
+function isCastilloAccountRecord(u: Partial<SystemUser>): boolean {
+  const uname = String(u?.username || '').toLowerCase().trim();
+  const uemail = String(u?.email || '').toLowerCase().trim();
+  const ufull = normalizeName(u?.fullName);
+  return (
+    uname === 'castillo' ||
+    uemail === 'castillo@romanydelgado.com' ||
+    uemail === 'lcastillog711@gmail.com' ||
+    ufull.includes('castillo')
+  );
+}
+
 function reconcileSystemUsers(list: SystemUser[], deletedList: DeletedSystemUser[]): SystemUser[] {
-  const cleaned = filterActiveUsersAgainstDeleted(list, deletedList);
+  const filtered = filterActiveUsersAgainstDeleted(list, deletedList);
+
+  // Fusionar cualquier duplicado o alias legado de Castillo ("Castillo L" + "Luis Alejandro Castillo García") en un solo usuario
+  const castilloRecords = filtered.filter(isCastilloAccountRecord);
+  const nonCastillo = filtered.filter(u => !isCastilloAccountRecord(u));
+
+  const cleaned: SystemUser[] = [...nonCastillo];
+  if (castilloRecords.length > 0) {
+    const primary = castilloRecords.find(u => u.username.toLowerCase().trim() === 'castillo') || castilloRecords[0];
+    const gmailRecord = castilloRecords.find(
+      u => u.email && !u.email.toLowerCase().includes('castillo@romanydelgado.com')
+    );
+    const resolvedEmail = (gmailRecord?.email || (primary.email && !primary.email.toLowerCase().includes('castillo@romanydelgado.com') ? primary.email : '') || 'lcastillog711@gmail.com').trim();
+    cleaned.push({
+      ...primary,
+      id: primary.id || 'usr_castillo',
+      username: 'castillo',
+      fullName: 'Luis Alejandro Castillo García',
+      email: resolvedEmail,
+      department: 'Legal',
+      role: 'empleado'
+    });
+  }
+
   for (const requiredUsername of ['martindelgado', 'castillo']) {
     const def = DEFAULT_SYSTEM_USERS.find(u => u.username === requiredUsername);
     if (!def || isUserInDeletedList(def, deletedList)) continue;
     const alreadyPresent = cleaned.some(u =>
       u.username.toLowerCase().trim() === def.username ||
-      normalizeName(u.fullName) === normalizeName(def.fullName)
+      normalizeName(u.fullName) === normalizeName(def.fullName) ||
+      (def.username === 'castillo' && isCastilloAccountRecord(u))
     );
     if (!alreadyPresent) {
       cleaned.push(def);
     }
   }
   return cleaned;
+}
+
+function hasSystemUsersChanged(prev: SystemUser[], next: SystemUser[]): boolean {
+  if (prev.length !== next.length) return true;
+  return next.some(
+    (u, i) =>
+      prev[i]?.id !== u.id ||
+      prev[i]?.username !== u.username ||
+      prev[i]?.fullName !== u.fullName ||
+      prev[i]?.email !== u.email ||
+      prev[i]?.department !== u.department
+  );
 }
 
 export async function supabaseGetSystemUsers(forceRemote = false): Promise<SystemUser[]> {
@@ -3137,7 +3250,7 @@ export async function supabaseGetSystemUsers(forceRemote = false): Promise<Syste
             const parsed = JSON.parse(cached);
             if (Array.isArray(parsed) && parsed.length > 0) {
               const reconciled = reconcileSystemUsers(parsed, deletedList);
-              if (reconciled.length !== parsed.length) {
+              if (hasSystemUsersChanged(parsed, reconciled)) {
                 localStorage.setItem('rd_system_users_directory', JSON.stringify(reconciled));
               }
               fetchRemoteSystemUsers(deletedList);
@@ -3160,9 +3273,7 @@ export async function supabaseGetSystemUsers(forceRemote = false): Promise<Syste
           const reconciled = reconcileSystemUsers(parsed, deletedList);
           localStorage.setItem('rd_system_users_directory', JSON.stringify(reconciled));
           lastRemoteSystemUsersFetchAt = Date.now();
-          const changed = reconciled.length !== parsed.length ||
-            reconciled.some((u, i) => parsed[i]?.id !== u.id || parsed[i]?.username !== u.username);
-          if (changed) {
+          if (hasSystemUsersChanged(parsed, reconciled)) {
             supabaseSaveSystemUsers(reconciled);
           }
           return setCachedValue('system_users:all', reconciled);
@@ -3212,7 +3323,7 @@ async function fetchRemoteSystemUsers(deletedList?: DeletedSystemUser[]) {
         const reconciled = reconcileSystemUsers(parsed, del);
         localStorage.setItem('rd_system_users_directory', JSON.stringify(reconciled));
         setCachedValue('system_users:all', reconciled);
-        if (reconciled.length !== parsed.length) {
+        if (hasSystemUsersChanged(parsed, reconciled)) {
           supabaseSaveSystemUsers(reconciled);
         }
       }

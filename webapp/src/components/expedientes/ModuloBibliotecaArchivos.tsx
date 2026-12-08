@@ -319,10 +319,10 @@ function normalizeAuthorDisplay(raw: string): string {
   const lower = clean.toLowerCase();
   if (lower.includes('mariela')) return 'Mariela Isabel';
   if (lower.includes('carmen')) return 'Carmen Luisa';
-  if (lower.includes('castillo')) return 'Castillo L';
+  if (lower.includes('castillo')) return 'Luis Alejandro Castillo García';
   if (lower.includes('hector') || lower.includes('héctor')) return 'Héctor Ramos';
   if (lower.includes('victor') || lower.includes('víctor')) return 'Víctor Román';
-  if (lower.includes('luis') && !lower.includes('carmen')) return 'Luis Delgado';
+  if (lower.includes('luis') && !lower.includes('carmen') && !lower.includes('castillo')) return 'Luis Delgado';
   return clean || 'Empleado';
 }
 

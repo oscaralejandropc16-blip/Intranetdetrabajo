@@ -652,7 +652,7 @@ export default function AdminDashboard() {
         const parsed = JSON.parse(savedLegacy);
         const str = JSON.stringify(parsed).toUpperCase();
         const hasCarmenData = str.includes('WILLIAM BELLO') || str.includes('ALAYETO') || str.includes('DILCIA');
-        if (hasCarmenData && currentBossName.includes('luis')) {
+        if (hasCarmenData && currentBossName.includes('luis') && !currentBossName.includes('castillo')) {
           localStorage.removeItem('rd_jefe_actuaciones');
           localStorage.removeItem('rd_admin_draft_actuaciones');
           return [];
@@ -965,11 +965,11 @@ export default function AdminDashboard() {
       const todayReport = parsedData.find(r => {
         if (r.date !== todayStr) return false;
         const reportUser = (r.user || r.usuario || r.author_name || '').toLowerCase().trim();
-        if (reportUser.includes('carmen') || reportUser.includes('mariela') || reportUser.includes('hector') || reportUser.includes('oscar')) {
+        if (reportUser.includes('carmen') || reportUser.includes('castillo') || reportUser.includes('mariela') || reportUser.includes('hector') || reportUser.includes('oscar')) {
           return false;
         }
-        if (currentLoggedUser.includes('luis')) {
-          return reportUser.includes('luis') && !reportUser.includes('carmen');
+        if (currentLoggedUser.includes('luis') && !currentLoggedUser.includes('castillo')) {
+          return reportUser.includes('luis') && !reportUser.includes('carmen') && !reportUser.includes('castillo');
         }
         if (currentLoggedUser.includes('victor')) {
           return reportUser.includes('victor');
@@ -2637,11 +2637,11 @@ export default function AdminDashboard() {
                   const todayReport = reports.find(r => {
                     if (r.date !== todayStr) return false;
                     const rUser = (r.user || r.usuario || r.author_name || '').toLowerCase().trim();
-                    if (rUser.includes('carmen') || rUser.includes('mariela') || rUser.includes('hector') || rUser.includes('oscar')) {
+                    if (rUser.includes('carmen') || rUser.includes('castillo') || rUser.includes('mariela') || rUser.includes('hector') || rUser.includes('oscar')) {
                       return false;
                     }
-                    if (currentLoggedUser.includes('luis')) {
-                      return rUser.includes('luis') && !rUser.includes('carmen');
+                    if (currentLoggedUser.includes('luis') && !currentLoggedUser.includes('castillo')) {
+                      return rUser.includes('luis') && !rUser.includes('carmen') && !rUser.includes('castillo');
                     }
                     if (currentLoggedUser.includes('victor')) {
                       return rUser.includes('victor');

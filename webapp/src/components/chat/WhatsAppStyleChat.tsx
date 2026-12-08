@@ -65,9 +65,9 @@ export const checkIsFromBoss = (author?: string, role?: string): boolean => {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim();
-  if (clean.includes('carmen') || role === 'empleado') return false;
+  if (clean.includes('carmen') || clean.includes('castillo') || role === 'empleado') return false;
   if (role === 'jefatura' || role === 'admin') return true;
-  return clean.includes('delgado') ||
+  return (clean.includes('delgado') && !clean.includes('martin')) ||
     clean.includes('roman') ||
     clean.includes('jefe') ||
     clean.includes('jefatura') ||

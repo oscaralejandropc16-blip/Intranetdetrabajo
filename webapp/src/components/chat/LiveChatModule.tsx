@@ -74,7 +74,7 @@ interface LiveChatModuleProps {
 // Determinar si un autor/rol corresponde a Jefatura
 export const isUserBoss = (author?: string, role?: string): boolean => {
   const clean = (author || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-  if (clean.includes('carmen') || clean.includes('mariela') || clean.includes('hector') || clean.includes('oscar') || role === 'empleado') return false;
+  if (clean.includes('carmen') || clean.includes('castillo') || clean.includes('mariela') || clean.includes('hector') || clean.includes('oscar') || role === 'empleado') return false;
   if (role === 'jefatura' || role === 'admin') return true;
   return clean.includes('roman') ||
     clean.includes('jefe') ||
@@ -1212,8 +1212,9 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
                   const isMe = !isSystemNotification && (
                     cleanAuthor === cleanCurrent ||
                     (cleanCurrent.includes('victor') && cleanAuthor.includes('victor')) ||
-                    (cleanCurrent.includes('luis') && !cleanCurrent.includes('carmen') && cleanAuthor.includes('luis') && !cleanAuthor.includes('carmen')) ||
+                    (cleanCurrent.includes('luis') && !cleanCurrent.includes('carmen') && !cleanCurrent.includes('castillo') && cleanAuthor.includes('luis') && !cleanAuthor.includes('carmen') && !cleanAuthor.includes('castillo')) ||
                     (cleanCurrent.includes('carmen') && cleanAuthor.includes('carmen')) ||
+                    (cleanCurrent.includes('castillo') && cleanAuthor.includes('castillo')) ||
                     (cleanCurrent.includes('mariela') && cleanAuthor.includes('mariela')) ||
                     (cleanCurrent.includes('hector') && cleanAuthor.includes('hector')) ||
                     (cleanCurrent.includes('oscar') && cleanAuthor.includes('oscar'))

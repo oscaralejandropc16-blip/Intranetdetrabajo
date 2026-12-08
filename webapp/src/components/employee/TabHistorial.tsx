@@ -45,6 +45,9 @@ export default function TabHistorial() {
     if (cleanCurrent.includes('carmen')) {
       return author.includes('carmen');
     }
+    if (cleanCurrent.includes('castillo')) {
+      return author.includes('castillo');
+    }
     if (cleanCurrent.includes('hector')) {
       return author.includes('hector');
     }
@@ -52,7 +55,7 @@ export default function TabHistorial() {
       return author.includes('oscar');
     }
     if (cleanCurrent.includes('luis')) {
-      return author.includes('luis') && !author.includes('carmen');
+      return author.includes('luis') && !author.includes('carmen') && !author.includes('castillo');
     }
     if (cleanCurrent.includes('victor')) {
       return author.includes('victor');
@@ -456,254 +459,254 @@ export default function TabHistorial() {
       <div className="overflow-x-auto rounded-2xl border border-blue-200 shadow-sm bg-white">
         <table className="w-full text-sm text-left border-collapse">
           <thead className="bg-[#dbeafe] text-[#1e3a8a] font-extrabold uppercase tracking-wider text-xs border-b border-blue-200">
-                <tr>
-                  <th className="px-5 py-3.5 whitespace-nowrap w-28">Fecha</th>
-                  <th className="px-5 py-3.5 whitespace-nowrap w-44">Jornada</th>
-                  <th className="px-5 py-3.5 min-w-[200px]">Ubicación (GPS)</th>
-                  <th className="px-5 py-3.5 whitespace-nowrap w-40">Archivos Adjuntos</th>
-                  <th className="px-5 py-3.5 whitespace-nowrap w-36">Estado</th>
-                  <th className="px-5 py-3.5 text-center whitespace-nowrap w-24">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {loading ? (
-                  <tr>
-                    <td colSpan={6} className="px-6 py-12 text-center text-slate-500 font-medium">
-                      Cargando tu historial...
-                    </td>
-                  </tr>
-                ) : sortedHistorial.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-6 py-12 text-center text-slate-500 font-medium">
-                      Aún no tienes bitácoras registradas en el historial.
-                    </td>
-                  </tr>
-                ) : (
-                  sortedHistorial
-                    .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
-                    .map((bitacora) => {
-                      const hasEvidences = Array.isArray(bitacora.evidences) && bitacora.evidences.length > 0;
-                      const isExpanded = expandedId === bitacora.id;
+            <tr>
+              <th className="px-5 py-3.5 whitespace-nowrap w-28">Fecha</th>
+              <th className="px-5 py-3.5 whitespace-nowrap w-44">Jornada</th>
+              <th className="px-5 py-3.5 min-w-[200px]">Ubicación (GPS)</th>
+              <th className="px-5 py-3.5 whitespace-nowrap w-40">Archivos Adjuntos</th>
+              <th className="px-5 py-3.5 whitespace-nowrap w-36">Estado</th>
+              <th className="px-5 py-3.5 text-center whitespace-nowrap w-24">Acciones</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {loading ? (
+              <tr>
+                <td colSpan={6} className="px-6 py-12 text-center text-slate-500 font-medium">
+                  Cargando tu historial...
+                </td>
+              </tr>
+            ) : sortedHistorial.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="px-6 py-12 text-center text-slate-500 font-medium">
+                  Aún no tienes bitácoras registradas en el historial.
+                </td>
+              </tr>
+            ) : (
+              sortedHistorial
+                .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
+                .map((bitacora) => {
+                  const hasEvidences = Array.isArray(bitacora.evidences) && bitacora.evidences.length > 0;
+                  const isExpanded = expandedId === bitacora.id;
 
-                      return (
-                        <Fragment key={bitacora.id}>
-                          <tr className="hover:bg-slate-50/70 transition-colors">
-                            <td className="px-5 py-3.5 font-bold text-slate-800 whitespace-nowrap align-middle text-xs">
-                              {bitacora.date}
-                            </td>
-                            <td className="px-5 py-3.5 whitespace-nowrap align-middle">
-                              <div className="flex flex-col gap-1 text-xs font-semibold">
-                                <span className="flex items-center gap-1.5 text-emerald-700">
-                                  <Clock className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> Entrada: {formatTime12h(bitacora.clockIn)}
-                                </span>
-                                <span className="flex items-center gap-1.5 text-rose-600">
-                                  <Clock className="w-3.5 h-3.5 text-rose-500 shrink-0" /> Salida: {formatTime12h(bitacora.clockOut)}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="px-5 py-3.5 align-middle">
-                              <div className="flex flex-col gap-1.5 min-w-[200px] max-w-[280px]">
-                                {/* Entrada */}
-                                {bitacora.ubicacionEntrada && bitacora.ubicacionEntrada !== 'N/A' ? (
-                                  <div className="flex items-center justify-between gap-2 p-1.5 bg-slate-50 hover:bg-slate-100/80 rounded-lg border border-slate-200/80 transition-colors">
-                                    <div className="flex items-center gap-1.5 overflow-hidden">
-                                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                                      <span className="text-xs font-semibold text-slate-700 truncate" title={bitacora.ubicacionEntrada}>
-                                        {cleanLocationForPdf(bitacora.ubicacionEntrada)}
-                                      </span>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => openMap(bitacora.ubicacionEntrada!)}
-                                      className="text-[10px] font-bold text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-1.5 py-0.5 rounded transition-colors flex items-center gap-0.5 shrink-0 cursor-pointer uppercase tracking-wider"
-                                      title="Ver coordenadas en Google Maps"
-                                    >
-                                      <MapPin className="w-3 h-3" /> Entrada
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <div className="flex items-center gap-1.5 text-xs text-slate-400 font-medium px-1">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-slate-300" />
-                                    <span>Sin GPS (Entrada)</span>
-                                  </div>
-                                )}
-
-                                {/* Salida */}
-                                {bitacora.ubicacionSalida && bitacora.ubicacionSalida !== 'N/A' ? (
-                                  <div className="flex items-center justify-between gap-2 p-1.5 bg-slate-50 hover:bg-slate-100/80 rounded-lg border border-slate-200/80 transition-colors">
-                                    <div className="flex items-center gap-1.5 overflow-hidden">
-                                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
-                                      <span className="text-xs font-semibold text-slate-700 truncate" title={bitacora.ubicacionSalida}>
-                                        {cleanLocationForPdf(bitacora.ubicacionSalida)}
-                                      </span>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => openMap(bitacora.ubicacionSalida!)}
-                                      className="text-[10px] font-bold text-rose-600 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 px-1.5 py-0.5 rounded transition-colors flex items-center gap-0.5 shrink-0 cursor-pointer uppercase tracking-wider"
-                                      title="Ver coordenadas en Google Maps"
-                                    >
-                                      <MapPin className="w-3 h-3" /> Salida
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <div className="flex items-center gap-1.5 text-xs text-slate-400 font-medium px-1">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-slate-300" />
-                                    <span>Sin GPS (Salida)</span>
-                                  </div>
-                                )}
-                              </div>
-                            </td>
-                            <td className="px-5 py-3.5 whitespace-nowrap align-middle">
-                              {hasEvidences ? (
+                  return (
+                    <Fragment key={bitacora.id}>
+                      <tr className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-5 py-3.5 font-bold text-slate-800 whitespace-nowrap align-middle text-xs">
+                          {bitacora.date}
+                        </td>
+                        <td className="px-5 py-3.5 whitespace-nowrap align-middle">
+                          <div className="flex flex-col gap-1 text-xs font-semibold">
+                            <span className="flex items-center gap-1.5 text-emerald-700">
+                              <Clock className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> Entrada: {formatTime12h(bitacora.clockIn)}
+                            </span>
+                            <span className="flex items-center gap-1.5 text-rose-600">
+                              <Clock className="w-3.5 h-3.5 text-rose-500 shrink-0" /> Salida: {formatTime12h(bitacora.clockOut)}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-5 py-3.5 align-middle">
+                          <div className="flex flex-col gap-1.5 min-w-[200px] max-w-[280px]">
+                            {/* Entrada */}
+                            {bitacora.ubicacionEntrada && bitacora.ubicacionEntrada !== 'N/A' ? (
+                              <div className="flex items-center justify-between gap-2 p-1.5 bg-slate-50 hover:bg-slate-100/80 rounded-lg border border-slate-200/80 transition-colors">
+                                <div className="flex items-center gap-1.5 overflow-hidden">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                                  <span className="text-xs font-semibold text-slate-700 truncate" title={bitacora.ubicacionEntrada}>
+                                    {cleanLocationForPdf(bitacora.ubicacionEntrada)}
+                                  </span>
+                                </div>
                                 <button
                                   type="button"
-                                  onClick={() => toggleExpand(bitacora.id)}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs transition-all border border-blue-200 cursor-pointer"
+                                  onClick={() => openMap(bitacora.ubicacionEntrada!)}
+                                  className="text-[10px] font-bold text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-1.5 py-0.5 rounded transition-colors flex items-center gap-0.5 shrink-0 cursor-pointer uppercase tracking-wider"
+                                  title="Ver coordenadas en Google Maps"
                                 >
-                                  <Paperclip className="w-3.5 h-3.5" />
-                                  {bitacora.evidences!.length} {bitacora.evidences!.length === 1 ? 'archivo' : 'archivos'}
-                                  {isExpanded ? <ChevronUp className="w-3.5 h-3.5 ml-0.5" /> : <ChevronDown className="w-3.5 h-3.5 ml-0.5" />}
+                                  <MapPin className="w-3 h-3" /> Entrada
                                 </button>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-400 font-semibold text-xs border border-slate-200">
-                                  Sin archivos
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-5 py-3.5 align-middle">
-                              <div className="flex flex-col items-start gap-1.5">
-                                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wide whitespace-nowrap border
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5 text-xs text-slate-400 font-medium px-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-slate-300" />
+                                <span>Sin GPS (Entrada)</span>
+                              </div>
+                            )}
+
+                            {/* Salida */}
+                            {bitacora.ubicacionSalida && bitacora.ubicacionSalida !== 'N/A' ? (
+                              <div className="flex items-center justify-between gap-2 p-1.5 bg-slate-50 hover:bg-slate-100/80 rounded-lg border border-slate-200/80 transition-colors">
+                                <div className="flex items-center gap-1.5 overflow-hidden">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+                                  <span className="text-xs font-semibold text-slate-700 truncate" title={bitacora.ubicacionSalida}>
+                                    {cleanLocationForPdf(bitacora.ubicacionSalida)}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => openMap(bitacora.ubicacionSalida!)}
+                                  className="text-[10px] font-bold text-rose-600 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 px-1.5 py-0.5 rounded transition-colors flex items-center gap-0.5 shrink-0 cursor-pointer uppercase tracking-wider"
+                                  title="Ver coordenadas en Google Maps"
+                                >
+                                  <MapPin className="w-3 h-3" /> Salida
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5 text-xs text-slate-400 font-medium px-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-slate-300" />
+                                <span>Sin GPS (Salida)</span>
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-5 py-3.5 whitespace-nowrap align-middle">
+                          {hasEvidences ? (
+                            <button
+                              type="button"
+                              onClick={() => toggleExpand(bitacora.id)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs transition-all border border-blue-200 cursor-pointer"
+                            >
+                              <Paperclip className="w-3.5 h-3.5" />
+                              {bitacora.evidences!.length} {bitacora.evidences!.length === 1 ? 'archivo' : 'archivos'}
+                              {isExpanded ? <ChevronUp className="w-3.5 h-3.5 ml-0.5" /> : <ChevronDown className="w-3.5 h-3.5 ml-0.5" />}
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-400 font-semibold text-xs border border-slate-200">
+                              Sin archivos
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-5 py-3.5 align-middle">
+                          <div className="flex flex-col items-start gap-1.5">
+                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wide whitespace-nowrap border
                             ${bitacora.status === 'Enviado' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}
                           `}>
-                                  {bitacora.status === 'Enviado' ? <AlertCircle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                                  {bitacora.status}
+                              {bitacora.status === 'Enviado' ? <AlertCircle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                              {bitacora.status}
+                            </span>
+                            {bitacora.comentario_admin && (
+                              <div className="p-2.5 bg-blue-50/95 border border-blue-200 rounded-xl text-xs text-blue-950 shadow-xs max-w-xs mt-1 transition-all">
+                                <span className="font-bold text-blue-950 flex items-center gap-1 text-[10px] uppercase tracking-wider mb-0.5">
+                                  <MessageSquare className="w-3 h-3 text-blue-600 shrink-0" />
+                                  {(() => {
+                                    const sup = normalizeSupervisorName(bitacora.supervisado_por, bitacora.date);
+                                    return sup ? `${sup}:` : 'Jefatura:';
+                                  })()}
                                 </span>
-                                {bitacora.comentario_admin && (
-                                  <div className="p-2.5 bg-blue-50/95 border border-blue-200 rounded-xl text-xs text-blue-950 shadow-xs max-w-xs mt-1 transition-all">
-                                    <span className="font-bold text-blue-950 flex items-center gap-1 text-[10px] uppercase tracking-wider mb-0.5">
-                                      <MessageSquare className="w-3 h-3 text-blue-600 shrink-0" />
-                                      {(() => {
-                                        const sup = normalizeSupervisorName(bitacora.supervisado_por, bitacora.date);
-                                        return sup ? `${sup}:` : 'Jefatura:';
-                                      })()}
-                                    </span>
-                                    <p className="italic text-blue-900 text-xs leading-relaxed break-words font-medium line-clamp-3" title={bitacora.comentario_admin}>
-                                      "{bitacora.comentario_admin}"
-                                    </p>
-                                  </div>
-                                )}
+                                <p className="italic text-blue-900 text-xs leading-relaxed break-words font-medium line-clamp-3" title={bitacora.comentario_admin}>
+                                  "{bitacora.comentario_admin}"
+                                </p>
                               </div>
-                            </td>
-                            <td className="px-5 py-3.5 text-center whitespace-nowrap align-middle">
-                              <button
-                                type="button"
-                                onClick={() => generateFallbackPdf(bitacora)}
-                                className="inline-flex items-center justify-center gap-1.5 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 font-bold px-3 py-1.5 rounded-xl transition-all shadow-2xs text-xs cursor-pointer active:scale-95"
-                                title="Ver o descargar PDF oficial con formato limpio"
-                              >
-                                <Download className="w-3.5 h-3.5" /> PDF
-                              </button>
-                            </td>
-                          </tr>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-5 py-3.5 text-center whitespace-nowrap align-middle">
+                          <button
+                            type="button"
+                            onClick={() => generateFallbackPdf(bitacora)}
+                            className="inline-flex items-center justify-center gap-1.5 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 font-bold px-3 py-1.5 rounded-xl transition-all shadow-2xs text-xs cursor-pointer active:scale-95"
+                            title="Ver o descargar PDF oficial con formato limpio"
+                          >
+                            <Download className="w-3.5 h-3.5" /> PDF
+                          </button>
+                        </td>
+                      </tr>
 
-                          {/* Fila desplegable con lista de archivos adjuntos */}
-                          {isExpanded && hasEvidences && (
-                            <tr className="bg-blue-50/40">
-                              <td colSpan={6} className="px-5 py-3.5">
-                                <div className="bg-white rounded-2xl p-4 border border-blue-200/80 shadow-sm space-y-3">
-                                  <div className="flex items-center justify-between">
-                                    <h4 className="text-xs font-black uppercase tracking-wider text-blue-900 flex items-center gap-2">
-                                      <Paperclip className="w-4 h-4 text-blue-600" />
-                                      Archivos Anexados el {bitacora.date} ({bitacora.evidences!.length})
-                                    </h4>
-                                  </div>
-                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                    {bitacora.evidences!.map((ev, idx) => (
-                                      <div key={idx} className="flex items-center justify-between p-3 bg-slate-50 hover:bg-slate-100/80 rounded-xl border border-slate-200 transition-colors">
-                                        <div className="flex items-center gap-3 overflow-hidden pr-2">
-                                          <div className="bg-blue-100 p-2 rounded-lg text-blue-600 shrink-0">
-                                            <File className="w-5 h-5" />
-                                          </div>
-                                          <div className="overflow-hidden">
-                                            <p className="font-bold text-xs text-slate-800 truncate" title={ev.name}>{ev.name}</p>
-                                            {ev.note && <p className="text-[11px] text-slate-500 truncate mt-0.5">Nota: "{ev.note}"</p>}
-                                          </div>
-                                        </div>
-                                        <a
-                                          href={ev.url}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-lg transition-colors shrink-0 shadow-sm"
-                                        >
-                                          Ver / Descargar
-                                          <ExternalLink className="w-3.5 h-3.5" />
-                                        </a>
+                      {/* Fila desplegable con lista de archivos adjuntos */}
+                      {isExpanded && hasEvidences && (
+                        <tr className="bg-blue-50/40">
+                          <td colSpan={6} className="px-5 py-3.5">
+                            <div className="bg-white rounded-2xl p-4 border border-blue-200/80 shadow-sm space-y-3">
+                              <div className="flex items-center justify-between">
+                                <h4 className="text-xs font-black uppercase tracking-wider text-blue-900 flex items-center gap-2">
+                                  <Paperclip className="w-4 h-4 text-blue-600" />
+                                  Archivos Anexados el {bitacora.date} ({bitacora.evidences!.length})
+                                </h4>
+                              </div>
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                {bitacora.evidences!.map((ev, idx) => (
+                                  <div key={idx} className="flex items-center justify-between p-3 bg-slate-50 hover:bg-slate-100/80 rounded-xl border border-slate-200 transition-colors">
+                                    <div className="flex items-center gap-3 overflow-hidden pr-2">
+                                      <div className="bg-blue-100 p-2 rounded-lg text-blue-600 shrink-0">
+                                        <File className="w-5 h-5" />
                                       </div>
-                                    ))}
+                                      <div className="overflow-hidden">
+                                        <p className="font-bold text-xs text-slate-800 truncate" title={ev.name}>{ev.name}</p>
+                                        {ev.note && <p className="text-[11px] text-slate-500 truncate mt-0.5">Nota: "{ev.note}"</p>}
+                                      </div>
+                                    </div>
+                                    <a
+                                      href={ev.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-lg transition-colors shrink-0 shadow-sm"
+                                    >
+                                      Ver / Descargar
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                    </a>
                                   </div>
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                        </Fragment>
-                      );
-                    })
-                )}
-              </tbody>
-          </table>
-        </div>
-
-        {/* Controles de Paginación de Historial */}
-        {Math.ceil(sortedHistorial.length / itemsPerPage) > 1 && (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-            <span className="text-xs font-bold text-slate-500">
-              Mostrando {((currentPage - 1) * itemsPerPage) + 1} - {Math.min(currentPage * itemsPerPage, sortedHistorial.length)} de {sortedHistorial.length} bitácoras registradas
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                disabled={currentPage === 1}
-                className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" /> Anterior
-              </button>
-
-              {Array.from({ length: Math.ceil(sortedHistorial.length / itemsPerPage) }, (_, i) => i + 1).map(page => (
-                <button
-                  key={page}
-                  type="button"
-                  onClick={() => setCurrentPage(page)}
-                  className={`w-8 h-8 rounded-xl font-bold text-xs transition-all cursor-pointer ${currentPage === page
-                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/20'
-                    : 'bg-blue-50/70 hover:bg-blue-100 text-slate-700 border border-blue-100'
-                    }`}
-                >
-                  {page}
-                </button>
-              ))}
-
-              <button
-                type="button"
-                onClick={() => setCurrentPage(prev => Math.min(Math.ceil(sortedHistorial.length / itemsPerPage), prev + 1))}
-                disabled={currentPage === Math.ceil(sortedHistorial.length / itemsPerPage)}
-                className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
-              >
-                Siguiente <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* MODAL REPORTE CONSOLIDADO DE ASISTENCIA Y HORAS (SOLO JEFATURA) */}
-        {isJefaturaUser && (
-          <AttendanceReportModal
-            isOpen={showAttendanceModal}
-            onClose={() => setShowAttendanceModal(false)}
-            initialEmployee={currentLoggedUser || 'Carmen Luisa'}
-          />
-        )}
+                                ))}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })
+            )}
+          </tbody>
+        </table>
       </div>
-      );
+
+      {/* Controles de Paginación de Historial */}
+      {Math.ceil(sortedHistorial.length / itemsPerPage) > 1 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <span className="text-xs font-bold text-slate-500">
+            Mostrando {((currentPage - 1) * itemsPerPage) + 1} - {Math.min(currentPage * itemsPerPage, sortedHistorial.length)} de {sortedHistorial.length} bitácoras registradas
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+              disabled={currentPage === 1}
+              className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" /> Anterior
+            </button>
+
+            {Array.from({ length: Math.ceil(sortedHistorial.length / itemsPerPage) }, (_, i) => i + 1).map(page => (
+              <button
+                key={page}
+                type="button"
+                onClick={() => setCurrentPage(page)}
+                className={`w-8 h-8 rounded-xl font-bold text-xs transition-all cursor-pointer ${currentPage === page
+                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/20'
+                  : 'bg-blue-50/70 hover:bg-blue-100 text-slate-700 border border-blue-100'
+                  }`}
+              >
+                {page}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => setCurrentPage(prev => Math.min(Math.ceil(sortedHistorial.length / itemsPerPage), prev + 1))}
+              disabled={currentPage === Math.ceil(sortedHistorial.length / itemsPerPage)}
+              className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
+            >
+              Siguiente <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL REPORTE CONSOLIDADO DE ASISTENCIA Y HORAS (SOLO JEFATURA) */}
+      {isJefaturaUser && (
+        <AttendanceReportModal
+          isOpen={showAttendanceModal}
+          onClose={() => setShowAttendanceModal(false)}
+          initialEmployee={currentLoggedUser || 'Carmen Luisa'}
+        />
+      )}
+    </div>
+  );
 }

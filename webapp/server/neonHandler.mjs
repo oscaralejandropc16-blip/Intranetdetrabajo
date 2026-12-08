@@ -1518,7 +1518,7 @@ const DEFAULT_DIRECTORY_FALLBACK = [
   { id: 'usr_david', username: 'davidmoya', email: 'davidmoya@romanydelgado.com', fullName: 'Anthony David Moya', role: 'empleado', department: 'Marketing', passwordHash: '123456', active: true },
   { id: 'usr_doris', username: 'dorisrangel', email: 'dorisrangel@romanydelgado.com', fullName: 'Doris Rangel', role: 'empleado', department: 'Servicios Generales', passwordHash: '123456', active: true },
   { id: 'usr_martindelgado', username: 'martindelgado', email: 'martindelgado@romanydelgado.com', fullName: 'Martín Delgado', role: 'empleado', department: 'Contabilidad', passwordHash: '123456', active: true },
-  { id: 'usr_castillo', username: 'castillo', email: 'castillo@romanydelgado.com', fullName: 'Castillo L', role: 'empleado', department: 'Legal', passwordHash: '123456', active: true },
+  { id: 'usr_castillo', username: 'castillo', email: 'lcastillog711@gmail.com', fullName: 'Luis Alejandro Castillo García', role: 'empleado', department: 'Legal', passwordHash: '123456', active: true },
 ];
 
 function getSessionSecret(dbUrl) {
@@ -1661,12 +1661,17 @@ async function executeAuthLogin(body, dbUrl) {
 
     if (dirUsers.length === 0) dirUsers = DEFAULT_DIRECTORY_FALLBACK;
 
+    const isCastilloLegacyAlias = (u, q) =>
+      String(u?.username || '').toLowerCase() === 'castillo' &&
+      (q === 'castillo l' || q === 'castillo@romanydelgado.com' || q === 'luis castillo' || q === 'lcastillog711@gmail.com' || q === 'luis alejandro castillo garcia' || q === 'luis alejandro castillo garcía');
+
     const matched = dirUsers.find(
       (u) =>
         u?.active !== false &&
         (String(u.username || '').toLowerCase() === cleanUser ||
           String(u.email || '').toLowerCase() === cleanUser ||
-          String(u.fullName || '').toLowerCase() === cleanUser)
+          String(u.fullName || '').toLowerCase() === cleanUser ||
+          isCastilloLegacyAlias(u, cleanUser))
     );
 
     const inactiveMatched = dirUsers.find(
@@ -1674,7 +1679,8 @@ async function executeAuthLogin(body, dbUrl) {
         u?.active === false &&
         (String(u.username || '').toLowerCase() === cleanUser ||
           String(u.email || '').toLowerCase() === cleanUser ||
-          String(u.fullName || '').toLowerCase() === cleanUser)
+          String(u.fullName || '').toLowerCase() === cleanUser ||
+          isCastilloLegacyAlias(u, cleanUser))
     );
 
     const checkSistemas = (u) => {

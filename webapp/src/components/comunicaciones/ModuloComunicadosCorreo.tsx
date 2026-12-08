@@ -113,7 +113,11 @@ function samePerson(aName?: string, bName?: string, aDept?: string, bDept?: stri
     return true;
   }
 
-  // Coincidencia de cuentas alias del sistema dentro del mismo departamento (ej. "Óscar (Sistemas TI)" <-> "Oscar Alejandro Pérez", "Castillo L" <-> "Luis Alejandro Castillo")
+  // Coincidencia de cuentas alias del sistema (ej. "Castillo L" <-> "Luis Alejandro Castillo García", u "Óscar (Sistemas TI)" <-> "Oscar Alejandro Pérez" en el mismo dpto)
+  if (shortT.includes('castillo') && setLong.has('castillo')) {
+    return true;
+  }
+
   const da = normDept(aDept);
   const db = normDept(bDept);
   if (da && db && da === db) {
@@ -162,16 +166,38 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
 
       // 1. Personal activo en plantilla de Nómina (fuente principal de correos reales)
       for (const emp of nominaList) {
+        const empDept = emp.departamento || 'Legal';
         const sysMatch = sysUsers.find(
-          (u) => u.active && samePerson(u.fullName, emp.nombre, u.department, emp.departamento, u.email, emp.email)
+          (u) => u.active && samePerson(u.fullName, emp.nombre, u.department, empDept, u.email, emp.email)
         );
-        const resolvedEmail = (emp.email || sysMatch?.email || '').trim();
+        const rawEmpEmail = (emp.email || '').trim();
+        const rawSysEmail = (sysMatch?.email || '').trim();
+        const resolvedEmail =
+          rawEmpEmail && !rawEmpEmail.toLowerCase().includes('castillo@romanydelgado.com')
+            ? rawEmpEmail
+            : rawSysEmail || rawEmpEmail;
+
+        const dupIdx = merged.findIndex((m) =>
+          samePerson(m.nombre, emp.nombre, m.departamento, empDept, m.email, resolvedEmail)
+        );
+        if (dupIdx >= 0) {
+          if (!merged[dupIdx].email && resolvedEmail) {
+            merged[dupIdx] = {
+              ...merged[dupIdx],
+              email: resolvedEmail,
+              originalEmail: resolvedEmail,
+              selected: EMAIL_VALID_RE.test(resolvedEmail)
+            };
+          }
+          continue;
+        }
+
         merged.push({
           id: `emp_${emp.id}`,
           plantillaId: emp.id,
           nombre: emp.nombre,
           cargo: emp.cargo,
-          departamento: emp.departamento || 'General',
+          departamento: empDept,
           email: resolvedEmail,
           originalEmail: resolvedEmail,
           selected: EMAIL_VALID_RE.test(resolvedEmail),
