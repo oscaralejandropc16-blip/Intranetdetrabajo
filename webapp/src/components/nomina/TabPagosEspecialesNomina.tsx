@@ -111,12 +111,51 @@ const BANCOS_SUGERIDOS = [
   'Otro'
 ];
 
+const IGNORE_NAME_CONNECTORS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e']);
+
 function normalizePersonKey(val?: string): string {
   return (val || '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]/g, '');
+}
+
+function extractSignificantTokens(val?: string): string[] {
+  return (val || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !IGNORE_NAME_CONNECTORS.has(w));
+}
+
+function isSamePerson(aName?: string, bName?: string, aEmail?: string, bEmail?: string): boolean {
+  const emailA = (aEmail || '').toLowerCase().trim();
+  const emailB = (bEmail || '').toLowerCase().trim();
+  if (emailA && emailB && emailA === emailB) return true;
+
+  const keyA = normalizePersonKey(aName);
+  const keyB = normalizePersonKey(bName);
+  if (!keyA || !keyB) return false;
+  if (keyA === keyB) return true;
+
+  const tokensA = extractSignificantTokens(aName);
+  const tokensB = extractSignificantTokens(bName);
+  if (tokensA.length === 0 || tokensB.length === 0) return false;
+
+  const [shorter, longer] = tokensA.length <= tokensB.length ? [tokensA, tokensB] : [tokensB, tokensA];
+  if (shorter.length < 2) return false;
+
+  const longerSet = new Set(longer);
+  return shorter.every((tok) => longerSet.has(tok));
+}
+
+function isReplacedOrTechnicalAccount(delUser: DeletedSystemUser): boolean {
+  if (delUser.id === 'del_contador_legacy' || delUser.username === 'contador') return true;
+  const motivo = (delUser.motivo || '').toLowerCase();
+  return /reemplaz|duplicad|migraci|prueba|test|anterior|obsolet/.test(motivo);
 }
 
 function round2(n: number): number {
@@ -278,13 +317,24 @@ export default function TabPagosEspecialesNomina({
       excolaborador: false
     }));
 
-    const activeKeys = new Set(activeList.map((a) => normalizePersonKey(a.nombre)));
+    const matchesActiveStaff = (nombre?: string, email?: string) =>
+      activeList.some((a) => isSamePerson(nombre, a.nombre, email, a.email));
+
     const exMap = new Map<string, RecipientOption>();
+
+    const findExistingExKey = (nombre?: string, email?: string): string | undefined => {
+      for (const [k, existing] of exMap.entries()) {
+        if (isSamePerson(nombre, existing.nombre, email, existing.email)) {
+          return k;
+        }
+      }
+      return undefined;
+    };
 
     // 1. Excolaboradores registrados en plantilla base pero ya egresados (ej. Carmen Luisa Delgado)
     for (const defEmp of EMPLEADOS_NOMINA_DEFAULT) {
+      if (matchesActiveStaff(defEmp.nombre, defEmp.email)) continue;
       const pKey = normalizePersonKey(defEmp.nombre);
-      if (activeKeys.has(pKey)) continue;
       exMap.set(pKey, {
         key: `ex:${defEmp.id}`,
         group: 'ex',
@@ -303,11 +353,14 @@ export default function TabPagosEspecialesNomina({
       });
     }
 
-    // 2. Excolaboradores de auditoría del sistema (system_deleted_users_history), omitiendo cuentas técnicas reemplazadas
+    // 2. Excolaboradores de auditoría del sistema (system_deleted_users_history), omitiendo cuentas reemplazadas o personas aún activas (ej. viejo "Luis Castillo")
     for (const delUser of deletedUsers) {
-      if (delUser.id === 'del_contador_legacy' || delUser.username === 'contador') continue;
-      const pKey = normalizePersonKey(delUser.fullName);
-      if (!pKey || activeKeys.has(pKey)) continue;
+      if (isReplacedOrTechnicalAccount(delUser)) continue;
+      if (matchesActiveStaff(delUser.fullName, delUser.email)) continue;
+
+      const existingKey = findExistingExKey(delUser.fullName, delUser.email);
+      const pKey = existingKey || normalizePersonKey(delUser.fullName);
+      if (!pKey) continue;
 
       const prev = exMap.get(pKey);
       exMap.set(pKey, {
