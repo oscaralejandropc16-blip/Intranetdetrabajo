@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, Filter, AlertCircle, FileText, CheckCircle2, MessageSquare, X, Clock, Calendar as CalendarIcon, CheckCircle, Activity, MapPin, BookOpen, History, Send, Download, ChevronDown, ChevronUp, Zap, Loader2, Trash2, ShieldCheck, Lock, Paperclip, Scale, RotateCcw, ChevronLeft, ChevronRight, Receipt, FolderSearch, Wallet, Cpu, Eye, Briefcase, CheckSquare, FileCheck2 } from 'lucide-react';
+import { Search, Filter, AlertCircle, FileText, CheckCircle2, MessageSquare, X, Clock, Calendar as CalendarIcon, CheckCircle, Activity, MapPin, BookOpen, History, Send, Download, ChevronDown, ChevronUp, Zap, Loader2, Trash2, ShieldCheck, Lock, Paperclip, Scale, RotateCcw, ChevronLeft, ChevronRight, Receipt, FolderSearch, Wallet, Cpu, Eye, Briefcase, CheckSquare, FileCheck2, Mail } from 'lucide-react';
 import { format, subDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import api, { uploadPdfInChunks, submitToServer, dataUrlToFile } from '../lib/api';
@@ -17,6 +17,7 @@ import ModuloNominaEmpleado from './nomina/ModuloNominaEmpleado';
 import ModuloControlUsuarios from './sistemas/ModuloControlUsuarios';
 import ModuloBolsaEmpleo from './talento/ModuloBolsaEmpleo';
 import ModuloAsignacionTareas from './tareas/ModuloAsignacionTareas';
+import ModuloComunicadosCorreo from './comunicaciones/ModuloComunicadosCorreo';
 import ModuloRecibosHonorarios from './recibos/ModuloRecibosHonorarios';
 import ModuloRequisicionesPago from './recibos/ModuloRequisicionesPago';
 import LiveStatusBar from './common/LiveStatusBar';
@@ -346,7 +347,7 @@ export default function AdminDashboard() {
   const currentLoggedUserName = localStorage.getItem('rd_user_name') || '';
   const isSistemas = checkIsSistemas(currentLoggedUserName);
 
-  const [activeView, setActiveView] = useState<'bitacoras' | 'chat' | 'buzon' | 'agenda' | 'expedientes' | 'gastos' | 'recibos_honorarios' | 'requisiciones_pago' | 'mis_libros' | 'historial' | 'biblioteca' | 'nomina' | 'usuarios' | 'bolsa_empleo' | 'tareas_asignadas'>(() => {
+  const [activeView, setActiveView] = useState<'bitacoras' | 'chat' | 'buzon' | 'comunicados' | 'agenda' | 'expedientes' | 'gastos' | 'recibos_honorarios' | 'requisiciones_pago' | 'mis_libros' | 'historial' | 'biblioteca' | 'nomina' | 'usuarios' | 'bolsa_empleo' | 'tareas_asignadas'>(() => {
     const isSistemasUser = checkIsSistemas(localStorage.getItem('rd_user_name'));
     const saved = sessionStorage.getItem('rd_admin_active_view');
     // Jefatura (Víctor / Luis) JAMÁS debe entrar a la vista de usuarios & roles
@@ -1707,6 +1708,12 @@ export default function AdminDashboard() {
           icon: <MessageSquare className="w-5 h-5 text-teal-400" />,
           badge: pendingChatGroups.length > 0 ? pendingChatGroups.length : undefined,
           badgeColor: 'blue',
+        },
+        {
+          id: 'comunicados',
+          label: 'Comunicados por Correo',
+          shortLabel: 'Correos',
+          icon: <Mail className="w-5 h-5 text-sky-400" />,
         },
       ],
     },
@@ -3166,6 +3173,13 @@ export default function AdminDashboard() {
       {activeView === 'tareas_asignadas' && (
         <div className="animate-in fade-in duration-200">
           <ModuloAsignacionTareas currentBossName={currentLoggedUserName} />
+        </div>
+      )}
+
+      {/* VISTA: COMUNICADOS Y CIRCULARES POR CORREO */}
+      {activeView === 'comunicados' && (
+        <div className="animate-in fade-in duration-200">
+          <ModuloComunicadosCorreo currentBossName={currentLoggedUserName} />
         </div>
       )}
 

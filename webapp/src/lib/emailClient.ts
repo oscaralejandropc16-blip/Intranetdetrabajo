@@ -162,3 +162,111 @@ export async function enviarReciboPorCorreo(recibo: ReciboNomina, destinoEmail: 
     };
   }
 }
+
+export interface SendComunicadoEmailResult {
+  ok: boolean;
+  provider?: 'resend' | 'smtp';
+  from?: string;
+  sent: string[];
+  failed: Array<{ email: string; message: string }>;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export function buildComunicadoEmailPayload(params: {
+  subject: string;
+  bodyText: string;
+  senderName?: string;
+}) {
+  const cleanSubject = String(params.subject || '').trim();
+  const rawBody = String(params.bodyText || '').trim();
+  const firmaSender = String(params.senderName || 'Jefatura y Administración').trim();
+
+  const paragraphsHtml = rawBody
+    .split(/\n{2,}/)
+    .map((block) => {
+      const escapedLines = escapeHtml(block.trim()).replace(/\n/g, '<br />');
+      return `<p style="margin: 0 0 12px 0; color: #1f2937;">${escapedLines}</p>`;
+    })
+    .join('');
+
+  const text = [
+    'ROMÁN & DELGADO C.A. — ASESORES JURÍDICOS',
+    `COMUNICADO OFICIAL: ${cleanSubject}`,
+    '',
+    rawBody,
+    '',
+    'Atentamente,',
+    `${firmaSender} • Román & Delgado C.A.`
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 620px; margin: 0 auto; color: #111827; border: 1px solid #d1d5db; border-radius: 12px; overflow: hidden; background: #ffffff;">
+      <div style="background: #172554; color: #ffffff; padding: 20px 24px; border-bottom: 3px solid #1d4ed8;">
+        <div style="font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: #bfdbfe; font-weight: bold;">
+          Román &amp; Delgado C.A. • Asesores Jurídicos
+        </div>
+        <h2 style="margin: 6px 0 0; font-size: 17px; line-height: 1.35; color: #ffffff;">
+          ${escapeHtml(cleanSubject)}
+        </h2>
+      </div>
+      <div style="padding: 22px 24px; font-size: 14px; line-height: 1.6;">
+        ${paragraphsHtml}
+        <div style="margin-top: 20px; padding-top: 14px; border-top: 1px solid #e5e7eb; font-size: 12.5px; color: #4b5563;">
+          <strong style="color: #111827; display: block;">Atentamente,</strong>
+          <span>${escapeHtml(firmaSender)} — Román &amp; Delgado C.A.</span>
+        </div>
+      </div>
+    </div>
+  `.trim();
+
+  return { subject: cleanSubject, text, html };
+}
+
+export async function enviarComunicadoPorCorreo(params: {
+  recipients: string[];
+  subject: string;
+  bodyText: string;
+  senderName?: string;
+}): Promise<SendComunicadoEmailResult> {
+  try {
+    const { subject, text, html } = buildComunicadoEmailPayload(params);
+    const response = await fetch('/api/send-email', {
+      method: 'POST',
+      headers: getAuthHeaders(true),
+      body: JSON.stringify({
+        to: params.recipients,
+        subject,
+        text,
+        html
+      })
+    });
+
+    const json = await response.json().catch(() => ({}));
+    if (!response.ok || json?.error) {
+      return {
+        ok: false,
+        sent: [],
+        failed: [],
+        errorCode: json?.error?.code || `HTTP_${response.status}`,
+        errorMessage: json?.error?.message || `Error HTTP ${response.status} al enviar comunicado.`
+      };
+    }
+
+    return {
+      ok: true,
+      provider: json?.data?.provider,
+      from: json?.data?.from,
+      sent: Array.isArray(json?.data?.sent) ? json.data.sent : [],
+      failed: Array.isArray(json?.data?.failed) ? json.data.failed : []
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      sent: [],
+      failed: [],
+      errorCode: 'NETWORK_ERROR',
+      errorMessage: err?.message || 'No se pudo conectar con el servidor de correo.'
+    };
+  }
+}
