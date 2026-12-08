@@ -243,10 +243,10 @@ export default function TabPagosEspecialesNomina({
   const [excolaborador, setExcolaborador] = useState<boolean>(false);
   const [motivoEgreso, setMotivoEgreso] = useState<string>('');
 
-  // Concepto y categoría explícita en PDF
-  const [categoriaEspecial, setCategoriaEspecial] = useState<CategoriaPagoEspecial>('Bonificación de Fin de Año');
-  const [conceptoDescripcion, setConceptoDescripcion] = useState<string>(DEFAULT_CONCEPT_MAP['Bonificación de Fin de Año'].concepto);
-  const [dhTexto, setDhTexto] = useState<string>(DEFAULT_CONCEPT_MAP['Bonificación de Fin de Año'].dh);
+  // Concepto y categoría explícita en PDF (sin selección por defecto)
+  const [categoriaEspecial, setCategoriaEspecial] = useState<CategoriaPagoEspecial | ''>('');
+  const [conceptoDescripcion, setConceptoDescripcion] = useState<string>('');
+  const [dhTexto, setDhTexto] = useState<string>('');
   const [periodoReferenciaTexto, setPeriodoReferenciaTexto] = useState<string>(`Año Fiscal ${currentYear}`);
   const [observaciones, setObservaciones] = useState<string>('');
 
@@ -384,6 +384,12 @@ export default function TabPagosEspecialesNomina({
     };
   }, [plantillaPersonal, deletedUsers]);
 
+  const clearCategorySelection = () => {
+    setCategoriaEspecial('');
+    setConceptoDescripcion('');
+    setDhTexto('');
+  };
+
   const applyCategoryDefaults = (cat: CategoriaPagoEspecial, honorariosFlag: boolean) => {
     setCategoriaEspecial(cat);
     const preset = DEFAULT_CONCEPT_MAP[cat] || DEFAULT_CONCEPT_MAP['Otro Pago Especial'];
@@ -412,7 +418,9 @@ export default function TabPagosEspecialesNomina({
       setEsHonorarios(false);
       setExcolaborador(false);
       setMotivoEgreso('');
-      applyCategoryDefaults('Bonificación de Fin de Año', false);
+      if (!key) {
+        clearCategorySelection();
+      }
       return;
     }
 
@@ -433,15 +441,6 @@ export default function TabPagosEspecialesNomina({
     setEsHonorarios(found.esHonorarios);
     setExcolaborador(found.excolaborador);
     setMotivoEgreso(found.motivoEgreso || '');
-
-    // Sugerencia inteligente según vínculo jurídico con el escritorio
-    if (found.excolaborador) {
-      applyCategoryDefaults('Utilidades Fraccionadas', false);
-    } else if (found.esHonorarios) {
-      applyCategoryDefaults('Bonificación de Fin de Año', true);
-    } else {
-      applyCategoryDefaults('Utilidades Anuales', false);
-    }
   };
 
   const paymentAnio = useMemo(() => {
@@ -571,6 +570,10 @@ export default function TabPagosEspecialesNomina({
 
     if (!empleadoNombre.trim()) {
       setFormError('Debes seleccionar un beneficiario o escribir su nombre completo.');
+      return;
+    }
+    if (!categoriaEspecial) {
+      setFormError('Debes seleccionar el Tipo de Pago (Paso 2) antes de emitir el recibo.');
       return;
     }
     if (netoVes <= 0 && netoUsd <= 0) {
@@ -788,8 +791,16 @@ export default function TabPagosEspecialesNomina({
             {excolaborador && (
               <div className="p-3 rounded-2xl bg-purple-50/80 border border-purple-200 text-[11px] text-purple-900">
                 <span>
-                  Colaborador egresado / dado de baja del sistema. El recibo se emitirá como{' '}
-                  <strong>{categoriaEspecial}</strong> y quedará archivado en el Historial General sin reactivar nómina quincenal.
+                  Colaborador egresado / dado de baja del sistema.{' '}
+                  {categoriaEspecial ? (
+                    <>
+                      El recibo se emitirá como <strong>{categoriaEspecial}</strong> y quedará archivado en el Historial General sin reactivar nómina quincenal.
+                    </>
+                  ) : (
+                    <>
+                      Selecciona el tipo de pago abajo (ej. <strong>Utilidades Fraccionadas</strong> o <strong>Liquidación</strong>); quedará archivado en el Historial General sin reactivar nómina quincenal.
+                    </>
+                  )}
                   {motivoEgreso ? ` (${motivoEgreso})` : ''}
                 </span>
               </div>
@@ -883,9 +894,16 @@ export default function TabPagosEspecialesNomina({
 
           {/* PASO 2: CONCEPTO EXPLÍCITO EN FACTURA / RECIBO */}
           <div className="space-y-3">
-            <label className="text-xs font-black uppercase tracking-wider text-slate-700 block">
-              2. Tipo de Pago / Título que aparecerá en el Recibo PDF
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-black uppercase tracking-wider text-slate-700 block">
+                2. Tipo de Pago / Título que aparecerá en el Recibo PDF
+              </label>
+              {!categoriaEspecial && (
+                <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
+                  Selecciona una opción
+                </span>
+              )}
+            </div>
 
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
               {CATEGORIAS_PAGO_ESPECIAL.map((cat) => {
@@ -1206,7 +1224,7 @@ export default function TabPagosEspecialesNomina({
                 </span>
               </div>
               <h4 className="text-sm sm:text-base font-black leading-snug break-words">
-                RECIBO: {categoriaEspecial.toUpperCase()}
+                RECIBO: {categoriaEspecial ? categoriaEspecial.toUpperCase() : 'TIPO DE PAGO POR DEFINIR'}
               </h4>
               <p className="text-xs text-blue-100/90 font-mono mt-0.5 break-words">
                 Nº {nextNumeroRecibo} • {periodoReferenciaTexto || `Año Fiscal ${paymentAnio}`}
@@ -1243,8 +1261,12 @@ export default function TabPagosEspecialesNomina({
                 <div className="p-3.5 space-y-1.5 bg-white">
                   <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
                     <div className="min-w-0">
-                      <p className="font-bold text-slate-900 break-words">{conceptoDescripcion || categoriaEspecial}</p>
-                      <p className="text-[11px] text-slate-500">D/H/T: {dhTexto || categoriaEspecial}</p>
+                      <p className="font-bold text-slate-900 break-words">
+                        {conceptoDescripcion || categoriaEspecial || 'Selecciona un tipo de pago en el paso 2'}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        D/H/T: {dhTexto || categoriaEspecial || 'Por definir'}
+                      </p>
                       {observaciones.trim() && (
                         <p className="text-[11px] text-slate-600 italic mt-0.5 break-words">Obs: {observaciones.trim()}</p>
                       )}
