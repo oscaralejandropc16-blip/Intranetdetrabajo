@@ -116,6 +116,7 @@ export default function ModuloNominaJefatura() {
     status: 'sent' | 'failed' | 'missing_email' | 'disabled';
     email?: string;
     from?: string;
+    hasCapture?: boolean;
     errorMessage?: string;
   } | null>(null);
   const [autoOpenWhatsApp, setAutoOpenWhatsApp] = useState<boolean>(true);
@@ -744,6 +745,7 @@ export default function ModuloNominaJefatura() {
         status: 'sent' | 'failed' | 'missing_email' | 'disabled';
         email?: string;
         from?: string;
+        hasCapture?: boolean;
         errorMessage?: string;
       } = { status: 'disabled' };
 
@@ -762,7 +764,8 @@ export default function ModuloNominaJefatura() {
             nextEmailNotice = {
               status: 'sent',
               email: emailRes.to || targetEmail,
-              from: emailRes.from || 'asistente@romanydelgado.com'
+              from: emailRes.from || 'asistente@romanydelgado.com',
+              hasCapture: emailRes.captureIncluded
             };
           } else {
             nextEmailNotice = {
@@ -942,14 +945,15 @@ Jefatura — Román & Delgado`;
           setAutoEmailNotice({
             status: 'sent',
             email: result.to || email,
-            from: result.from || 'asistente@romanydelgado.com'
+            from: result.from || 'asistente@romanydelgado.com',
+            hasCapture: result.captureIncluded
           });
         }
         setSystemAlert({
           isOpen: true,
           type: 'success',
           title: 'Recibo PDF Enviado por Correo',
-          message: `Se envió el comprobante ${recibo.numeroRecibo} en formato PDF a ${result.to}${result.from ? ` desde ${result.from}` : ''}.`
+          message: `Se envió el comprobante ${recibo.numeroRecibo} en PDF${result.captureIncluded ? ' junto con el capture bancario adjunto' : ''} a ${result.to}${result.from ? ` desde ${result.from}` : ''}.`
         });
       } else {
         if (notificacionModal?.id === recibo.id) {
@@ -3867,7 +3871,10 @@ Lo que se mantendrá 100% seguro e intacto:
                   <Mail className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                   <div>
                     <strong className="block font-extrabold text-emerald-950">Correo enviado automáticamente</strong>
-                    El recibo en PDF se envió a <strong>{autoEmailNotice.email}</strong> desde <strong>{autoEmailNotice.from || 'asistente@romanydelgado.com'}</strong>.
+                    {autoEmailNotice.hasCapture
+                      ? 'El recibo en PDF y su capture bancario se enviaron a '
+                      : 'El recibo en PDF se envió a '}
+                    <strong>{autoEmailNotice.email}</strong> desde <strong>{autoEmailNotice.from || 'asistente@romanydelgado.com'}</strong>.
                   </div>
                 </div>
               )}

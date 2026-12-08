@@ -17,7 +17,9 @@ function sanitizeFilename(rawName) {
   return clean || 'Comprobante.pdf';
 }
 
-function parseAttachment(raw) {
+const MAX_ATTACHMENTS = 4;
+
+function parseSingleAttachment(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const b64Input = String(raw.contentBase64 || '').trim();
   if (!b64Input) return null;
@@ -25,7 +27,7 @@ function parseAttachment(raw) {
   const base64Clean = b64Input.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
   const buffer = Buffer.from(base64Clean, 'base64');
   if (!buffer.length || buffer.length > MAX_ATTACHMENT_BYTES) {
-    throw new Error('El PDF adjunto supera el tamaño máximo permitido (4,2 MB).');
+    throw new Error('Uno de los archivos adjuntos supera el tamaño máximo permitido (4,2 MB).');
   }
 
   return {
@@ -34,6 +36,25 @@ function parseAttachment(raw) {
     base64: buffer.toString('base64'),
     buffer
   };
+}
+
+function parseAttachments(rawSingle, rawList) {
+  const list = [];
+  if (Array.isArray(rawList) && rawList.length > 0) {
+    for (const item of rawList.slice(0, MAX_ATTACHMENTS)) {
+      const parsed = parseSingleAttachment(item);
+      if (parsed) list.push(parsed);
+    }
+  } else {
+    const parsed = parseSingleAttachment(rawSingle);
+    if (parsed) list.push(parsed);
+  }
+
+  const totalBytes = list.reduce((sum, item) => sum + item.buffer.length, 0);
+  if (totalBytes > MAX_ATTACHMENT_BYTES) {
+    throw new Error('Los archivos adjuntos combinados superan el máximo permitido (4,2 MB).');
+  }
+  return list;
 }
 
 function parseRecipients(rawTo) {
@@ -82,10 +103,14 @@ export async function deliverTransactionalEmail({
   text,
   html,
   attachment = null,
+  attachments = [],
   env = process.env,
   fetchImpl = fetch,
   createTransportImpl = nodemailer.createTransport
 }) {
+  const finalAttachments = Array.isArray(attachments) && attachments.length > 0
+    ? attachments
+    : (attachment ? [attachment] : []);
   const resendKey = String(env.RESEND_API_KEY || '').trim();
   const smtpPass = String(env.SMTP_PASS || '').trim();
   const smtpUser = String(env.SMTP_USER || 'asistente@romanydelgado.com').trim();
@@ -120,14 +145,12 @@ export async function deliverTransactionalEmail({
           subject,
           text: text || undefined,
           html,
-          ...(attachment
+          ...(finalAttachments.length > 0
             ? {
-                attachments: [
-                  {
-                    filename: attachment.filename,
-                    content: attachment.base64
-                  }
-                ]
+                attachments: finalAttachments.map((a) => ({
+                  filename: a.filename,
+                  content: a.base64
+                }))
               }
             : {})
         };
@@ -204,15 +227,13 @@ export async function deliverTransactionalEmail({
           subject,
           text,
           html,
-          ...(attachment
+          ...(finalAttachments.length > 0
             ? {
-                attachments: [
-                  {
-                    filename: attachment.filename,
-                    content: attachment.buffer,
-                    contentType: attachment.contentType
-                  }
-                ]
+                attachments: finalAttachments.map((a) => ({
+                  filename: a.filename,
+                  content: a.buffer,
+                  contentType: a.contentType
+                }))
               }
             : {})
         });
@@ -328,9 +349,9 @@ export async function handleSendEmailRequest({
     };
   }
 
-  let attachment = null;
+  let attachments = [];
   try {
-    attachment = parseAttachment(payload.attachment);
+    attachments = parseAttachments(payload.attachment, payload.attachments);
   } catch (attErr) {
     return {
       status: 400,
@@ -343,7 +364,7 @@ export async function handleSendEmailRequest({
     subject,
     text,
     html,
-    attachment,
+    attachments,
     env,
     fetchImpl,
     createTransportImpl

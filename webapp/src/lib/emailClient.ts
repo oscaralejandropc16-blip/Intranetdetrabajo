@@ -82,12 +82,19 @@ export async function resolveEmployeeEmailAddress(params: {
   return EMAIL_BASIC_RE.test(direct) ? direct : '';
 }
 
+export interface EmailAttachmentPayload {
+  filename: string;
+  contentBase64: string;
+  contentType: string;
+}
+
 async function sendEmailApiRequest(payload: {
   to: string | string[];
   subject: string;
   text: string;
   html: string;
-  attachment?: { filename: string; contentBase64: string; contentType: string };
+  attachment?: EmailAttachmentPayload;
+  attachments?: EmailAttachmentPayload[];
 }): Promise<{ ok: boolean; data?: any; errorCode?: string; errorMessage?: string }> {
   const response = await fetch('/api/send-email', {
     method: 'POST',
@@ -111,6 +118,7 @@ export interface SendReciboEmailResult {
   provider?: 'resend' | 'smtp';
   from?: string;
   to?: string;
+  captureIncluded?: boolean;
   errorCode?: string;
   errorMessage?: string;
 }
@@ -137,7 +145,47 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
-export function buildReciboEmailPayload(recibo: ReciboNomina) {
+function extFromMime(mime: string): string {
+  const m = String(mime || '').toLowerCase();
+  if (m.includes('png')) return 'png';
+  if (m.includes('webp')) return 'webp';
+  if (m.includes('pdf')) return 'pdf';
+  return 'jpg';
+}
+
+async function resolveCaptureAttachment(recibo: ReciboNomina): Promise<EmailAttachmentPayload | null> {
+  try {
+    const rawB64 = String(recibo.comprobanteBase64 || '').trim();
+    if (rawB64) {
+      const mimeMatch = rawB64.match(/^data:([^;]+);base64,/i);
+      const contentType = mimeMatch?.[1] || 'image/jpeg';
+      const base64Clean = rawB64.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
+      if (base64Clean) {
+        const ext = extFromMime(contentType);
+        const filename = String(recibo.comprobanteNombre || `Capture_Pago_${recibo.numeroRecibo || 'RD'}.${ext}`).trim();
+        return { filename, contentBase64: base64Clean, contentType };
+      }
+    }
+
+    const rawUrl = String(recibo.comprobanteUrl || '').trim();
+    if (!rawUrl || rawUrl.startsWith('blob:')) return null;
+
+    const res = await fetch(rawUrl, { headers: getAuthHeaders(false) });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    if (!blob || blob.size === 0 || blob.size > 3.5 * 1024 * 1024) return null;
+
+    const contentType = blob.type || 'image/jpeg';
+    const base64Clean = await blobToBase64(blob);
+    const ext = extFromMime(contentType);
+    const filename = String(recibo.comprobanteNombre || `Capture_Pago_${recibo.numeroRecibo || 'RD'}.${ext}`).trim();
+    return { filename, contentBase64: base64Clean, contentType };
+  } catch {
+    return null;
+  }
+}
+
+export function buildReciboEmailPayload(recibo: ReciboNomina, hasCapture = false) {
   const esEspecial = isPagoEspecialRecibo(recibo);
   const titulo = esEspecial
     ? getReciboNominaTitulo(recibo)
@@ -166,7 +214,9 @@ export function buildReciboEmailPayload(recibo: ReciboNomina) {
     `${titulo} (${recibo.numeroRecibo})`,
     '',
     `Estimado(a) ${recibo.empleadoNombre}:`,
-    'Adjunto encontrará su comprobante oficial de pago en formato PDF correspondiente a:',
+    hasCapture
+      ? 'Adjuntos encontrará su recibo oficial de pago en formato PDF y el capture/comprobante bancario correspondiente a:'
+      : 'Adjunto encontrará su comprobante oficial de pago en formato PDF correspondiente a:',
     `- Concepto: ${titulo}`,
     `- Período / Ref.: ${periodo}`,
     `- Monto Neto: Bs. ${netoBs} (Ref. $ ${netoUsd})`,
@@ -185,7 +235,9 @@ export function buildReciboEmailPayload(recibo: ReciboNomina) {
       </div>
       <div style="padding: 20px 22px; font-size: 13px; line-height: 1.55;">
         <p style="margin-top: 0;">Estimado(a) <strong>${escapeHtml(recibo.empleadoNombre)}</strong>,</p>
-        <p>Le informamos que se ha emitido su comprobante oficial de pago. El recibo firmado y sellado va <strong>adjunto en formato PDF</strong> en este correo.</p>
+        <p>${hasCapture
+          ? 'Le informamos que se ha emitido su pago. Van <strong>adjuntos su recibo oficial en PDF y el capture bancario del pago</strong> en este correo.'
+          : 'Le informamos que se ha emitido su comprobante oficial de pago. El recibo firmado y sellado va <strong>adjunto en formato PDF</strong> en este correo.'}</p>
         <table style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 12.5px;">
           <tr>
             <td style="padding: 8px 10px; border: 1px solid #e5e7eb; background: #f9fafb; color: #4b5563; width: 38%;">Concepto / Modalidad</td>
@@ -218,20 +270,29 @@ export function buildReciboEmailPayload(recibo: ReciboNomina) {
 
 export async function enviarReciboPorCorreo(recibo: ReciboNomina, destinoEmail: string): Promise<SendReciboEmailResult> {
   try {
-    const { blob, fileName } = await generarReciboNominaBlob(recibo);
+    const [{ blob, fileName }, captureAttachment] = await Promise.all([
+      generarReciboNominaBlob(recibo),
+      resolveCaptureAttachment(recibo)
+    ]);
     const pdfBase64 = await blobToBase64(blob);
-    const { subject, text, html } = buildReciboEmailPayload(recibo);
+    const hasCapture = Boolean(captureAttachment);
+    const { subject, text, html } = buildReciboEmailPayload(recibo, hasCapture);
+
+    const attachments: EmailAttachmentPayload[] = [
+      {
+        filename: fileName,
+        contentBase64: pdfBase64,
+        contentType: 'application/pdf'
+      },
+      ...(captureAttachment ? [captureAttachment] : [])
+    ];
 
     const apiRes = await sendEmailApiRequest({
       to: destinoEmail.trim(),
       subject,
       text,
       html,
-      attachment: {
-        filename: fileName,
-        contentBase64: pdfBase64,
-        contentType: 'application/pdf'
-      }
+      attachments
     });
 
     if (!apiRes.ok) {
@@ -246,7 +307,8 @@ export async function enviarReciboPorCorreo(recibo: ReciboNomina, destinoEmail: 
       ok: true,
       provider: apiRes.data?.provider,
       from: apiRes.data?.from,
-      to: apiRes.data?.to || destinoEmail.trim()
+      to: apiRes.data?.to || destinoEmail.trim(),
+      captureIncluded: hasCapture
     };
   } catch (err: any) {
     return {
