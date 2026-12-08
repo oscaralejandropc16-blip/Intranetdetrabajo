@@ -3,6 +3,7 @@ import {
   Download,
   Eye,
   Loader2,
+  Mail,
   MessageSquare,
   RefreshCw,
   Search,
@@ -32,9 +33,11 @@ interface TabPagosEspecialesNominaProps {
   tasaCambio: number;
   currentLoggedUser: string;
   isSaving: boolean;
-  onEmitirPagoEspecial: (recibo: ReciboNomina, autoOpenWhatsApp: boolean) => Promise<boolean>;
+  sendingEmailId?: string | null;
+  onEmitirPagoEspecial: (recibo: ReciboNomina, autoOpenWhatsApp: boolean, autoSendEmail: boolean) => Promise<boolean>;
   onDescargarPdf: (recibo: ReciboNomina) => void | Promise<void>;
   onEnviarWhatsApp: (recibo: ReciboNomina) => void | Promise<void>;
+  onEnviarEmail: (recibo: ReciboNomina) => void | Promise<void>;
   onPreviewCapture: (payload: { url: string; title: string }) => void;
   onEliminarRecibo: (recibo: ReciboNomina) => void;
 }
@@ -212,9 +215,11 @@ export default function TabPagosEspecialesNomina({
   tasaCambio,
   currentLoggedUser,
   isSaving,
+  sendingEmailId,
   onEmitirPagoEspecial,
   onDescargarPdf,
   onEnviarWhatsApp,
+  onEnviarEmail,
   onPreviewCapture,
   onEliminarRecibo
 }: TabPagosEspecialesNominaProps) {
@@ -262,6 +267,7 @@ export default function TabPagosEspecialesNomina({
   const [captureNombre, setCaptureNombre] = useState<string>('');
   const [isCompressingCapture, setIsCompressingCapture] = useState<boolean>(false);
   const [autoOpenWhatsApp, setAutoOpenWhatsApp] = useState<boolean>(false);
+  const [autoSendEmail, setAutoSendEmail] = useState<boolean>(false);
   const [formError, setFormError] = useState<string>('');
 
   // Filtros del historial inferior de pagos especiales
@@ -633,7 +639,7 @@ export default function TabPagosEspecialesNomina({
       createdAt: new Date().toISOString()
     };
 
-    const ok = await onEmitirPagoEspecial(nuevoRecibo, autoOpenWhatsApp);
+    const ok = await onEmitirPagoEspecial(nuevoRecibo, autoOpenWhatsApp, autoSendEmail);
     if (ok) {
       setMontoInput('');
       setReferenciaPago('');
@@ -821,6 +827,16 @@ export default function TabPagosEspecialesNomina({
                 />
               </div>
               <div>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1">Correo Electrónico (recibe PDF)</label>
+                <input
+                  type="email"
+                  value={empleadoEmail}
+                  onChange={(e) => setEmpleadoEmail(e.target.value)}
+                  placeholder="correo@ejemplo.com"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
                 <label className="text-[11px] font-bold text-slate-500 block mb-1">Banco / Canal</label>
                 <select
                   value={banco || 'Otro'}
@@ -849,7 +865,7 @@ export default function TabPagosEspecialesNomina({
                   <option value="Otro">Otro</option>
                 </select>
               </div>
-              <div>
+              <div className="sm:col-span-2">
                 <label className="text-[11px] font-bold text-slate-500 block mb-1">Cuenta / Datos Pago Móvil</label>
                 <input
                   type="text"
@@ -1147,15 +1163,27 @@ export default function TabPagosEspecialesNomina({
               )}
             </div>
 
-            <label className="flex items-center gap-2 pt-1 text-xs font-bold text-slate-600 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={autoOpenWhatsApp}
-                onChange={(e) => setAutoOpenWhatsApp(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300 text-blue-600"
-              />
-              <span>Abrir envío de comprobante por WhatsApp automáticamente al emitir</span>
-            </label>
+            <div className="space-y-2 pt-1">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoOpenWhatsApp}
+                  onChange={(e) => setAutoOpenWhatsApp(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-blue-600"
+                />
+                <span>Abrir envío de comprobante por WhatsApp automáticamente al emitir</span>
+              </label>
+
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoSendEmail}
+                  onChange={(e) => setAutoSendEmail(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-sky-600"
+                />
+                <span>Enviar comprobante PDF automáticamente al correo electrónico del beneficiario</span>
+              </label>
+            </div>
           </div>
 
           <button
@@ -1371,6 +1399,15 @@ export default function TabPagosEspecialesNomina({
                       </button>
                       <button
                         type="button"
+                        onClick={() => onEnviarEmail(r)}
+                        disabled={sendingEmailId === r.id}
+                        className="min-h-[38px] px-3 py-2 rounded-xl bg-sky-50 border border-sky-200 hover:bg-sky-100 text-sky-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        title="Enviar PDF al Correo Electrónico"
+                      >
+                        {sendingEmailId === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />} Correo
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => onEliminarRecibo(r)}
                         className="min-h-[38px] p-2 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-600 cursor-pointer"
                         title="Anular Recibo Especial"
@@ -1473,6 +1510,15 @@ export default function TabPagosEspecialesNomina({
                               title="Enviar por WhatsApp"
                             >
                               <MessageSquare className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onEnviarEmail(r)}
+                              disabled={sendingEmailId === r.id}
+                              className="p-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 cursor-pointer disabled:opacity-60"
+                              title="Enviar PDF al Correo Electrónico"
+                            >
+                              {sendingEmailId === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
                             </button>
                             <button
                               type="button"

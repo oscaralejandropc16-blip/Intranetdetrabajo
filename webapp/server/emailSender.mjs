@@ -1,0 +1,250 @@
+import nodemailer from 'nodemailer';
+import { verifySessionToken } from './neonHandler.mjs';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const MAX_ATTACHMENT_BYTES = Math.floor(4.2 * 1024 * 1024);
+
+function cleanHeaderText(val, maxLen = 200) {
+  return String(val || '')
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function sanitizeFilename(rawName) {
+  const clean = cleanHeaderText(rawName || 'Comprobante.pdf', 140).replace(/["\\/:*?<>|]/g, '_');
+  return clean || 'Comprobante.pdf';
+}
+
+function parseAttachment(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const b64Input = String(raw.contentBase64 || '').trim();
+  if (!b64Input) return null;
+
+  const base64Clean = b64Input.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
+  const buffer = Buffer.from(base64Clean, 'base64');
+  if (!buffer.length || buffer.length > MAX_ATTACHMENT_BYTES) {
+    throw new Error('El PDF adjunto supera el tamaño máximo permitido (4,2 MB).');
+  }
+
+  return {
+    filename: sanitizeFilename(raw.filename),
+    contentType: cleanHeaderText(raw.contentType || 'application/pdf', 80) || 'application/pdf',
+    base64: buffer.toString('base64'),
+    buffer
+  };
+}
+
+/**
+ * Envía un correo transaccional (con PDF adjunto opcional) usando Resend API
+ * o servidor SMTP (por defecto Namecheap PrivateEmail para @romanydelgado.com).
+ */
+export async function handleSendEmailRequest({
+  method,
+  body,
+  authHeader,
+  env = process.env,
+  fetchImpl = fetch,
+  createTransportImpl = nodemailer.createTransport
+}) {
+  const m = String(method || 'GET').toUpperCase();
+  if (m !== 'POST') {
+    return { status: 405, body: { data: null, error: { code: 'METHOD_NOT_ALLOWED', message: 'Usa POST.' } } };
+  }
+
+  const auth = verifySessionToken(authHeader, env.DATABASE_URL);
+  if (!auth.valid || !auth.user) {
+    return { status: 401, body: { data: null, error: { code: 'UNAUTHORIZED', message: 'Sesión no válida o expirada.' } } };
+  }
+
+  const role = String(auth.user.r || '').toLowerCase();
+  if (!auth.user.a && role !== 'jefatura' && role !== 'sistemas') {
+    return {
+      status: 403,
+      body: { data: null, error: { code: 'FORBIDDEN', message: 'Solo Jefatura o Sistemas pueden enviar recibos por correo.' } }
+    };
+  }
+
+  let payload = body;
+  if (typeof payload === 'string') {
+    try {
+      payload = JSON.parse(payload || '{}');
+    } catch {
+      return { status: 400, body: { data: null, error: { code: 'BAD_JSON', message: 'JSON inválido.' } } };
+    }
+  }
+  payload = payload || {};
+
+  const to = cleanHeaderText(payload.to, 160).toLowerCase();
+  if (!EMAIL_RE.test(to)) {
+    return {
+      status: 400,
+      body: { data: null, error: { code: 'INVALID_EMAIL', message: 'El correo electrónico del destinatario no es válido.' } }
+    };
+  }
+
+  const subject = cleanHeaderText(payload.subject, 200);
+  if (!subject) {
+    return {
+      status: 400,
+      body: { data: null, error: { code: 'INVALID_SUBJECT', message: 'Falta el asunto del correo.' } }
+    };
+  }
+
+  const text = String(payload.text || '').trim();
+  const html = String(payload.html || '').trim() || undefined;
+  if (!text && !html) {
+    return {
+      status: 400,
+      body: { data: null, error: { code: 'EMPTY_BODY', message: 'El correo no puede estar vacío.' } }
+    };
+  }
+
+  let attachment = null;
+  try {
+    attachment = parseAttachment(payload.attachment);
+  } catch (attErr) {
+    return {
+      status: 400,
+      body: { data: null, error: { code: 'INVALID_ATTACHMENT', message: attErr.message } }
+    };
+  }
+
+  const resendKey = String(env.RESEND_API_KEY || '').trim();
+  const smtpPass = String(env.SMTP_PASS || '').trim();
+  const smtpUser = String(env.SMTP_USER || 'asistente@romanydelgado.com').trim();
+  const smtpHost = String(env.SMTP_HOST || 'mail.privateemail.com').trim();
+  const smtpPort = Math.max(1, Number(env.SMTP_PORT || 465) || 465);
+  const fromAddress = cleanHeaderText(
+    env.EMAIL_FROM || `Román & Delgado C.A. <${smtpUser || 'asistente@romanydelgado.com'}>`,
+    180
+  );
+
+  if (!resendKey && !smtpPass) {
+    return {
+      status: 503,
+      body: {
+        data: null,
+        error: {
+          code: 'EMAIL_NOT_CONFIGURED',
+          message:
+            'El envío automático aún no tiene credenciales configuradas en Vercel. Configura RESEND_API_KEY (o SMTP_USER + SMTP_PASS de asistente@romanydelgado.com) en Environment Variables.'
+        }
+      }
+    };
+  }
+
+  // Modo 1: Resend API (si RESEND_API_KEY está configurada)
+  if (resendKey) {
+    try {
+      const resendBody = {
+        from: fromAddress,
+        to: [to],
+        subject,
+        text: text || undefined,
+        html,
+        ...(attachment
+          ? {
+              attachments: [
+                {
+                  filename: attachment.filename,
+                  content: attachment.base64
+                }
+              ]
+            }
+          : {})
+      };
+
+      const res = await fetchImpl('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(resendBody)
+      });
+      const resJson = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return {
+          status: 502,
+          body: {
+            data: null,
+            error: {
+              code: 'RESEND_ERROR',
+              message: resJson?.message || `Error al enviar con Resend (HTTP ${res.status}).`
+            }
+          }
+        };
+      }
+      return {
+        status: 200,
+        body: {
+          data: { id: resJson?.id || null, provider: 'resend', from: fromAddress, to },
+          error: null
+        }
+      };
+    } catch (err) {
+      return {
+        status: 502,
+        body: {
+          data: null,
+          error: { code: 'RESEND_NETWORK_ERROR', message: err?.message || 'Error de conexión con Resend.' }
+        }
+      };
+    }
+  }
+
+  // Modo 2: SMTP directo (PrivateEmail mail.privateemail.com o Google Workspace)
+  try {
+    const transporter = createTransportImpl({
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpPort === 465,
+      auth: {
+        user: smtpUser,
+        pass: smtpPass
+      },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 12000
+    });
+
+    const info = await transporter.sendMail({
+      from: fromAddress,
+      to,
+      subject,
+      text,
+      html,
+      ...(attachment
+        ? {
+            attachments: [
+              {
+                filename: attachment.filename,
+                content: attachment.buffer,
+                contentType: attachment.contentType
+              }
+            ]
+          }
+        : {})
+    });
+
+    return {
+      status: 200,
+      body: {
+        data: { id: info?.messageId || null, provider: 'smtp', from: fromAddress, to },
+        error: null
+      }
+    };
+  } catch (err) {
+    return {
+      status: 502,
+      body: {
+        data: null,
+        error: {
+          code: 'SMTP_ERROR',
+          message: err?.message || 'No se pudo autenticar o enviar por el servidor SMTP.'
+        }
+      }
+    };
+  }
+}

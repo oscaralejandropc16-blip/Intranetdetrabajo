@@ -7,8 +7,9 @@ import {
   X, UserPlus, UserMinus,
   Eye, Image as ImageIcon, Upload, Copy, Check, ChevronDown, ChevronUp, Calendar,
   Building2, Smartphone, MessageCircle, Mail, Info, FileDown,
-  FolderGit2, ChevronLeft, ChevronRight
+  FolderGit2, ChevronLeft, ChevronRight, Loader2
 } from 'lucide-react';
+import { enviarReciboPorCorreo } from '../../lib/emailClient';
 import TabPagosEspecialesNomina from './TabPagosEspecialesNomina';
 import {
   type ReciboNomina,
@@ -112,6 +113,8 @@ export default function ModuloNominaJefatura() {
   const [inlineCuentaVal, setInlineCuentaVal] = useState<string>('');
   const [notificacionModal, setNotificacionModal] = useState<ReciboNomina | null>(null);
   const [autoOpenWhatsApp, setAutoOpenWhatsApp] = useState<boolean>(true);
+  const [autoSendEmail, setAutoSendEmail] = useState<boolean>(false);
+  const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
 
   // Alerta del sistema
   const [systemAlert, setSystemAlert] = useState<{
@@ -700,10 +703,10 @@ export default function ModuloNominaJefatura() {
       notificacionEnviada: true
     };
 
-    await persistReciboPagado(reciboPagado, autoOpenWhatsApp);
+    await persistReciboPagado(reciboPagado, autoOpenWhatsApp, autoSendEmail);
   };
 
-  async function persistReciboPagado(reciboPagado: ReciboNomina, shouldAutoWhatsApp = false): Promise<boolean> {
+  async function persistReciboPagado(reciboPagado: ReciboNomina, shouldAutoWhatsApp = false, shouldAutoEmail = false): Promise<boolean> {
     // Actualización optimista inmediata en estado para que pase a PAGADO al instante sin colisionar pagos especiales con quincenas
     setRecibos(prev => {
       const filtered = prev.filter(r => {
@@ -730,20 +733,40 @@ export default function ModuloNominaJefatura() {
       // 2. Generar y descargar el PDF oficial inmediatamente
       await exportarReciboNominaPDF(reciboPagado);
 
-      // 3. Abrir WhatsApp automáticamente si la casilla está activada
+      // 3. Envío automático de PDF por correo si está activado y el trabajador tiene email registrado
+      if (shouldAutoEmail) {
+        const empMatch = plantillaPersonal.find(p =>
+          p.nombre.toLowerCase().trim() === reciboPagado.empleadoNombre.toLowerCase().trim() ||
+          (p.cedula && reciboPagado.cedula && p.cedula.trim() === reciboPagado.cedula.trim())
+        );
+        const targetEmail = (reciboPagado.empleadoEmail || empMatch?.email || '').trim();
+        if (targetEmail) {
+          const emailRes = await enviarReciboPorCorreo(reciboPagado, targetEmail);
+          if (!emailRes.ok) {
+            setSystemAlert({
+              isOpen: true,
+              type: 'warning',
+              title: 'Recibo Guardado (Correo Pendiente)',
+              message: `El recibo ${reciboPagado.numeroRecibo} se guardó correctamente, pero no se pudo enviar por correo a ${targetEmail}: ${emailRes.errorMessage || 'revisa las credenciales en Vercel.'}`
+            });
+          }
+        }
+      }
+
+      // 4. Abrir WhatsApp automáticamente si la casilla está activada
       if (shouldAutoWhatsApp) {
         setTimeout(() => {
           handleEnviarWhatsApp(reciboPagado);
         }, 400);
       }
 
-      // 4. Refrescar datos desde la nube
+      // 5. Refrescar datos desde la nube
       await fetchRecibos();
       if (editingRecibo) {
         setEditingRecibo(null);
       }
 
-      // 5. Abrir modal interactivo para enviar por WhatsApp o Correo con 1 clic
+      // 6. Abrir modal interactivo para enviar por WhatsApp o Correo con 1 clic
       setNotificacionModal(reciboPagado);
       return true;
     } catch (err: any) {
@@ -759,7 +782,11 @@ export default function ModuloNominaJefatura() {
     }
   }
 
-  const handleEmitirPagoEspecial = async (reciboEspecial: ReciboNomina, shouldAutoWhatsApp = false): Promise<boolean> => {
+  const handleEmitirPagoEspecial = async (
+    reciboEspecial: ReciboNomina,
+    shouldAutoWhatsApp = false,
+    shouldAutoEmail = false
+  ): Promise<boolean> => {
     const reciboFinal: ReciboNomina = {
       ...reciboEspecial,
       modalidadLiquidacion: 'pago_especial',
@@ -767,7 +794,7 @@ export default function ModuloNominaJefatura() {
       emitidoPor: currentLoggedUser,
       notificacionEnviada: true
     };
-    return persistReciboPagado(reciboFinal, shouldAutoWhatsApp);
+    return persistReciboPagado(reciboFinal, shouldAutoWhatsApp, shouldAutoEmail);
   };
 
   // Descargar PDF de recibo ya emitido
@@ -871,26 +898,40 @@ Jefatura — Román & Delgado`;
     window.open(`https://wa.me/${finalPhone}?text=${text}`, '_blank');
   };
 
-  // Enviar notificación formal por Correo Electrónico a 1 clic
-  const handleEnviarEmail = (recibo: ReciboNomina) => {
+  // Enviar comprobante oficial PDF directamente al correo del empleado desde @romanydelgado.com
+  const handleEnviarEmail = async (recibo: ReciboNomina) => {
     const empItem = plantillaPersonal.find(p =>
       p.nombre.toLowerCase().trim() === recibo.empleadoNombre.toLowerCase().trim() ||
       (p.cedula && recibo.cedula && p.cedula.trim() === recibo.cedula.trim())
     );
-    let email = recibo.empleadoEmail || empItem?.email || '';
+    let email = (recibo.empleadoEmail || empItem?.email || '').trim();
     if (!email) {
-      const inputEmail = window.prompt(`Ingresa el correo electrónico para ${recibo.empleadoNombre}:`);
-      if (!inputEmail) return;
-      email = inputEmail;
+      const inputEmail = window.prompt(`Ingresa el correo electrónico de ${recibo.empleadoNombre} para enviarle el recibo PDF:`);
+      if (!inputEmail || !inputEmail.trim()) return;
+      email = inputEmail.trim();
     }
 
-    const subject = encodeURIComponent(
-      isPagoEspecialRecibo(recibo)
-        ? `Comprobante de ${getReciboNominaTitulo(recibo)} • ${getReciboPeriodoTexto(recibo)} • Román & Delgado`
-        : `Comprobante de Pago de Nómina • ${recibo.periodoInicio} al ${recibo.periodoFin} • Román & Delgado`
-    );
-    const body = encodeURIComponent(generarTextoNotificacion(recibo));
-    window.open(`mailto:${email}?subject=${subject}&body=${body}`, '_blank');
+    setSendingEmailId(recibo.id);
+    try {
+      const result = await enviarReciboPorCorreo(recibo, email);
+      if (result.ok) {
+        setSystemAlert({
+          isOpen: true,
+          type: 'success',
+          title: 'Recibo PDF Enviado por Correo',
+          message: `Se envió el comprobante ${recibo.numeroRecibo} en formato PDF a ${result.to}${result.from ? ` desde ${result.from}` : ''}.`
+        });
+      } else {
+        setSystemAlert({
+          isOpen: true,
+          type: result.errorCode === 'EMAIL_NOT_CONFIGURED' ? 'warning' : 'error',
+          title: result.errorCode === 'EMAIL_NOT_CONFIGURED' ? 'Falta Configurar Credencial de Correo' : 'No se pudo enviar el correo',
+          message: result.errorMessage || 'Ocurrió un error al intentar enviar el correo.'
+        });
+      }
+    } finally {
+      setSendingEmailId(null);
+    }
   };
 
   // Eliminar recibo / factura (solo anula el recibo, el empleado permanece en nómina)
@@ -1600,10 +1641,11 @@ Lo que se mantendrá 100% seguro e intacto:
                               </button>
                               <button
                                 onClick={() => handleEnviarEmail(recibo)}
-                                className="min-h-[42px] px-3 py-2 bg-sky-50 text-sky-700 border border-sky-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer"
-                                title="Enviar por Correo"
+                                disabled={sendingEmailId === recibo.id}
+                                className="min-h-[42px] px-3 py-2 bg-sky-50 text-sky-700 border border-sky-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer disabled:opacity-60"
+                                title="Enviar recibo PDF directamente al correo"
                               >
-                                <Mail className="w-4 h-4 text-sky-600" />
+                                {sendingEmailId === recibo.id ? <Loader2 className="w-4 h-4 animate-spin text-sky-600" /> : <Mail className="w-4 h-4 text-sky-600" />}
                               </button>
                               {(recibo.comprobanteBase64 || recibo.comprobanteUrl) && (
                                 <button
@@ -1795,10 +1837,11 @@ Lo que se mantendrá 100% seguro e intacto:
                                       {/* Botón Correo */}
                                       <button
                                         onClick={() => handleEnviarEmail(recibo)}
-                                        className="p-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-xl font-bold transition-all text-xs cursor-pointer shrink-0 active:scale-95"
-                                        title="Enviar comprobante por Correo Electrónico"
+                                        disabled={sendingEmailId === recibo.id}
+                                        className="p-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-xl font-bold transition-all text-xs cursor-pointer shrink-0 active:scale-95 disabled:opacity-60"
+                                        title="Enviar recibo PDF directamente al correo electrónico"
                                       >
-                                        <Mail className="w-3.5 h-3.5 text-sky-600" />
+                                        {sendingEmailId === recibo.id ? <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-600" /> : <Mail className="w-3.5 h-3.5 text-sky-600" />}
                                       </button>
 
                                       {/* Botón Ver Capture si existe */}
@@ -2180,6 +2223,15 @@ Lo que se mantendrá 100% seguro e intacto:
                         >
                           <Download className="w-3.5 h-3.5" /> PDF
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => handleEnviarEmail(r)}
+                          disabled={sendingEmailId === r.id}
+                          className="min-h-[40px] px-3 py-2 bg-sky-50 border border-sky-200 hover:bg-sky-100 text-sky-700 rounded-xl transition-all cursor-pointer text-xs font-bold inline-flex items-center gap-1 disabled:opacity-60"
+                          title="Enviar PDF directamente al correo"
+                        >
+                          {sendingEmailId === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />} Correo
+                        </button>
                         {(r.comprobanteBase64 || r.comprobanteUrl) && (
                           <button
                             type="button"
@@ -2317,6 +2369,17 @@ Lo que se mantendrá 100% seguro e intacto:
                                         <FolderGit2 className="w-3.5 h-3.5" />
                                       </button>
                                     )}
+
+                                    {/* Enviar PDF al Correo */}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEnviarEmail(r)}
+                                      disabled={sendingEmailId === r.id}
+                                      className="p-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+                                      title="Enviar recibo PDF directamente al correo electrónico"
+                                    >
+                                      {sendingEmailId === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+                                    </button>
 
                                     {/* Anular / Eliminar recibo */}
                                     <button
@@ -2643,9 +2706,11 @@ Lo que se mantendrá 100% seguro e intacto:
                   tasaCambio={tasaCambio}
                   currentLoggedUser={currentLoggedUser}
                   isSaving={isSaving}
+                  sendingEmailId={sendingEmailId}
                   onEmitirPagoEspecial={handleEmitirPagoEspecial}
                   onDescargarPdf={handleDescargarPdf}
                   onEnviarWhatsApp={handleEnviarWhatsApp}
+                  onEnviarEmail={handleEnviarEmail}
                   onPreviewCapture={(payload) => setPreviewCaptureModal(payload)}
                   onEliminarRecibo={handleEliminarRecibo}
                 />
@@ -3225,7 +3290,20 @@ Lo que se mantendrá 100% seguro e intacto:
                                     />
                                     <span className="text-[11px] font-bold text-emerald-800 flex items-center gap-1.5">
                                       <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-                                      Abrir WhatsApp automáticamente con el comprobante
+                                      Abrir WhatsApp
+                                    </span>
+                                  </label>
+
+                                  <label className="flex items-center gap-2 cursor-pointer select-none px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-200 hover:bg-sky-100 transition-colors">
+                                    <input
+                                      type="checkbox"
+                                      checked={autoSendEmail}
+                                      onChange={(e) => setAutoSendEmail(e.target.checked)}
+                                      className="w-4 h-4 rounded text-sky-600 focus:ring-sky-500 border-slate-300 cursor-pointer"
+                                    />
+                                    <span className="text-[11px] font-bold text-sky-800 flex items-center gap-1.5">
+                                      <Mail className="w-3.5 h-3.5 text-sky-600" />
+                                      Enviar PDF al correo
                                     </span>
                                   </label>
                                 </div>
@@ -3773,10 +3851,15 @@ Lo que se mantendrá 100% seguro e intacto:
                                                               <button
                                                                 type="button"
                                                                 onClick={() => handleEnviarEmail(notificacionModal)}
-                                                                className="w-full py-2.5 px-4 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
+                                                                disabled={sendingEmailId === notificacionModal.id}
+                                                                className="w-full py-2.5 px-4 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm disabled:opacity-60"
                                                               >
-                                                                <Mail className="w-4 h-4" />
-                                                                <span>Enviar por Correo Electrónico</span>
+                                                                {sendingEmailId === notificacionModal.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
+                                                                <span>
+                                                                  {sendingEmailId === notificacionModal.id
+                                                                    ? 'Enviando recibo PDF al correo...'
+                                                                    : 'Enviar Recibo PDF al Correo del Trabajador'}
+                                                                </span>
                                                               </button>
                                                             </div>
                                                           </div>
