@@ -9,11 +9,16 @@ import {
   Building2, Smartphone, MessageCircle, Mail, Info, FileDown,
   FolderGit2, ChevronLeft, ChevronRight
 } from 'lucide-react';
+import { Award as BonusIcon } from 'lucide-react';
+import TabPagosEspecialesNomina from './TabPagosEspecialesNomina';
 import {
   type ReciboNomina,
   type PlantillaEmpleadoNomina,
   type ConceptoNomina,
-  EMPLEADOS_NOMINA_DEFAULT
+  EMPLEADOS_NOMINA_DEFAULT,
+  isPagoEspecialRecibo,
+  getReciboNominaTitulo,
+  getReciboPeriodoTexto
 } from '../../types/nomina';
 import {
   supabaseGetRecibosNomina,
@@ -48,7 +53,7 @@ export default function ModuloNominaJefatura() {
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewFilter, setViewFilter] = useState<'todos' | 'pagados' | 'pendientes'>('todos');
-  const [activeTab, setActiveTab] = useState<'quincena_actual' | 'historial' | 'expedientes_personal'>('quincena_actual');
+  const [activeTab, setActiveTab] = useState<'quincena_actual' | 'pagos_especiales' | 'historial' | 'expedientes_personal'>('quincena_actual');
   const [expedienteWorker, setExpedienteWorker] = useState<PlantillaEmpleadoNomina | null>(null);
   const [deptFilter, setDeptFilter] = useState<string>('todos');
   const [historialWorkerFilter, setHistorialWorkerFilter] = useState<string>('todos');
@@ -319,6 +324,7 @@ export default function ModuloNominaJefatura() {
 
       // Buscar si ya existe un recibo emitido o guardado para este empleado en esta quincena
       const existing = recibos.find(r => {
+        if (isPagoEspecialRecibo(r)) return false;
         if (Number(r.quincena) !== Number(selectedQuincena) || Number(r.mes) !== Number(selectedMes) || Number(r.anio) !== Number(selectedAnio)) {
           return false;
         }
@@ -680,7 +686,9 @@ export default function ModuloNominaJefatura() {
     );
 
     const tasaFinal = reciboTarget.tasaCambio || tasaCambio || 877.90;
-    const netoVesFinal = Math.round((reciboTarget.netoPagarUsd || 0) * tasaFinal * 100) / 100;
+    const netoVesFinal = (isPagoEspecialRecibo(reciboTarget) && reciboTarget.monedaPrincipal === 'VES' && reciboTarget.netoPagarVes > 0)
+      ? Math.round(reciboTarget.netoPagarVes * 100) / 100
+      : Math.round((reciboTarget.netoPagarUsd || 0) * tasaFinal * 100) / 100;
 
     const reciboPagado: ReciboNomina = {
       ...reciboTarget,
@@ -693,16 +701,25 @@ export default function ModuloNominaJefatura() {
       notificacionEnviada: true
     };
 
-    // Actualización optimista inmediata en estado para que pase a PAGADO al instante
+    await persistReciboPagado(reciboPagado, autoOpenWhatsApp);
+  };
+
+  async function persistReciboPagado(reciboPagado: ReciboNomina, shouldAutoWhatsApp = false): Promise<boolean> {
+    // Actualización optimista inmediata en estado para que pase a PAGADO al instante sin colisionar pagos especiales con quincenas
     setRecibos(prev => {
-      const filtered = prev.filter(r => !(
-        r.quincena === reciboPagado.quincena &&
-        r.mes === reciboPagado.mes &&
-        r.anio === reciboPagado.anio &&
-        (r.id === reciboPagado.id ||
-          r.empleadoNombre.toLowerCase().trim() === reciboPagado.empleadoNombre.toLowerCase().trim() ||
-          (r.cedula && reciboPagado.cedula && r.cedula.replace(/\D/g, '') !== '' && r.cedula.replace(/\D/g, '') === reciboPagado.cedula.replace(/\D/g, '')))
-      ));
+      const filtered = prev.filter(r => {
+        if (isPagoEspecialRecibo(reciboPagado) || isPagoEspecialRecibo(r)) {
+          return r.id !== reciboPagado.id;
+        }
+        return !(
+          r.quincena === reciboPagado.quincena &&
+          r.mes === reciboPagado.mes &&
+          r.anio === reciboPagado.anio &&
+          (r.id === reciboPagado.id ||
+            r.empleadoNombre.toLowerCase().trim() === reciboPagado.empleadoNombre.toLowerCase().trim() ||
+            (r.cedula && reciboPagado.cedula && r.cedula.replace(/\D/g, '') !== '' && r.cedula.replace(/\D/g, '') === reciboPagado.cedula.replace(/\D/g, '')))
+        );
+      });
       return [reciboPagado, ...filtered];
     });
 
@@ -715,7 +732,7 @@ export default function ModuloNominaJefatura() {
       await exportarReciboNominaPDF(reciboPagado);
 
       // 3. Abrir WhatsApp automáticamente si la casilla está activada
-      if (autoOpenWhatsApp) {
+      if (shouldAutoWhatsApp) {
         setTimeout(() => {
           handleEnviarWhatsApp(reciboPagado);
         }, 400);
@@ -729,6 +746,7 @@ export default function ModuloNominaJefatura() {
 
       // 5. Abrir modal interactivo para enviar por WhatsApp o Correo con 1 clic
       setNotificacionModal(reciboPagado);
+      return true;
     } catch (err: any) {
       setSystemAlert({
         isOpen: true,
@@ -736,9 +754,21 @@ export default function ModuloNominaJefatura() {
         title: 'Error en Emisión',
         message: err.message || 'Ocurrió un error al procesar el pago.'
       });
+      return false;
     } finally {
       setIsSaving(false);
     }
+  }
+
+  const handleEmitirPagoEspecial = async (reciboEspecial: ReciboNomina, shouldAutoWhatsApp = false): Promise<boolean> => {
+    const reciboFinal: ReciboNomina = {
+      ...reciboEspecial,
+      modalidadLiquidacion: 'pago_especial',
+      estado: 'pagado',
+      emitidoPor: currentLoggedUser,
+      notificacionEnviada: true
+    };
+    return persistReciboPagado(reciboFinal, shouldAutoWhatsApp);
   };
 
   // Descargar PDF de recibo ya emitido
@@ -760,8 +790,11 @@ export default function ModuloNominaJefatura() {
     const netoBs = (recibo.netoPagarVes || 0).toLocaleString('es-VE', { minimumFractionDigits: 2 });
     const netoUsd = (recibo.netoPagarUsd || 0).toFixed(2);
     const tasa = (recibo.tasaCambio || tasaCambio || 877.90).toFixed(2);
-    const periodo = `del ${recibo.periodoInicio} al ${recibo.periodoFin}`;
-    const modalidad = recibo.modalidadLiquidacion === 'mensual_completo' ? 'Sueldo Mensual Completo' : `Quincena (${recibo.quincena === 1 ? '1ra' : '2da'})`;
+    const esEspecial = isPagoEspecialRecibo(recibo);
+    const periodo = esEspecial ? getReciboPeriodoTexto(recibo) : `del ${recibo.periodoInicio} al ${recibo.periodoFin}`;
+    const modalidad = esEspecial
+      ? getReciboNominaTitulo(recibo)
+      : (recibo.modalidadLiquidacion === 'mensual_completo' ? 'Sueldo Mensual Completo' : `Quincena (${recibo.quincena === 1 ? '1ra' : '2da'})`);
     const refTxt = recibo.referenciaPago ? `\n* Referencia Bancaria: ${recibo.referenciaPago}` : '';
     const numCta = recibo.numeroCuenta ? recibo.numeroCuenta.replace(/\D/g, '') : '';
     const cuentaTxt = numCta.length >= 4
@@ -770,13 +803,13 @@ export default function ModuloNominaJefatura() {
     const fechaTxt = recibo.fechaPago ? `\n* Fecha y Hora: ${recibo.fechaPago}` : '';
 
     return `ROMÁN & DELGADO — ASESORES JURÍDICOS
-Comprobante de Liquidación de Nómina
+${esEspecial ? `Comprobante de ${modalidad}` : 'Comprobante de Liquidación de Nómina'}
 
 Estimado(a) ${recibo.empleadoNombre}:
-Le informamos que se ha procesado exitosamente la liquidación correspondiente a:
+Le informamos que se ha procesado exitosamente el pago correspondiente a:
 
-* Período: ${periodo}
-* Modalidad: ${modalidad}
+* ${esEspecial ? 'Período / Ref.' : 'Período'}: ${periodo}
+* ${esEspecial ? 'Concepto' : 'Modalidad'}: ${modalidad}
 * Monto Liquidado: Bs. ${netoBs} (Ref. $ ${netoUsd})
 * Tasa Oficial BCV: Bs. ${tasa}
 * Método de Pago: ${recibo.tipoPago}${cuentaTxt}${refTxt}${fechaTxt}
@@ -817,7 +850,7 @@ Jefatura — Román & Delgado`;
         const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
         if (navigator.canShare({ files: [pdfFile] })) {
           await navigator.share({
-            title: `Recibo de Nómina - ${recibo.empleadoNombre}`,
+            title: `${isPagoEspecialRecibo(recibo) ? getReciboNominaTitulo(recibo) : 'Recibo de Nómina'} - ${recibo.empleadoNombre}`,
             text: textMsg,
             files: [pdfFile]
           });
@@ -852,18 +885,25 @@ Jefatura — Román & Delgado`;
       email = inputEmail;
     }
 
-    const subject = encodeURIComponent(`Comprobante de Pago de Nómina • ${recibo.periodoInicio} al ${recibo.periodoFin} • Román & Delgado`);
+    const subject = encodeURIComponent(
+      isPagoEspecialRecibo(recibo)
+        ? `Comprobante de ${getReciboNominaTitulo(recibo)} • ${getReciboPeriodoTexto(recibo)} • Román & Delgado`
+        : `Comprobante de Pago de Nómina • ${recibo.periodoInicio} al ${recibo.periodoFin} • Román & Delgado`
+    );
     const body = encodeURIComponent(generarTextoNotificacion(recibo));
     window.open(`mailto:${email}?subject=${subject}&body=${body}`, '_blank');
   };
 
   // Eliminar recibo / factura (solo anula el recibo, el empleado permanece en nómina)
   const handleEliminarRecibo = (reciboTarget: ReciboNomina) => {
+    const esEspecial = isPagoEspecialRecibo(reciboTarget);
     setSystemAlert({
       isOpen: true,
       type: 'warning',
-      title: '¿Anular Recibo de Pago?',
-      message: `¿Estás seguro de anular el recibo emitido de ${reciboTarget.empleadoNombre}? El recibo volverá a estado pendiente en la nómina, pero ${reciboTarget.empleadoNombre} permanecerá intacto(a) en la lista de trabajadores de la empresa.`,
+      title: esEspecial ? '¿Anular Pago Especial / Bono?' : '¿Anular Recibo de Pago?',
+      message: esEspecial
+        ? `¿Estás seguro de anular el recibo ${reciboTarget.numeroRecibo} (${getReciboNominaTitulo(reciboTarget)}) de ${reciboTarget.empleadoNombre}? El recibo se eliminará del historial sin afectar las quincenas regulares.`
+        : `¿Estás seguro de anular el recibo emitido de ${reciboTarget.empleadoNombre}? El recibo volverá a estado pendiente en la nómina, pero ${reciboTarget.empleadoNombre} permanecerá intacto(a) en la lista de trabajadores de la empresa.`,
       showCancel: true,
       confirmText: 'Sí, Anular Recibo',
       onConfirm: async () => {
@@ -1065,10 +1105,14 @@ Lo que se mantendrá 100% seguro e intacto:
     return '';
   };
 
-  // Historial global de recibos emitidos (todas las quincenas)
+  // Historial global de recibos emitidos (todas las quincenas + pagos especiales)
   const recibosHistorial = useMemo(() => {
     return recibos.filter(r => r.estado === 'pagado');
   }, [recibos]);
+
+  const recibosEspecialesCount = useMemo(() => {
+    return recibosHistorial.filter(r => isPagoEspecialRecibo(r)).length;
+  }, [recibosHistorial]);
 
   // Historial filtrado por trabajador, búsqueda y fecha
   const filteredHistorial = useMemo(() => {
@@ -1088,7 +1132,9 @@ Lo que se mantendrá 100% seguro e intacto:
         const matchRecibo = r.numeroRecibo.toLowerCase().includes(q);
         const matchRef = r.referenciaPago ? r.referenciaPago.toLowerCase().includes(q) : false;
         const matchCedula = r.cedula ? r.cedula.toLowerCase().includes(q) : false;
-        if (!matchName && !matchRecibo && !matchRef && !matchCedula) return false;
+        const matchCategoria = r.categoriaEspecial ? r.categoriaEspecial.toLowerCase().includes(q) : false;
+        const matchPeriodo = r.periodoReferenciaTexto ? r.periodoReferenciaTexto.toLowerCase().includes(q) : false;
+        if (!matchName && !matchRecibo && !matchRef && !matchCedula && !matchCategoria && !matchPeriodo) return false;
       }
 
       // 3. Filtro por fecha (Desde - Hasta)
@@ -1305,14 +1351,22 @@ Lo que se mantendrá 100% seguro e intacto:
                 </span>
               </div>
 
-              {/* Navegación entre Quincena Actual e Historial */}
-              <div className="flex items-center gap-1.5 bg-slate-100/90 p-1 rounded-2xl border border-slate-200/80">
+              {/* Navegación entre Quincena Actual, Pagos Especiales, Historial y Expedientes */}
+              <div className="flex flex-wrap items-center gap-1.5 bg-slate-100/90 p-1 rounded-2xl border border-slate-200/80">
                 <button
                   onClick={() => setActiveTab('quincena_actual')}
                   className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${activeTab === 'quincena_actual' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
                   Quincena en Curso
+                </button>
+                <button
+                  onClick={() => setActiveTab('pagos_especiales')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${activeTab === 'pagos_especiales' ? 'bg-white text-amber-800 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                  <BonusIcon className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Pagos Especiales / Bonos ({recibosEspecialesCount})</span>
                 </button>
                 <button
                   onClick={() => setActiveTab('historial')}
@@ -2088,9 +2142,21 @@ Lo que se mantendrá 100% seguro e intacto:
                                 </div>
                               </td>
                               <td className="py-3.5 px-3 text-slate-700 whitespace-nowrap align-middle">
-                                <span className="font-bold block">Q{r.quincena} • Mes {r.mes}/{r.anio}</span>
-                                <span className="text-[10px] text-slate-400 block">{r.periodoInicio} al {r.periodoFin}</span>
-                                {r.fechaPago && <span className="text-[10px] text-emerald-700 font-semibold block">Pagado: {r.fechaPago}</span>}
+                                {isPagoEspecialRecibo(r) ? (
+                                  <>
+                                    <span className="inline-block px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-black text-[10px] mb-0.5">
+                                      {getReciboNominaTitulo(r)}
+                                    </span>
+                                    <span className="text-[10px] text-slate-500 block">{getReciboPeriodoTexto(r)}</span>
+                                    {r.fechaPago && <span className="text-[10px] text-emerald-700 font-semibold block">Pagado: {r.fechaPago}</span>}
+                                  </>
+                                ) : (
+                                  <>
+                                    <span className="font-bold block">Q{r.quincena} • Mes {r.mes}/{r.anio}</span>
+                                    <span className="text-[10px] text-slate-400 block">{r.periodoInicio} al {r.periodoFin}</span>
+                                    {r.fechaPago && <span className="text-[10px] text-emerald-700 font-semibold block">Pagado: {r.fechaPago}</span>}
+                                  </>
+                                )}
                               </td>
                               <td className="py-3.5 px-3 align-middle">
                                 {r.referenciaPago ? (
@@ -2463,6 +2529,22 @@ Lo que se mantendrá 100% seguro e intacto:
                     );
                   })()}
                 </div>
+              )}
+
+              {/* 5.2 Módulo Independiente: Pagos Especiales, Utilidades y Bonificaciones de Fin de Año */}
+              {activeTab === 'pagos_especiales' && (
+                <TabPagosEspecialesNomina
+                  plantillaPersonal={plantillaPersonal}
+                  recibos={recibos}
+                  tasaCambio={tasaCambio}
+                  currentLoggedUser={currentLoggedUser}
+                  isSaving={isSaving}
+                  onEmitirPagoEspecial={handleEmitirPagoEspecial}
+                  onDescargarPdf={handleDescargarPdf}
+                  onEnviarWhatsApp={handleEnviarWhatsApp}
+                  onPreviewCapture={(payload) => setPreviewCaptureModal(payload)}
+                  onEliminarRecibo={handleEliminarRecibo}
+                />
               )}
 
       {/* 6. MODAL UNIFICADO: PAGAR & EMITIR NÓMINA (CON BS. DESTACADO, CAPTURE Y REFERENCIA) */}

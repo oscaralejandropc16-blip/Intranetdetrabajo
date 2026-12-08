@@ -1,6 +1,6 @@
 import { supabase, executeCustomDbAction, executeDbBatch, getAuthHeaders, bumpTableVersion, type DbBatchSubQuery } from './supabase';
 import { prepareFileForUpload } from './fileUploadUtils';
-import { type ReciboNomina, type PlantillaEmpleadoNomina, EMPLEADOS_NOMINA_DEFAULT } from '../types/nomina';
+import { type ReciboNomina, type PlantillaEmpleadoNomina, EMPLEADOS_NOMINA_DEFAULT, isPagoEspecialRecibo, getReciboNominaTitulo, getReciboPeriodoTexto } from '../types/nomina';
 import type { ReciboCliente, RequisicionPago } from '../types/recibos';
 
 export interface UserSession {
@@ -2677,12 +2677,19 @@ export async function supabaseSaveReciboNomina(reciboInput: ReciboNomina): Promi
 
   // 2. Si el estado es 'pagado', registrar la notificación formal para el trabajador
   if (recibo.estado === 'pagado') {
+    const esEspecial = isPagoEspecialRecibo(recibo);
+    const etiquetaTitulo = getReciboNominaTitulo(recibo);
+    const periodoLabel = getReciboPeriodoTexto(recibo);
     const notifItem = {
       id: `notif_pago_${recibo.id}`,
       type: 'pago',
       target_user: recibo.empleadoNombre,
-      title: `¡Pago de Nómina Realizado! (${recibo.periodoInicio} al ${recibo.periodoFin})`,
-      message: `Jefatura ha procesado tu nómina por un monto neto de Bs. ${recibo.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })} (Ref. $ ${recibo.netoPagarUsd.toFixed(2)}). Banco: ${recibo.banco}${recibo.referenciaPago ? ` • Ref: ${recibo.referenciaPago}` : ''}. Ya puedes consultar y descargar tu recibo oficial y capture.`,
+      title: esEspecial
+        ? `¡${etiquetaTitulo} Procesado! (${periodoLabel})`
+        : `¡Pago de Nómina Realizado! (${recibo.periodoInicio} al ${recibo.periodoFin})`,
+      message: esEspecial
+        ? `Jefatura ha registrado tu pago por concepto de ${etiquetaTitulo} (${periodoLabel}) por un monto de Bs. ${recibo.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })} (Ref. $ ${recibo.netoPagarUsd.toFixed(2)}). Banco: ${recibo.banco}${recibo.referenciaPago ? ` • Ref: ${recibo.referenciaPago}` : ''}. Ya puedes descargar tu comprobante oficial.`
+        : `Jefatura ha procesado tu nómina por un monto neto de Bs. ${recibo.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })} (Ref. $ ${recibo.netoPagarUsd.toFixed(2)}). Banco: ${recibo.banco}${recibo.referenciaPago ? ` • Ref: ${recibo.referenciaPago}` : ''}. Ya puedes consultar y descargar tu recibo oficial y capture.`,
       sender: recibo.emitidoPor || 'Jefatura (Román & Delgado)',
       read: false,
       date: recibo.fechaPago ? recibo.fechaPago.split(' ')[0] : new Date().toISOString().split('T')[0],

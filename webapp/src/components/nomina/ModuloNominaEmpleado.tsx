@@ -4,7 +4,12 @@ import {
   FileText, Search, RefreshCw, Building2,
   Eye, Image as ImageIcon, X
 } from 'lucide-react';
-import { type ReciboNomina } from '../../types/nomina';
+import {
+  type ReciboNomina,
+  isPagoEspecialRecibo,
+  getReciboNominaTitulo,
+  getReciboPeriodoTexto
+} from '../../types/nomina';
 import { supabaseGetRecibosNomina, checkIsSistemas } from '../../lib/supabaseAdapter';
 import { exportarReciboNominaPDF } from '../../lib/pdfExportNomina';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
@@ -63,6 +68,8 @@ export default function ModuloNominaEmpleado() {
       return r.numeroRecibo.toLowerCase().includes(q) ||
         r.periodoInicio.includes(q) ||
         r.periodoFin.includes(q) ||
+        (r.categoriaEspecial ? r.categoriaEspecial.toLowerCase().includes(q) : false) ||
+        (r.periodoReferenciaTexto ? r.periodoReferenciaTexto.toLowerCase().includes(q) : false) ||
         (r.mes && String(r.mes).includes(q));
     });
   }, [recibos, searchQuery]);
@@ -122,11 +129,22 @@ export default function ModuloNominaEmpleado() {
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Último Pago Acreditado
               </div>
               <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 flex flex-wrap items-center gap-2">
-                <span>{ultimoRecibo.modalidadLiquidacion === 'mensual_completo' ? 'Sueldo Mensual Completo' : 'Quincena'} del {ultimoRecibo.periodoInicio} al {ultimoRecibo.periodoFin}</span>
-                {ultimoRecibo.modalidadLiquidacion === 'mensual_completo' && (
-                  <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[11px] rounded-full uppercase tracking-wider">
-                    El Último (100%)
-                  </span>
+                {isPagoEspecialRecibo(ultimoRecibo) ? (
+                  <>
+                    <span>{getReciboNominaTitulo(ultimoRecibo)} • {getReciboPeriodoTexto(ultimoRecibo)}</span>
+                    <span className="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[11px] rounded-full uppercase tracking-wider">
+                      Pago Especial
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span>{ultimoRecibo.modalidadLiquidacion === 'mensual_completo' ? 'Sueldo Mensual Completo' : 'Quincena'} del {ultimoRecibo.periodoInicio} al {ultimoRecibo.periodoFin}</span>
+                    {ultimoRecibo.modalidadLiquidacion === 'mensual_completo' && (
+                      <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[11px] rounded-full uppercase tracking-wider">
+                        El Último (100%)
+                      </span>
+                    )}
+                  </>
                 )}
               </h3>
               <p className="text-xs text-slate-600 mt-1.5 flex flex-wrap items-center gap-2">
@@ -170,7 +188,9 @@ export default function ModuloNominaEmpleado() {
                   <button
                     onClick={() => setPreviewCapture({
                       url: ultimoRecibo.comprobanteBase64 || ultimoRecibo.comprobanteUrl || '',
-                      title: `Capture de Pago • Quincena ${ultimoRecibo.periodoInicio} al ${ultimoRecibo.periodoFin}`
+                      title: isPagoEspecialRecibo(ultimoRecibo)
+                        ? `Capture • ${getReciboNominaTitulo(ultimoRecibo)}`
+                        : `Capture de Pago • Quincena ${ultimoRecibo.periodoInicio} al ${ultimoRecibo.periodoFin}`
                     })}
                     className="px-4 py-3.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold rounded-2xl text-xs flex items-center justify-center gap-2 transition-all cursor-pointer border border-slate-200 shadow-2xs whitespace-nowrap"
                     title="Ver capture o comprobante bancario"
@@ -243,11 +263,17 @@ export default function ModuloNominaEmpleado() {
                                         </span>
                                       </div>
 
-                                      <h4 className="font-extrabold text-slate-900 text-sm flex items-center justify-between">
-                                        <span>{recibo.modalidadLiquidacion === 'mensual_completo' ? 'Mes Completo (El Último)' : `Quincena ${recibo.quincena}`} • {recibo.mes}/{recibo.anio}</span>
+                                      <h4 className="font-extrabold text-slate-900 text-sm flex items-center justify-between gap-2">
+                                        {isPagoEspecialRecibo(recibo) ? (
+                                          <span>{getReciboNominaTitulo(recibo)}</span>
+                                        ) : (
+                                          <span>{recibo.modalidadLiquidacion === 'mensual_completo' ? 'Mes Completo (El Último)' : `Quincena ${recibo.quincena}`} • {recibo.mes}/{recibo.anio}</span>
+                                        )}
                                       </h4>
                                       <p className="text-xs text-slate-500 mt-0.5">
-                                        {recibo.periodoInicio} al {recibo.periodoFin}
+                                        {isPagoEspecialRecibo(recibo)
+                                          ? `${getReciboPeriodoTexto(recibo)}${recibo.fechaPago ? ` • ${recibo.fechaPago.split(' ')[0]}` : ''}`
+                                          : `${recibo.periodoInicio} al ${recibo.periodoFin}`}
                                       </p>
 
                                       {recibo.referenciaPago && (

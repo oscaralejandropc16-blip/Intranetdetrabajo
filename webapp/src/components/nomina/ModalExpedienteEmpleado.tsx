@@ -3,13 +3,16 @@ import {
   X, User, FileText, Upload, Trash2, Eye, DollarSign,
   Award, CheckCircle2, Save, Plus, Download, Briefcase, FileCheck, Loader2
 } from 'lucide-react';
-import type {
-  PlantillaEmpleadoNomina,
-  DocumentoPersonal,
-  NovedadPersonal,
-  ReciboNomina,
-  DepartamentoPersonal,
-  TipoContratacion
+import {
+  type PlantillaEmpleadoNomina,
+  type DocumentoPersonal,
+  type NovedadPersonal,
+  type ReciboNomina,
+  type DepartamentoPersonal,
+  type TipoContratacion,
+  isPagoEspecialRecibo,
+  getReciboNominaTitulo,
+  getReciboPeriodoTexto
 } from '../../types/nomina';
 import { supabaseUploadFile } from '../../lib/supabaseAdapter';
 import { prepareFileForUpload } from '../../lib/fileUploadUtils';
@@ -700,7 +703,9 @@ export default function ModalExpedienteEmpleado({
                         <tr key={r.id} className="hover:bg-slate-50/70 transition-colors">
                           <td className="py-3 px-4 font-mono font-bold text-slate-800">{r.numeroRecibo}</td>
                           <td className="py-3 px-4 font-semibold text-slate-700">
-                            Q{r.quincena} • Mes {r.mes}/{r.anio} ({r.periodoInicio} al {r.periodoFin})
+                            {isPagoEspecialRecibo(r)
+                              ? `${getReciboNominaTitulo(r)} • ${getReciboPeriodoTexto(r)}`
+                              : `Q${r.quincena} • Mes ${r.mes}/${r.anio} (${r.periodoInicio} al ${r.periodoFin})`}
                           </td>
                           <td className="py-3 px-4 text-slate-600">{r.fechaPago || '—'}</td>
                           <td className="py-3 px-4 text-right">

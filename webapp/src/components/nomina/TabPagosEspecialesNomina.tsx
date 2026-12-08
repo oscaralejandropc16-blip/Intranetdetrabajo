@@ -1,0 +1,1330 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Award,
+  Banknote,
+  Building2,
+  Calculator,
+  Calendar,
+  CheckCircle2,
+  CreditCard,
+  Download,
+  Eye,
+  FileCheck,
+  Image as ImageIcon,
+  Info,
+  Loader2,
+  MessageSquare,
+  Phone,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Trash2,
+  Upload,
+  UserCheck,
+  UserMinus,
+  X
+} from 'lucide-react';
+import {
+  CATEGORIAS_PAGO_ESPECIAL,
+  EMPLEADOS_NOMINA_DEFAULT,
+  getReciboNominaTitulo,
+  getReciboPeriodoTexto,
+  isPagoEspecialRecibo,
+  type PlantillaEmpleadoNomina,
+  type ReciboNomina
+} from '../../types/nomina';
+
+type CategoriaPagoEspecial = (typeof CATEGORIAS_PAGO_ESPECIAL)[number];
+type TipoPagoNomina = ReciboNomina['tipoPago'];
+import { supabaseGetDeletedUsers, type DeletedSystemUser } from '../../lib/supabaseAdapter';
+import { prepareFileForUpload } from '../../lib/fileUploadUtils';
+import { fetchOfficialBcvByDate } from '../../lib/exchangeRates';
+
+interface TabPagosEspecialesNominaProps {
+  plantillaPersonal: PlantillaEmpleadoNomina[];
+  recibos: ReciboNomina[];
+  tasaCambio: number;
+  currentLoggedUser: string;
+  isSaving: boolean;
+  onEmitirPagoEspecial: (recibo: ReciboNomina, autoOpenWhatsApp: boolean) => Promise<boolean>;
+  onDescargarPdf: (recibo: ReciboNomina) => void | Promise<void>;
+  onEnviarWhatsApp: (recibo: ReciboNomina) => void | Promise<void>;
+  onPreviewCapture: (payload: { url: string; title: string }) => void;
+  onEliminarRecibo: (recibo: ReciboNomina) => void;
+}
+
+interface RecipientOption {
+  key: string;
+  group: 'active' | 'ex';
+  nombre: string;
+  cedula: string;
+  cargo: string;
+  departamento: string;
+  email: string;
+  telefono: string;
+  banco: string;
+  tipoPago: TipoPagoNomina;
+  numeroCuenta: string;
+  sueldoBaseMensual: number;
+  esHonorarios: boolean;
+  excolaborador: boolean;
+  motivoEgreso?: string;
+}
+
+const DEFAULT_CONCEPT_MAP: Record<CategoriaPagoEspecial, { concepto: string; dh: string }> = {
+  'Bonificación de Fin de Año': {
+    concepto: 'Bonificación Especial de Fin de Año',
+    dh: 'Bono Fin de Año'
+  },
+  'Utilidades Fraccionadas': {
+    concepto: 'Utilidades Fraccionadas (Período Laborado)',
+    dh: 'Fracc. Anual'
+  },
+  'Utilidades Anuales': {
+    concepto: 'Utilidades Anuales / Participación en Beneficios',
+    dh: 'Ejercicio Anual'
+  },
+  'Vacaciones': {
+    concepto: 'Pago de Vacaciones y Bono Vacacional',
+    dh: 'Período Vacac.'
+  },
+  'Liquidación': {
+    concepto: 'Liquidación de Prestaciones y Haberes Laborales',
+    dh: 'Liquidación Final'
+  },
+  'Otro Pago Especial': {
+    concepto: 'Pago Especial Extraordinario',
+    dh: 'Pago Único'
+  }
+};
+
+const BANCOS_SUGERIDOS = [
+  'Banesco',
+  'Venezuela',
+  'Mercantil',
+  'Provincial',
+  'BNC',
+  'Tesoro',
+  'Bancamiga',
+  'Efectivo / Divisas',
+  'Zelle / Binance',
+  'Otro'
+];
+
+function normalizePersonKey(val?: string): string {
+  return (val || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function round2(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * Acepta tanto formato venezolano ("1.250.400,50") como estándar ("1250400.50")
+ * sin perder céntimos al transcribir montos desde captures bancarios.
+ */
+function parseFlexibleNumber(raw: string): number {
+  const cleaned = String(raw || '').trim().replace(/\s+/g, '');
+  if (!cleaned) return 0;
+
+  const hasComma = cleaned.includes(',');
+  const hasDot = cleaned.includes('.');
+
+  let normalized = cleaned;
+  if (hasComma && hasDot) {
+    normalized = cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')
+      ? cleaned.replace(/\./g, '').replace(',', '.')
+      : cleaned.replace(/,/g, '');
+  } else if (hasComma) {
+    normalized = cleaned.replace(',', '.');
+  } else if (hasDot) {
+    const parts = cleaned.split('.');
+    if (parts.length > 2) {
+      const last = parts.pop() || '';
+      normalized = last.length <= 2 ? `${parts.join('')}.${last}` : `${parts.join('')}${last}`;
+    } else if (parts.length === 2 && parts[1].length === 3 && Number(parts[0]) >= 1) {
+      // Ej: "120.000" interpretado como ciento veinte mil si tiene 3 decimales exactos
+      normalized = cleaned.replace('.', '');
+    }
+  }
+
+  const parsed = Number(normalized.replace(/[^0-9.-]/g, ''));
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function getNextEspecialCorrelative(recibos: ReciboNomina[], anio: number): string {
+  const prefix = `RD-ESP-${anio}-`;
+  let maxSeq = 0;
+  for (const r of recibos) {
+    const num = String(r.numeroRecibo || '');
+    if (num.startsWith(prefix)) {
+      const seq = parseInt(num.slice(prefix.length), 10);
+      if (Number.isFinite(seq) && seq > maxSeq) maxSeq = seq;
+    }
+  }
+  return `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
+}
+
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo seleccionado.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+export default function TabPagosEspecialesNomina({
+  plantillaPersonal,
+  recibos,
+  tasaCambio,
+  currentLoggedUser,
+  isSaving,
+  onEmitirPagoEspecial,
+  onDescargarPdf,
+  onEnviarWhatsApp,
+  onPreviewCapture,
+  onEliminarRecibo
+}: TabPagosEspecialesNominaProps) {
+  const todayIso = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const currentYear = useMemo(() => new Date().getFullYear(), []);
+
+  const [deletedUsers, setDeletedUsers] = useState<DeletedSystemUser[]>([]);
+
+  // Beneficiario seleccionado
+  const [selectedRecipientKey, setSelectedRecipientKey] = useState<string>('');
+  const [empleadoNombre, setEmpleadoNombre] = useState<string>('');
+  const [cedula, setCedula] = useState<string>('V-');
+  const [empleadoEmail, setEmpleadoEmail] = useState<string>('');
+  const [empleadoTelefono, setEmpleadoTelefono] = useState<string>('');
+  const [cargo, setCargo] = useState<string>('');
+  const [banco, setBanco] = useState<string>('Banesco');
+  const [tipoPago, setTipoPago] = useState<TipoPagoNomina>('Pago Móvil');
+  const [numeroCuenta, setNumeroCuenta] = useState<string>('');
+  const [sueldoBaseMensual, setSueldoBaseMensual] = useState<number>(0);
+  const [esHonorarios, setEsHonorarios] = useState<boolean>(false);
+  const [excolaborador, setExcolaborador] = useState<boolean>(false);
+  const [motivoEgreso, setMotivoEgreso] = useState<string>('');
+
+  // Concepto y categoría explícita en PDF
+  const [categoriaEspecial, setCategoriaEspecial] = useState<CategoriaPagoEspecial>('Bonificación de Fin de Año');
+  const [conceptoDescripcion, setConceptoDescripcion] = useState<string>(DEFAULT_CONCEPT_MAP['Bonificación de Fin de Año'].concepto);
+  const [dhTexto, setDhTexto] = useState<string>(DEFAULT_CONCEPT_MAP['Bonificación de Fin de Año'].dh);
+  const [periodoReferenciaTexto, setPeriodoReferenciaTexto] = useState<string>(`Año Fiscal ${currentYear}`);
+  const [observaciones, setObservaciones] = useState<string>('');
+
+  // Montos, moneda base y tasa BCV
+  const [monedaEntrada, setMonedaEntrada] = useState<'VES' | 'USD'>('VES');
+  const [montoInput, setMontoInput] = useState<string>('');
+  const [tasaInput, setTasaInput] = useState<string>(() => (tasaCambio > 0 ? String(tasaCambio) : '1'));
+  const [isFetchingBcv, setIsFetchingBcv] = useState<boolean>(false);
+  const [bcvStatusNote, setBcvStatusNote] = useState<string>('');
+  const [mesesFraccion, setMesesFraccion] = useState<string>('6');
+
+  // Datos de transferencia / capture
+  const [referenciaPago, setReferenciaPago] = useState<string>('');
+  const [fechaPago, setFechaPago] = useState<string>(todayIso);
+  const [captureBase64, setCaptureBase64] = useState<string>('');
+  const [captureNombre, setCaptureNombre] = useState<string>('');
+  const [isCompressingCapture, setIsCompressingCapture] = useState<boolean>(false);
+  const [autoOpenWhatsApp, setAutoOpenWhatsApp] = useState<boolean>(false);
+  const [formError, setFormError] = useState<string>('');
+
+  // Filtros del historial inferior de pagos especiales
+  const [searchEspecial, setSearchEspecial] = useState<string>('');
+  const [filterCategoria, setFilterCategoria] = useState<string>('todas');
+
+  useEffect(() => {
+    let active = true;
+    supabaseGetDeletedUsers()
+      .then((list) => {
+        if (active && Array.isArray(list)) {
+          setDeletedUsers(list);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Actualizar tasa por defecto si el padre la refresca y el usuario no la editó manualmente
+  useEffect(() => {
+    if (tasaCambio > 0 && (!tasaInput || tasaInput === '1')) {
+      setTasaInput(String(tasaCambio));
+    }
+  }, [tasaCambio]);
+
+  const recipientOptions = useMemo(() => {
+    const activeList: RecipientOption[] = plantillaPersonal.map((emp) => ({
+      key: `active:${emp.id}`,
+      group: 'active',
+      nombre: emp.nombre,
+      cedula: emp.cedula,
+      cargo: emp.cargo,
+      departamento: emp.departamento || 'General',
+      email: emp.email || '',
+      telefono: emp.telefono || '',
+      banco: emp.banco || 'Banesco',
+      tipoPago: emp.tipoPago || 'Pago Móvil',
+      numeroCuenta: emp.numeroCuenta || '',
+      sueldoBaseMensual: emp.sueldoMensual || 0,
+      esHonorarios: emp.tipoContratacion === 'Honorarios Profesionales',
+      excolaborador: false
+    }));
+
+    const activeKeys = new Set(activeList.map((a) => normalizePersonKey(a.nombre)));
+    const exMap = new Map<string, RecipientOption>();
+
+    // 1. Excolaboradores registrados en plantilla base pero ya egresados (ej. Carmen Luisa Delgado)
+    for (const defEmp of EMPLEADOS_NOMINA_DEFAULT) {
+      const pKey = normalizePersonKey(defEmp.nombre);
+      if (activeKeys.has(pKey)) continue;
+      exMap.set(pKey, {
+        key: `ex:${defEmp.id}`,
+        group: 'ex',
+        nombre: defEmp.nombre,
+        cedula: defEmp.cedula,
+        cargo: defEmp.cargo,
+        departamento: defEmp.departamento || 'Legal',
+        email: defEmp.email || '',
+        telefono: defEmp.telefono || '',
+        banco: defEmp.banco || 'Venezuela',
+        tipoPago: defEmp.tipoPago || 'Pago Móvil',
+        numeroCuenta: defEmp.numeroCuenta || '',
+        sueldoBaseMensual: defEmp.sueldoMensual || 0,
+        esHonorarios: defEmp.tipoContratacion === 'Honorarios Profesionales',
+        excolaborador: true
+      });
+    }
+
+    // 2. Excolaboradores de auditoría del sistema (system_deleted_users_history), omitiendo cuentas técnicas reemplazadas
+    for (const delUser of deletedUsers) {
+      if (delUser.id === 'del_contador_legacy' || delUser.username === 'contador') continue;
+      const pKey = normalizePersonKey(delUser.fullName);
+      if (!pKey || activeKeys.has(pKey)) continue;
+
+      const prev = exMap.get(pKey);
+      exMap.set(pKey, {
+        key: prev?.key || `ex:${delUser.id}`,
+        group: 'ex',
+        nombre: prev?.nombre || delUser.fullName,
+        cedula: prev?.cedula || 'V-',
+        cargo: prev?.cargo || `Excolaborador (${delUser.department})`,
+        departamento: prev?.departamento || delUser.department || 'General',
+        email: prev?.email || delUser.email || '',
+        telefono: prev?.telefono || '',
+        banco: prev?.banco || 'Banesco',
+        tipoPago: prev?.tipoPago || 'Pago Móvil',
+        numeroCuenta: prev?.numeroCuenta || '',
+        sueldoBaseMensual: prev?.sueldoBaseMensual || 0,
+        esHonorarios: prev?.esHonorarios || false,
+        excolaborador: true,
+        motivoEgreso: delUser.motivo
+      });
+    }
+
+    return {
+      active: activeList.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+      ex: Array.from(exMap.values()).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+    };
+  }, [plantillaPersonal, deletedUsers]);
+
+  // Seleccionar primer beneficiario activo automáticamente si aún no hay selección
+  useEffect(() => {
+    if (!selectedRecipientKey && recipientOptions.active.length > 0) {
+      applyRecipientSelection(recipientOptions.active[0].key);
+    }
+  }, [recipientOptions.active.length]);
+
+  const applyCategoryDefaults = (cat: CategoriaPagoEspecial, honorariosFlag: boolean) => {
+    setCategoriaEspecial(cat);
+    const preset = DEFAULT_CONCEPT_MAP[cat] || DEFAULT_CONCEPT_MAP['Otro Pago Especial'];
+    const suffixHonorarios =
+      cat === 'Bonificación de Fin de Año' && honorariosFlag
+        ? ' (Honorarios Profesionales)'
+        : '';
+    setConceptoDescripcion(`${preset.concepto}${suffixHonorarios}`);
+    setDhTexto(preset.dh);
+  };
+
+  const applyRecipientSelection = (key: string) => {
+    setSelectedRecipientKey(key);
+    setFormError('');
+
+    if (key === 'manual') {
+      setEmpleadoNombre('');
+      setCedula('V-');
+      setEmpleadoEmail('');
+      setEmpleadoTelefono('');
+      setCargo('Beneficiario Externo / Especial');
+      setBanco('Banesco');
+      setTipoPago('Pago Móvil');
+      setNumeroCuenta('');
+      setSueldoBaseMensual(0);
+      setEsHonorarios(false);
+      setExcolaborador(false);
+      setMotivoEgreso('');
+      applyCategoryDefaults('Bonificación de Fin de Año', false);
+      return;
+    }
+
+    const found =
+      recipientOptions.active.find((r) => r.key === key) ||
+      recipientOptions.ex.find((r) => r.key === key);
+    if (!found) return;
+
+    setEmpleadoNombre(found.nombre);
+    setCedula(found.cedula);
+    setEmpleadoEmail(found.email);
+    setEmpleadoTelefono(found.telefono);
+    setCargo(found.cargo);
+    setBanco(found.banco);
+    setTipoPago(found.tipoPago);
+    setNumeroCuenta(found.numeroCuenta);
+    setSueldoBaseMensual(found.sueldoBaseMensual);
+    setEsHonorarios(found.esHonorarios);
+    setExcolaborador(found.excolaborador);
+    setMotivoEgreso(found.motivoEgreso || '');
+
+    // Sugerencia inteligente según vínculo jurídico con el escritorio
+    if (found.excolaborador) {
+      applyCategoryDefaults('Utilidades Fraccionadas', false);
+    } else if (found.esHonorarios) {
+      applyCategoryDefaults('Bonificación de Fin de Año', true);
+    } else {
+      applyCategoryDefaults('Utilidades Anuales', false);
+    }
+  };
+
+  const paymentAnio = useMemo(() => {
+    const parsedYear = parseInt((fechaPago || '').slice(0, 4), 10);
+    return Number.isFinite(parsedYear) && parsedYear >= 2020 ? parsedYear : currentYear;
+  }, [fechaPago, currentYear]);
+
+  const paymentMes = useMemo(() => {
+    const parsedMonth = parseInt((fechaPago || '').slice(5, 7), 10);
+    return Number.isFinite(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12
+      ? parsedMonth
+      : new Date().getMonth() + 1;
+  }, [fechaPago]);
+
+  const paymentDay = useMemo(() => {
+    const parsedDay = parseInt((fechaPago || '').slice(8, 10), 10);
+    return Number.isFinite(parsedDay) && parsedDay >= 1 && parsedDay <= 31 ? parsedDay : 15;
+  }, [fechaPago]);
+
+  const nextNumeroRecibo = useMemo(
+    () => getNextEspecialCorrelative(recibos, paymentAnio),
+    [recibos, paymentAnio]
+  );
+
+  const parsedTasa = useMemo(() => {
+    const n = parseFlexibleNumber(tasaInput);
+    return n > 0 ? n : tasaCambio > 0 ? tasaCambio : 1;
+  }, [tasaInput, tasaCambio]);
+
+  const parsedMonto = useMemo(() => parseFlexibleNumber(montoInput), [montoInput]);
+
+  const { netoVes, netoUsd } = useMemo(() => {
+    if (parsedMonto <= 0) return { netoVes: 0, netoUsd: 0 };
+    if (monedaEntrada === 'VES') {
+      const exactVes = round2(parsedMonto);
+      return {
+        netoVes: exactVes,
+        netoUsd: round2(exactVes / parsedTasa)
+      };
+    }
+    const exactUsd = round2(parsedMonto);
+    return {
+      netoUsd: exactUsd,
+      netoVes: round2(exactUsd * parsedTasa)
+    };
+  }, [parsedMonto, monedaEntrada, parsedTasa]);
+
+  const fraccionSugeridaUsd = useMemo(() => {
+    if (sueldoBaseMensual <= 0) return 0;
+    const m = Math.max(0, Math.min(24, parseFlexibleNumber(mesesFraccion)));
+    return round2((sueldoBaseMensual * m) / 12);
+  }, [sueldoBaseMensual, mesesFraccion]);
+
+  const handleConsultarBcvFecha = async () => {
+    setIsFetchingBcv(true);
+    setBcvStatusNote('');
+    try {
+      const res = await fetchOfficialBcvByDate(fechaPago || todayIso, true);
+      if (res && res.rate > 0) {
+        setTasaInput(res.rate.toFixed(2));
+        setBcvStatusNote(
+          res.exactMatch
+            ? `BCV oficial (${res.effectiveDate}): ${res.rate.toFixed(2)} Bs/$`
+            : `Último BCV hábil (${res.effectiveDate}): ${res.rate.toFixed(2)} Bs/$`
+        );
+      } else {
+        setBcvStatusNote('No se pudo obtener BCV en línea; usa la tasa manual.');
+      }
+    } catch {
+      setBcvStatusNote('Error consultando tasa BCV.');
+    } finally {
+      setIsFetchingBcv(false);
+    }
+  };
+
+  const handleAplicarFraccion = () => {
+    if (fraccionSugeridaUsd <= 0) return;
+    if (monedaEntrada === 'USD') {
+      setMontoInput(fraccionSugeridaUsd.toFixed(2));
+    } else {
+      setMontoInput(round2(fraccionSugeridaUsd * parsedTasa).toFixed(2));
+    }
+  };
+
+  const handleCaptureChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setIsCompressingCapture(true);
+    setFormError('');
+    try {
+      const prepared = await prepareFileForUpload(file);
+      const dataUrl = await fileToDataUrl(prepared);
+      setCaptureBase64(dataUrl);
+      setCaptureNombre(prepared.name || file.name);
+    } catch (err: any) {
+      setFormError(err?.message || 'No se pudo procesar la imagen del comprobante.');
+    } finally {
+      setIsCompressingCapture(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError('');
+
+    if (!empleadoNombre.trim()) {
+      setFormError('Debes indicar el nombre completo del beneficiario.');
+      return;
+    }
+    if (netoVes <= 0 && netoUsd <= 0) {
+      setFormError('Ingresa el monto pagado en Bs. o en $ USD antes de emitir el recibo.');
+      return;
+    }
+
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    const fechaPagoFinal = fechaPago ? `${fechaPago} ${nowTime}` : `${todayIso} ${nowTime}`;
+    const conceptId = `esp_c_${Date.now()}`;
+
+    const nuevoRecibo: ReciboNomina = {
+      id: `esp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      numeroRecibo: nextNumeroRecibo,
+      empleadoNombre: empleadoNombre.trim(),
+      cedula: cedula.trim() || 'V-',
+      empleadoEmail: empleadoEmail.trim() || undefined,
+      empleadoTelefono: empleadoTelefono.trim() || undefined,
+      cargo: cargo.trim() || (excolaborador ? 'Excolaborador' : 'Personal'),
+      periodoInicio: fechaPago || todayIso,
+      periodoFin: fechaPago || todayIso,
+      quincena: paymentDay <= 15 ? 1 : 2,
+      mes: paymentMes,
+      anio: paymentAnio,
+      diasLaborados: 0,
+      diasDescanso: 0,
+      sueldoBaseMensual: sueldoBaseMensual || netoUsd,
+      sueldoQuincenalBase: netoUsd,
+      modalidadLiquidacion: 'pago_especial',
+      categoriaEspecial,
+      periodoReferenciaTexto: periodoReferenciaTexto.trim() || `Año Fiscal ${paymentAnio}`,
+      excolaborador,
+      conceptos: [
+        {
+          id: conceptId,
+          concepto: conceptoDescripcion.trim() || categoriaEspecial,
+          dht: dhTexto.trim() || categoriaEspecial,
+          devengado: netoUsd,
+          deduccion: 0
+        }
+      ],
+      totalDevengado: netoUsd,
+      totalDeducciones: 0,
+      netoPagarUsd: netoUsd,
+      tasaCambio: parsedTasa,
+      netoPagarVes: netoVes,
+      monedaPrincipal: monedaEntrada,
+      banco: banco.trim() || 'Banesco',
+      tipoPago,
+      numeroCuenta: numeroCuenta.trim(),
+      referenciaPago: referenciaPago.trim() || undefined,
+      comprobanteBase64: captureBase64 || undefined,
+      comprobanteNombre: captureNombre || undefined,
+      observaciones: observaciones.trim() || undefined,
+      estado: 'pagado',
+      fechaPago: fechaPagoFinal,
+      emitidoPor: currentLoggedUser,
+      notificacionEnviada: true,
+      createdAt: new Date().toISOString()
+    };
+
+    const ok = await onEmitirPagoEspecial(nuevoRecibo, autoOpenWhatsApp);
+    if (ok) {
+      setMontoInput('');
+      setReferenciaPago('');
+      setObservaciones('');
+      setCaptureBase64('');
+      setCaptureNombre('');
+    }
+  };
+
+  const pagosEspecialesList = useMemo(() => {
+    return recibos
+      .filter((r) => isPagoEspecialRecibo(r) && r.estado === 'pagado')
+      .filter((r) => {
+        if (filterCategoria !== 'todas' && (r.categoriaEspecial || 'Bonificación de Fin de Año') !== filterCategoria) {
+          return false;
+        }
+        if (searchEspecial.trim()) {
+          const q = searchEspecial.toLowerCase().trim();
+          const matchNombre = r.empleadoNombre.toLowerCase().includes(q);
+          const matchNum = r.numeroRecibo.toLowerCase().includes(q);
+          const matchCat = (r.categoriaEspecial || '').toLowerCase().includes(q);
+          const matchRef = (r.referenciaPago || '').toLowerCase().includes(q);
+          const matchCedula = (r.cedula || '').toLowerCase().includes(q);
+          if (!matchNombre && !matchNum && !matchCat && !matchRef && !matchCedula) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => String(b.fechaPago || b.periodoFin).localeCompare(String(a.fechaPago || a.periodoFin)));
+  }, [recibos, filterCategoria, searchEspecial]);
+
+  const totalVesEspeciales = useMemo(
+    () => pagosEspecialesList.reduce((acc, r) => acc + (r.netoPagarVes || 0), 0),
+    [pagosEspecialesList]
+  );
+
+  const totalUsdEspeciales = useMemo(
+    () => pagosEspecialesList.reduce((acc, r) => acc + (r.netoPagarUsd || 0), 0),
+    [pagosEspecialesList]
+  );
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-200">
+      {/* Cabecera Ejecutiva */}
+      <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-7 shadow-sm flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-2 px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-full text-xs font-black uppercase tracking-wider">
+            <Award className="w-3.5 h-3.5 text-amber-600" />
+            <span>Módulo Independiente • Sin Descuento en Quincenas</span>
+          </div>
+          <h3 className="text-xl sm:text-2xl font-black text-slate-900">
+            Pagos Especiales, Utilidades y Bonificaciones de Fin de Año
+          </h3>
+          <p className="text-xs sm:text-sm text-slate-500 max-w-3xl">
+            Emite comprobantes oficiales en <strong>Bs.</strong> o <strong>$ USD</strong> para personal activo (Nómina u Honorarios),{' '}
+            <strong>excolaboradores</strong> (ej. Utilidades Fraccionadas de Carmen Luisa Delgado) o externos, con correlativo{' '}
+            <code className="px-1.5 py-0.5 bg-slate-100 rounded font-mono text-slate-800">RD-ESP</code> separado de la nómina quincenal.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-right">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Próximo Correlativo</span>
+            <span className="text-sm font-black font-mono text-blue-700">{nextNumeroRecibo}</span>
+          </div>
+          <div className="px-4 py-2.5 bg-emerald-50/70 border border-emerald-200 rounded-2xl text-right">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
+              Emitidos ({pagosEspecialesList.length})
+            </span>
+            <span className="text-sm font-black text-emerald-900">
+              Bs. {totalVesEspeciales.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Formulario + Vista Previa */}
+      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-7 shadow-sm space-y-6">
+          {formError && (
+            <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs font-bold text-rose-700 flex items-center justify-between gap-2">
+              <span>{formError}</span>
+              <button type="button" onClick={() => setFormError('')} className="p-1 hover:bg-rose-100 rounded-lg cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* PASO 1: BENEFICIARIO */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-blue-600" />
+                1. Seleccionar Beneficiario (Activo, Excolaborador o Manual)
+              </label>
+              {excolaborador ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                  <UserMinus className="w-3 h-3" /> Excolaborador / Egresado
+                </span>
+              ) : esHonorarios ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                  <Sparkles className="w-3 h-3" /> Honorarios Profesionales
+                </span>
+              ) : null}
+            </div>
+
+            <select
+              value={selectedRecipientKey}
+              onChange={(e) => applyRecipientSelection(e.target.value)}
+              className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50/70 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+            >
+              <optgroup label="Personal Activo en Nómina / Honorarios">
+                {recipientOptions.active.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.nombre} — {opt.cargo} {opt.esHonorarios ? '(Honorarios)' : '(Nómina)'}
+                  </option>
+                ))}
+              </optgroup>
+              {recipientOptions.ex.length > 0 && (
+                <optgroup label="Excolaboradores / Egresados (Ej. Utilidades Fraccionadas)">
+                  {recipientOptions.ex.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.nombre} — Excolaborador ({opt.cedula})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="Beneficiario Externo">
+                <option value="manual">+ Ingresar otro beneficiario manualmente</option>
+              </optgroup>
+            </select>
+
+            {esHonorarios && (
+              <div className="p-3 rounded-2xl bg-sky-50/80 border border-sky-200 text-[11px] text-sky-900 flex items-start gap-2">
+                <Info className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+                <span>
+                  Este colaborador cobra por <strong>Honorarios Profesionales</strong>. Se sugiere emitir el recibo como{' '}
+                  <strong>Bonificación de Fin de Año</strong> para reflejar claramente la naturaleza no laboral / extraordinaria del pago.
+                </span>
+              </div>
+            )}
+
+            {excolaborador && (
+              <div className="p-3 rounded-2xl bg-purple-50/80 border border-purple-200 text-[11px] text-purple-900 flex items-start gap-2">
+                <UserMinus className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+                <span>
+                  Colaborador egresado / dado de baja del sistema. El recibo se emitirá como{' '}
+                  <strong>{categoriaEspecial}</strong> y quedará archivado en el Historial General sin reactivar nómina quincenal.
+                  {motivoEgreso ? ` (${motivoEgreso})` : ''}
+                </span>
+              </div>
+            )}
+
+            {/* Datos editables del beneficiario y cuenta destino */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+              <div className="sm:col-span-2 lg:col-span-1">
+                <label className="text-[11px] font-bold text-slate-500 block mb-1">Nombre / Razón Social</label>
+                <input
+                  type="text"
+                  value={empleadoNombre}
+                  onChange={(e) => setEmpleadoNombre(e.target.value)}
+                  placeholder="Nombre completo"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1">C.I. / R.I.F.</label>
+                <input
+                  type="text"
+                  value={cedula}
+                  onChange={(e) => setCedula(e.target.value)}
+                  placeholder="V-00.000.000"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1 flex items-center gap-1">
+                  <Phone className="w-3 h-3" /> WhatsApp / Tel.
+                </label>
+                <input
+                  type="text"
+                  value={empleadoTelefono}
+                  onChange={(e) => setEmpleadoTelefono(e.target.value)}
+                  placeholder="0414-0000000"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1 flex items-center gap-1">
+                  <Building2 className="w-3 h-3" /> Banco / Canal
+                </label>
+                <select
+                  value={BANCOS_SUGERIDOS.includes(banco) ? banco : 'Otro'}
+                  onChange={(e) => setBanco(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:border-blue-500"
+                >
+                  {BANCOS_SUGERIDOS.map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1 flex items-center gap-1">
+                  <CreditCard className="w-3 h-3" /> Modalidad de Pago
+                </label>
+                <select
+                  value={tipoPago}
+                  onChange={(e) => setTipoPago(e.target.value as TipoPagoNomina)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:border-blue-500"
+                >
+                  <option value="Pago Móvil">Pago Móvil</option>
+                  <option value="Transferencia">Transferencia</option>
+                  <option value="Efectivo">Efectivo / Divisas</option>
+                  <option value="Zelle">Zelle</option>
+                  <option value="Otro">Otro</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1">Cuenta / Datos Pago Móvil</label>
+                <input
+                  type="text"
+                  value={numeroCuenta}
+                  onChange={(e) => setNumeroCuenta(e.target.value)}
+                  placeholder="Nro cuenta o tel. Pago Móvil"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+          </div>
+
+          <hr className="border-slate-100" />
+
+          {/* PASO 2: CONCEPTO EXPLÍCITO EN FACTURA / RECIBO */}
+          <div className="space-y-3">
+            <label className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
+              <FileCheck className="w-4 h-4 text-amber-600" />
+              2. Tipo de Pago / Título que aparecerá en el Recibo PDF
+            </label>
+
+            <div className="flex flex-wrap gap-2">
+              {CATEGORIAS_PAGO_ESPECIAL.map((cat) => {
+                const selected = categoriaEspecial === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => applyCategoryDefaults(cat, esHonorarios)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                      selected
+                        ? 'bg-blue-700 text-white border-blue-700 shadow-sm'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="sm:col-span-2">
+                <label className="text-[11px] font-bold text-slate-500 block mb-1">
+                  Descripción Formal del Concepto (Tabla del Recibo PDF)
+                </label>
+                <input
+                  type="text"
+                  value={conceptoDescripcion}
+                  onChange={(e) => setConceptoDescripcion(e.target.value)}
+                  placeholder="Ej: Bonificación Especial de Fin de Año / Utilidades Fraccionadas"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1">Período / Ejercicio Fiscal</label>
+                <input
+                  type="text"
+                  value={periodoReferenciaTexto}
+                  onChange={(e) => setPeriodoReferenciaTexto(e.target.value)}
+                  placeholder={`Ej: Año Fiscal ${currentYear} o Ene - Nov ${currentYear}`}
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1">Etiqueta Columna D/H/T</label>
+                <input
+                  type="text"
+                  value={dhTexto}
+                  onChange={(e) => setDhTexto(e.target.value)}
+                  placeholder="Ej: Bono Fin de Año / 6/12 Meses"
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-[11px] font-bold text-slate-500 block mb-1">Observaciones adicionales (opcional, aparece en PDF)</label>
+                <input
+                  type="text"
+                  value={observaciones}
+                  onChange={(e) => setObservaciones(e.target.value)}
+                  placeholder="Ej: Pago único no deducible de quincenas regulares"
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+          </div>
+
+          <hr className="border-slate-100" />
+
+          {/* PASO 3: MONTO EN BS O USD + TASA BCV + CALCULADORA DE FRACCIÓN */}
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <label className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
+                <Banknote className="w-4 h-4 text-emerald-600" />
+                3. Monto del Pago y Tasa BCV de Referencia
+              </label>
+
+              <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setMonedaEntrada('VES')}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                    monedaEntrada === 'VES' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Monto Exacto Bs. (Capture)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMonedaEntrada('USD')}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                    monedaEntrada === 'USD' ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Monto en $ USD
+                </button>
+              </div>
+            </div>
+
+            {/* Calculadora opcional de fracción por meses si existe sueldo base de referencia */}
+            {sueldoBaseMensual > 0 && (
+              <div className="p-3 bg-indigo-50/70 border border-indigo-200/80 rounded-2xl flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs text-indigo-950">
+                  <Calculator className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>
+                    Base ref. <strong>$ {sueldoBaseMensual.toFixed(2)}/mes</strong> • Fracción:
+                  </span>
+                  <input
+                    type="number"
+                    min="0.5"
+                    max="24"
+                    step="0.5"
+                    value={mesesFraccion}
+                    onChange={(e) => setMesesFraccion(e.target.value)}
+                    className="w-14 px-2 py-1 rounded-lg border border-indigo-300 bg-white text-xs font-black text-center text-indigo-900"
+                  />
+                  <span className="font-bold">/ 12 meses = <strong>$ {fraccionSugeridaUsd.toFixed(2)}</strong></span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {[3, 6, 9, 12].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setMesesFraccion(String(m))}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                        Number(mesesFraccion) === m
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                      }`}
+                    >
+                      {m}m
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={handleAplicarFraccion}
+                    className="px-2.5 py-1 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-[11px] font-black cursor-pointer"
+                  >
+                    Aplicar
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1">
+                  {monedaEntrada === 'VES' ? 'Monto Exacto Pagado (Bs.)' : 'Monto Pactado ($ USD)'}
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={montoInput}
+                  onChange={(e) => setMontoInput(e.target.value)}
+                  placeholder={monedaEntrada === 'VES' ? 'Ej: 85.450,00' : 'Ej: 200.00'}
+                  className="w-full px-4 py-3 rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 text-lg font-black font-mono text-slate-900 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-bold text-slate-500">Tasa BCV (Bs./$)</label>
+                  <button
+                    type="button"
+                    onClick={handleConsultarBcvFecha}
+                    disabled={isFetchingBcv}
+                    className="text-[11px] font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    {isFetchingBcv ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                    <span>BCV fecha</span>
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={tasaInput}
+                  onChange={(e) => setTasaInput(e.target.value)}
+                  placeholder="Ej: 450.00"
+                  className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-white text-lg font-black font-mono text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+                {bcvStatusNote && <p className="text-[10px] font-semibold text-blue-700 mt-1">{bcvStatusNote}</p>}
+              </div>
+            </div>
+          </div>
+
+          <hr className="border-slate-100" />
+
+          {/* PASO 4: REFERENCIA, FECHA Y CAPTURE */}
+          <div className="space-y-3">
+            <label className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
+              <ImageIcon className="w-4 h-4 text-indigo-600" />
+              4. Fecha, Referencia y Capture Bancario (Opcional)
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1 flex items-center gap-1">
+                  <Calendar className="w-3 h-3" /> Fecha Real del Pago
+                </label>
+                <input
+                  type="date"
+                  value={fechaPago}
+                  onChange={(e) => setFechaPago(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1">Nro. de Referencia Bancaria</label>
+                <input
+                  type="text"
+                  value={referenciaPago}
+                  onChange={(e) => setReferenciaPago(e.target.value)}
+                  placeholder="Últimos dígitos o ref. completa"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+              <label className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-2xl border-2 border-dashed border-slate-300 hover:border-blue-400 bg-slate-50/70 hover:bg-blue-50/40 text-xs font-bold text-slate-700 transition-all cursor-pointer">
+                {isCompressingCapture ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                    <span>Optimizando imagen...</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4 text-blue-600" />
+                    <span>{captureNombre ? `Capture listo: ${captureNombre}` : 'Adjuntar Capture del Banco (Imagen)'}</span>
+                  </>
+                )}
+                <input type="file" accept="image/*" onChange={handleCaptureChange} className="hidden" />
+              </label>
+
+              {captureBase64 && (
+                <div className="flex items-center gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-2xl">
+                  <img
+                    src={captureBase64}
+                    alt="Vista previa capture"
+                    className="w-10 h-10 object-cover rounded-lg border border-emerald-300"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCaptureBase64('');
+                      setCaptureNombre('');
+                    }}
+                    className="p-1.5 text-rose-600 hover:bg-rose-100 rounded-lg cursor-pointer"
+                    title="Quitar imagen"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <label className="flex items-center gap-2 pt-1 text-xs font-bold text-slate-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoOpenWhatsApp}
+                onChange={(e) => setAutoOpenWhatsApp(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 text-blue-600"
+              />
+              <span>Abrir envío de comprobante por WhatsApp automáticamente al emitir</span>
+            </label>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isSaving || isCompressingCapture}
+            className="w-full py-3.5 px-6 bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] hover:brightness-110 disabled:opacity-50 text-white rounded-2xl font-black text-sm shadow-lg shadow-blue-900/20 flex items-center justify-center gap-2.5 transition-all cursor-pointer active:scale-[0.99]"
+          >
+            {isSaving ? <Loader2 className="w-5 h-5 animate-spin" /> : <CheckCircle2 className="w-5 h-5 text-sky-200" />}
+            <span>{isSaving ? 'Registrando Pago Especial...' : `Emitir Recibo Especial (${nextNumeroRecibo}) y Descargar PDF`}</span>
+          </button>
+        </div>
+
+        {/* COLUMNA DERECHA: VISTA PREVIA EN VIVO DEL RECIBO PDF */}
+        <div className="lg:col-span-5 space-y-4 lg:sticky lg:top-6">
+          <div className="bg-white rounded-3xl border border-blue-200/80 shadow-md overflow-hidden">
+            <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] p-5 text-white">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-[10px] font-black uppercase tracking-widest text-sky-200">
+                  Vista Previa • Encabezado del PDF Oficial
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-bold">
+                  {monedaEntrada === 'VES' ? 'Base Bs.' : 'Base USD'}
+                </span>
+              </div>
+              <h4 className="text-base font-black leading-snug">
+                RECIBO: {categoriaEspecial.toUpperCase()}
+              </h4>
+              <p className="text-xs text-blue-100/90 font-mono mt-0.5">
+                Nº {nextNumeroRecibo} • {periodoReferenciaTexto || `Año Fiscal ${paymentAnio}`}
+              </p>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Beneficiario</span>
+                  <span className="font-black text-slate-900 block truncate">{empleadoNombre || 'Por definir'}</span>
+                  <span className="text-[11px] font-mono text-slate-500">{cedula || 'V-'}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Naturaleza en PDF</span>
+                  <span className="font-black text-indigo-700 block">Pago Especial (No deducible)</span>
+                  <span className="text-[11px] text-slate-500">{excolaborador ? 'Excolaborador' : esHonorarios ? 'Honorarios Prof.' : 'Personal Activo'}</span>
+                </div>
+              </div>
+
+              <div className="border border-slate-200 rounded-2xl overflow-hidden">
+                <div className="bg-slate-900 text-white px-3.5 py-2 flex justify-between text-[10px] font-black uppercase tracking-wider">
+                  <span>Concepto en Recibo</span>
+                  <span>{monedaEntrada === 'VES' ? 'Total Bs.' : 'Total $ USD'}</span>
+                </div>
+                <div className="p-3.5 space-y-1.5 bg-white">
+                  <div className="flex justify-between items-start gap-2">
+                    <div>
+                      <p className="font-bold text-slate-900">{conceptoDescripcion || categoriaEspecial}</p>
+                      <p className="text-[11px] text-slate-500">D/H/T: {dhTexto || categoriaEspecial}</p>
+                      {observaciones.trim() && (
+                        <p className="text-[11px] text-slate-600 italic mt-0.5">Obs: {observaciones.trim()}</p>
+                      )}
+                    </div>
+                    <span className="font-black font-mono text-slate-900 whitespace-nowrap">
+                      {monedaEntrada === 'VES'
+                        ? `Bs. ${netoVes.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        : `$ ${netoUsd.toFixed(2)}`}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 flex items-center justify-between gap-3">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 block">
+                    Total Neto a Mostrar
+                  </span>
+                  <span className="text-xl font-black text-emerald-950 font-mono">
+                    Bs. {netoVes.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                  <span className="text-[11px] font-bold text-emerald-700 block mt-0.5">
+                    Ref. $ {netoUsd.toFixed(2)} • Tasa BCV: {parsedTasa.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bs/$
+                  </span>
+                </div>
+                <div className="text-right text-[11px] text-emerald-900">
+                  <span className="font-bold block">{banco}</span>
+                  <span className="text-emerald-700">{tipoPago}</span>
+                  {referenciaPago && <span className="block font-mono font-bold">Ref: {referenciaPago}</span>}
+                </div>
+              </div>
+
+              <div className="space-y-1.5 text-[11px] text-slate-600 bg-slate-50 rounded-2xl p-3.5 border border-slate-100">
+                <p className="font-bold text-slate-800">Garantías de aislamiento contable:</p>
+                <p>• No modifica ni reemplaza recibos de <strong>Quincena en Curso</strong>.</p>
+                <p>• No se registra como <strong>Adelanto de Nómina</strong> ni genera deducciones.</p>
+                <p>• Queda archivado en <strong>Historial General</strong> y en la vista del trabajador (si es personal activo).</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </form>
+
+      {/* TABLA INFERIOR: HISTORIAL DE PAGOS ESPECIALES Y BONOS EMITIDOS */}
+      <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-7 shadow-sm space-y-4">
+        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
+          <div>
+            <h4 className="text-lg font-black text-slate-900">
+              Historial de Bonificaciones, Utilidades y Pagos Especiales ({pagosEspecialesList.length})
+            </h4>
+            <p className="text-xs text-slate-500">
+              Total acumulado filtrado: <strong>Bs. {totalVesEspeciales.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>{' '}
+              (Ref. <strong>$ {totalUsdEspeciales.toFixed(2)}</strong>)
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+            <div className="relative flex-1 sm:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchEspecial}
+                onChange={(e) => setSearchEspecial(e.target.value)}
+                placeholder="Buscar por nombre, Nº o ref..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-medium focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <select
+              value={filterCategoria}
+              onChange={(e) => setFilterCategoria(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 bg-white focus:outline-none focus:border-blue-500"
+            >
+              <option value="todas">Todas las categorías</option>
+              {CATEGORIAS_PAGO_ESPECIAL.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {pagosEspecialesList.length === 0 ? (
+          <div className="py-12 text-center border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
+            <Award className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+            <p className="text-sm font-bold text-slate-600">No hay pagos especiales o bonificaciones registradas con este filtro.</p>
+            <p className="text-xs text-slate-400 mt-1">Usa el formulario superior para emitir el primer recibo RD-ESP.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                  <th className="py-3 px-3">Nº Recibo</th>
+                  <th className="py-3 px-3">Beneficiario</th>
+                  <th className="py-3 px-3">Tipo / Concepto</th>
+                  <th className="py-3 px-3">Período / Fecha</th>
+                  <th className="py-3 px-3">Banco / Ref.</th>
+                  <th className="py-3 px-3 text-right">Monto Neto</th>
+                  <th className="py-3 px-3 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {pagosEspecialesList.map((r) => {
+                  const titulo = getReciboNominaTitulo(r);
+                  const periodo = getReciboPeriodoTexto(r);
+                  const captureSrc = r.comprobanteUrl || r.comprobanteBase64;
+                  return (
+                    <tr key={r.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-3.5 px-3 font-mono font-bold text-blue-700 whitespace-nowrap">
+                        {r.numeroRecibo}
+                      </td>
+                      <td className="py-3.5 px-3">
+                        <div className="font-extrabold text-slate-900 flex flex-wrap items-center gap-1.5">
+                          <span>{r.empleadoNombre}</span>
+                          {r.excolaborador && (
+                            <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[9px] font-black uppercase">
+                              Excolaborador
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] text-slate-500 font-mono">{r.cedula}</span>
+                      </td>
+                      <td className="py-3.5 px-3">
+                        <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-black text-[10px]">
+                          {titulo}
+                        </span>
+                        <span className="text-[11px] text-slate-500 block mt-0.5 truncate max-w-[220px]">
+                          {r.conceptos?.[0]?.concepto}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <span className="font-bold text-slate-800 block">{periodo}</span>
+                        {r.fechaPago && (
+                          <span className="text-[10px] text-emerald-700 font-semibold block">Pagado: {r.fechaPago}</span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <span className="font-bold text-slate-800 block">{r.banco} • {r.tipoPago}</span>
+                        {r.referenciaPago && (
+                          <span className="text-[10px] font-mono text-slate-500 block">Ref: {r.referenciaPago}</span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                        <span className="font-black text-slate-900 font-mono block">
+                          Bs. {(r.netoPagarVes || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                        <span className="text-[11px] font-bold text-emerald-700 font-mono">
+                          Ref. $ {(r.netoPagarUsd || 0).toFixed(2)}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          {captureSrc && (
+                            <button
+                              type="button"
+                              onClick={() => onPreviewCapture({ url: captureSrc, title: `${titulo} • ${r.empleadoNombre}` })}
+                              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                              title="Ver Capture Bancario"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onDescargarPdf(r)}
+                            className="p-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 cursor-pointer"
+                            title="Descargar Recibo PDF"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onEnviarWhatsApp(r)}
+                            className="p-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 cursor-pointer"
+                            title="Enviar por WhatsApp"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onEliminarRecibo(r)}
+                            className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
+                            title="Anular Recibo Especial"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import type { ReciboNomina } from '../types/nomina';
+import { type ReciboNomina, isPagoEspecialRecibo, getReciboPeriodoTexto } from '../types/nomina';
 
 // Función para precargar y comprimir logo
 let cachedLogoBase64: string | null = null;
@@ -65,16 +65,28 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
     doc.text('RIF: J-50808205-2  •  Contribuyente Ordinario del IVA', headerTextX, currentY + 7.8);
     doc.text('CC Multicentro Paseo El Parral, Nivel 8, Of. 8-6-D, Urb. El Parral, Valencia', headerTextX, currentY + 11.4);
 
+    const esEspecial = isPagoEspecialRecibo(recibo);
+    const tituloPdfEspecial = esEspecial
+      ? `RECIBO: ${(recibo.categoriaEspecial || 'PAGO ESPECIAL / BONIFICACIÓN').toUpperCase()}`
+      : 'RECIBO DE PAGO';
+
     // Número de Recibo y Tipo de Talón en esquina derecha
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
+    doc.setFontSize(esEspecial ? 7.8 : 8.5);
     doc.setTextColor(30, 41, 59);
-    doc.text(`RECIBO DE PAGO Nº: ${recibo.numeroRecibo}`, pageWidth - marginX, currentY + 4.5, { align: 'right' });
+    doc.text(`${tituloPdfEspecial} Nº ${recibo.numeroRecibo}`, pageWidth - marginX, currentY + 4.5, { align: 'right' });
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(71, 85, 105);
-    doc.text(`Período: ${recibo.periodoInicio} al ${recibo.periodoFin}`, pageWidth - marginX, currentY + 8.5, { align: 'right' });
+    doc.text(
+      esEspecial
+        ? `Período / Ref.: ${getReciboPeriodoTexto(recibo)}`
+        : `Período: ${recibo.periodoInicio} al ${recibo.periodoFin}`,
+      pageWidth - marginX,
+      currentY + 8.5,
+      { align: 'right' }
+    );
 
     // Etiqueta distintiva: ORIGINAL o COPIA
     doc.setFillColor(isCopy ? 241 : 238, isCopy ? 245 : 242, isCopy ? 249 : 255);
@@ -127,10 +139,16 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
     // Fila 2
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(100, 116, 139);
-    doc.text('Sueldo Base:', c1X, currentY + 9.5);
+    doc.text(esEspecial ? 'Concepto:' : 'Sueldo Base:', c1X, currentY + 9.5);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
-    doc.text(`${formatMonto(recibo.sueldoBaseMensual, 'USD')} / mes`, c1X + 17, currentY + 9.5);
+    doc.text(
+      esEspecial
+        ? (recibo.categoriaEspecial || 'Bonificación / Pago Especial').slice(0, 30)
+        : `${formatMonto(recibo.sueldoBaseMensual, 'USD')} / mes`,
+      c1X + (esEspecial ? 15 : 17),
+      currentY + 9.5
+    );
 
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(100, 116, 139);
@@ -143,19 +161,25 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
     const pagoDetalle = recibo.referenciaPago 
       ? `${recibo.tipoPago}${bancoConCta ? ` (${bancoConCta})` : ''} • Ref: ${recibo.referenciaPago}`
       : `${recibo.tipoPago}${bancoConCta ? ` (${bancoConCta})` : ''}`;
-    doc.text(pagoDetalle, c2X + 10, currentY + 9.5);
+    doc.text(pagoDetalle.slice(0, 38), c2X + 10, currentY + 9.5);
 
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(100, 116, 139);
     const esMensualCompleto = recibo.modalidadLiquidacion === 'mensual_completo';
-    doc.text(esMensualCompleto ? 'Liquidación:' : 'Días Quincena:', c3X, currentY + 9.5);
+    doc.text(
+      esEspecial ? 'Naturaleza:' : (esMensualCompleto ? 'Liquidación:' : 'Días Quincena:'),
+      c3X,
+      currentY + 9.5
+    );
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
     doc.text(
-      esMensualCompleto 
-        ? 'Mes Completo (El Último)' 
-        : `${recibo.diasLaborados} laborados + ${recibo.diasDescanso} descanso`, 
-      c3X + (esMensualCompleto ? 18 : 21), 
+      esEspecial
+        ? 'Pago Especial (No deducible)'
+        : esMensualCompleto
+          ? 'Mes Completo (El Último)'
+          : `${recibo.diasLaborados} laborados + ${recibo.diasDescanso} descanso`,
+      c3X + (esEspecial ? 17 : esMensualCompleto ? 18 : 21),
       currentY + 9.5
     );
 
@@ -169,10 +193,17 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
       ? conceptosValidos 
       : (recibo.conceptos && recibo.conceptos.length > 0 ? [recibo.conceptos[0]] : []);
 
-    const tableData = conceptosParaTabla.map(c => [
-      c.concepto,
+    const esMonedaBs = esEspecial && recibo.monedaPrincipal === 'VES' && recibo.netoPagarVes > 0;
+    const tableData = conceptosParaTabla.map((c, idx) => [
+      idx === 0 && recibo.observaciones && esEspecial
+        ? `${c.concepto} — ${recibo.observaciones}`
+        : c.concepto,
       c.dht || '—',
-      c.devengado !== undefined && c.devengado > 0 ? formatMonto(c.devengado, 'USD') : '',
+      c.devengado !== undefined && c.devengado > 0
+        ? (esMonedaBs && idx === 0 && conceptosParaTabla.length === 1
+            ? formatMonto(recibo.netoPagarVes, 'VES')
+            : formatMonto(c.devengado, 'USD'))
+        : '',
       c.deduccion !== undefined && c.deduccion > 0 ? formatMonto(c.deduccion, 'USD') : ''
     ]);
 
@@ -220,9 +251,19 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
     doc.setTextColor(30, 41, 59);
     doc.text('TOTALES:', marginX + (contentWidth * 0.50) - 4, totalsY + 4.3, { align: 'right' });
     doc.setTextColor(16, 185, 129);
-    doc.text(formatMonto(recibo.totalDevengado, 'USD'), marginX + (contentWidth * 0.83) - 2, totalsY + 4.3, { align: 'right' });
+    doc.text(
+      esMonedaBs ? formatMonto(recibo.netoPagarVes, 'VES') : formatMonto(recibo.totalDevengado, 'USD'),
+      marginX + (contentWidth * 0.83) - 2,
+      totalsY + 4.3,
+      { align: 'right' }
+    );
     doc.setTextColor(225, 29, 72);
-    doc.text(formatMonto(recibo.totalDeducciones, 'USD'), pageWidth - marginX - 2, totalsY + 4.3, { align: 'right' });
+    doc.text(
+      recibo.totalDeducciones > 0 ? formatMonto(recibo.totalDeducciones, 'USD') : '—',
+      pageWidth - marginX - 2,
+      totalsY + 4.3,
+      { align: 'right' }
+    );
 
     // Cuadro de Neto a Pagar Destacado y Caja de Firma
     const netY = totalsY + 8;
@@ -300,8 +341,16 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
   // Dibujar Talón 2: COPIA (Abajo)
   drawVoucher(144, true);
 
-  const cleanName = recibo.empleadoNombre.replace(/[^a-zA-Z0-9]/g, '_');
-  const fileName = `Recibo_Nomina_${cleanName}_Q${recibo.quincena}_${recibo.mes}_${recibo.anio}.pdf`;
+  const sanitizeSlug = (val: string) =>
+    val
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+  const cleanName = sanitizeSlug(recibo.empleadoNombre);
+  const fileName = isPagoEspecialRecibo(recibo)
+    ? `Recibo_${sanitizeSlug(recibo.categoriaEspecial || 'Pago_Especial')}_${cleanName}_${recibo.anio}.pdf`
+    : `Recibo_Nomina_${cleanName}_Q${recibo.quincena}_${recibo.mes}_${recibo.anio}.pdf`;
   const blob = doc.output('blob');
 
   return { blob, fileName };

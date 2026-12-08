@@ -48,12 +48,45 @@ export interface ReciboNomina {
 
   // Estado y emisión
   estado: 'borrador' | 'pagado';
-  modalidadLiquidacion?: 'quincenal' | 'mensual_completo';
+  modalidadLiquidacion?: 'quincenal' | 'mensual_completo' | 'pago_especial';
+  categoriaEspecial?: string;       // ej: "Bonificación de Fin de Año", "Utilidades Fraccionadas", "Vacaciones"
+  periodoReferenciaTexto?: string;  // ej: "Ejercicio Fiscal 2026" o "Fracción Laborada 2026"
+  excolaborador?: boolean;
   fechaPago?: string; // YYYY-MM-DD HH:mm
   emitidoPor?: string;
   observaciones?: string;
   notificacionEnviada?: boolean;
   createdAt: string;
+}
+
+export const CATEGORIAS_PAGO_ESPECIAL = [
+  'Bonificación de Fin de Año',
+  'Utilidades Fraccionadas',
+  'Utilidades Anuales',
+  'Vacaciones',
+  'Liquidación',
+  'Otro Pago Especial',
+] as const;
+
+export function isPagoEspecialRecibo(r?: Pick<ReciboNomina, 'modalidadLiquidacion'> | null): boolean {
+  return r?.modalidadLiquidacion === 'pago_especial';
+}
+
+export function getReciboNominaTitulo(r: Pick<ReciboNomina, 'modalidadLiquidacion' | 'categoriaEspecial' | 'quincena' | 'mes' | 'anio'>): string {
+  if (r.modalidadLiquidacion === 'pago_especial') {
+    return r.categoriaEspecial || 'Pago Especial / Bonificación';
+  }
+  if (r.modalidadLiquidacion === 'mensual_completo') {
+    return `Mes Completo (El Último) • ${r.mes}/${r.anio}`;
+  }
+  return `Quincena ${r.quincena} • ${r.mes}/${r.anio}`;
+}
+
+export function getReciboPeriodoTexto(r: Pick<ReciboNomina, 'modalidadLiquidacion' | 'periodoReferenciaTexto' | 'periodoInicio' | 'periodoFin' | 'anio'>): string {
+  if (r.modalidadLiquidacion === 'pago_especial') {
+    return r.periodoReferenciaTexto?.trim() || `Ejercicio ${r.anio}`;
+  }
+  return `${r.periodoInicio} al ${r.periodoFin}`;
 }
 
 export interface DocumentoPersonal {
