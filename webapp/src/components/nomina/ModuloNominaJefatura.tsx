@@ -9,7 +9,6 @@ import {
   Building2, Smartphone, MessageCircle, Mail, Info, FileDown,
   FolderGit2, ChevronLeft, ChevronRight
 } from 'lucide-react';
-import { Award as BonusIcon } from 'lucide-react';
 import TabPagosEspecialesNomina from './TabPagosEspecialesNomina';
 import {
   type ReciboNomina,
@@ -1364,10 +1363,9 @@ Lo que se mantendrá 100% seguro e intacto:
                 </button>
                 <button
                   onClick={() => setActiveTab('pagos_especiales')}
-                  className={`min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer text-center ${activeTab === 'pagos_especiales' ? 'bg-white text-amber-800 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                  className={`min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center cursor-pointer text-center ${activeTab === 'pagos_especiales' ? 'bg-white text-amber-800 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
-                  <BonusIcon className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                   <span>Pagos Especiales ({recibosEspecialesCount})</span>
                 </button>
                 <button
@@ -1379,10 +1377,9 @@ Lo que se mantendrá 100% seguro e intacto:
                 </button>
                 <button
                   onClick={() => setActiveTab('expedientes_personal')}
-                  className={`min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer text-center ${activeTab === 'expedientes_personal' ? 'bg-white text-indigo-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                  className={`min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center cursor-pointer text-center ${activeTab === 'expedientes_personal' ? 'bg-white text-indigo-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
-                  <FolderGit2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                   <span>Expedientes RRHH ({plantillaPersonal.length})</span>
                 </button>
               </div>

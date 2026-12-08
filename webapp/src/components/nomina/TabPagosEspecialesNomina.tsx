@@ -1,27 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Award,
-  Banknote,
-  Building2,
-  Calculator,
-  Calendar,
-  CheckCircle2,
-  CreditCard,
   Download,
   Eye,
-  FileCheck,
-  Image as ImageIcon,
-  Info,
   Loader2,
   MessageSquare,
-  Phone,
   RefreshCw,
   Search,
-  Sparkles,
   Trash2,
   Upload,
-  UserCheck,
-  UserMinus,
   X
 } from 'lucide-react';
 import {
@@ -100,11 +86,13 @@ const DEFAULT_CONCEPT_MAP: Record<CategoriaPagoEspecial, { concepto: string; dh:
 
 const BANCOS_SUGERIDOS = [
   'Banesco',
+  'Banco de Venezuela',
   'Venezuela',
   'Mercantil',
   'Provincial',
-  'BNC',
+  'Banco del Tesoro',
   'Tesoro',
+  'BNC',
   'Bancamiga',
   'Efectivo / Divisas',
   'Zelle / Binance',
@@ -691,8 +679,7 @@ export default function TabPagosEspecialesNomina({
       {/* Cabecera Ejecutiva */}
       <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 lg:p-7 shadow-sm flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 min-w-0">
         <div className="space-y-1.5 min-w-0">
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-full text-[11px] sm:text-xs font-black uppercase tracking-wider">
-            <Award className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+          <div className="inline-flex items-center px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-full text-[11px] sm:text-xs font-black uppercase tracking-wider">
             <span>Módulo Independiente • Sin Descuento en Quincenas</span>
           </div>
           <h3 className="text-lg sm:text-2xl font-black text-slate-900">
@@ -736,17 +723,16 @@ export default function TabPagosEspecialesNomina({
           {/* PASO 1: BENEFICIARIO */}
           <div className="space-y-3 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-blue-600 shrink-0" />
-                <span>1. Seleccionar Beneficiario (Activo, Excolaborador o Manual)</span>
+              <label className="text-xs font-black uppercase tracking-wider text-slate-700">
+                1. Seleccionar Beneficiario (Activo, Excolaborador o Manual)
               </label>
               {excolaborador ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 shrink-0">
-                  <UserMinus className="w-3 h-3" /> Excolaborador / Egresado
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 shrink-0">
+                  Excolaborador / Egresado
                 </span>
               ) : esHonorarios ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200 shrink-0">
-                  <Sparkles className="w-3 h-3" /> Honorarios Profesionales
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200 shrink-0">
+                  Honorarios Profesionales
                 </span>
               ) : null}
             </div>
@@ -754,12 +740,12 @@ export default function TabPagosEspecialesNomina({
             <select
               value={selectedRecipientKey}
               onChange={(e) => applyRecipientSelection(e.target.value)}
-              className="w-full max-w-full min-w-0 px-3.5 sm:px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50/70 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+              className="w-full max-w-full min-w-0 pl-3.5 sm:pl-4 pr-10 py-3 rounded-2xl border border-slate-200 bg-slate-50/70 text-xs sm:text-sm font-bold text-slate-900 truncate focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
             >
               <optgroup label="Personal Activo en Nómina / Honorarios">
                 {recipientOptions.active.map((opt) => (
                   <option key={opt.key} value={opt.key}>
-                    {opt.nombre} — {opt.esHonorarios ? 'Honorarios' : 'Nómina'} ({opt.cargo.length > 32 ? `${opt.cargo.slice(0, 32)}…` : opt.cargo})
+                    {opt.nombre} — {opt.esHonorarios ? 'Honorarios' : 'Nómina'}
                   </option>
                 ))}
               </optgroup>
@@ -777,9 +763,14 @@ export default function TabPagosEspecialesNomina({
               </optgroup>
             </select>
 
+            {cargo && selectedRecipientKey && selectedRecipientKey !== 'manual' && (
+              <p className="text-[11px] font-medium text-slate-500 px-1">
+                Cargo / Relación: <strong className="text-slate-700">{cargo}</strong>
+              </p>
+            )}
+
             {esHonorarios && (
-              <div className="p-3 rounded-2xl bg-sky-50/80 border border-sky-200 text-[11px] text-sky-900 flex items-start gap-2">
-                <Info className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+              <div className="p-3 rounded-2xl bg-sky-50/80 border border-sky-200 text-[11px] text-sky-900">
                 <span>
                   Este colaborador cobra por <strong>Honorarios Profesionales</strong>. Se sugiere emitir el recibo como{' '}
                   <strong>Bonificación de Fin de Año</strong> para reflejar claramente la naturaleza no laboral / extraordinaria del pago.
@@ -788,8 +779,7 @@ export default function TabPagosEspecialesNomina({
             )}
 
             {excolaborador && (
-              <div className="p-3 rounded-2xl bg-purple-50/80 border border-purple-200 text-[11px] text-purple-900 flex items-start gap-2">
-                <UserMinus className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+              <div className="p-3 rounded-2xl bg-purple-50/80 border border-purple-200 text-[11px] text-purple-900">
                 <span>
                   Colaborador egresado / dado de baja del sistema. El recibo se emitirá como{' '}
                   <strong>{categoriaEspecial}</strong> y quedará archivado en el Historial General sin reactivar nómina quincenal.
@@ -799,15 +789,15 @@ export default function TabPagosEspecialesNomina({
             )}
 
             {/* Datos editables del beneficiario y cuenta destino */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
-              <div className="sm:col-span-2 lg:col-span-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
                 <label className="text-[11px] font-bold text-slate-500 block mb-1">Nombre / Razón Social</label>
                 <input
                   type="text"
                   value={empleadoNombre}
                   onChange={(e) => setEmpleadoNombre(e.target.value)}
                   placeholder="Nombre completo"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
                 />
               </div>
               <div>
@@ -817,43 +807,40 @@ export default function TabPagosEspecialesNomina({
                   value={cedula}
                   onChange={(e) => setCedula(e.target.value)}
                   placeholder="V-00.000.000"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 focus:outline-none focus:border-blue-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 focus:outline-none focus:border-blue-500"
                 />
               </div>
               <div>
-                <label className="text-[11px] font-bold text-slate-500 block mb-1 flex items-center gap-1">
-                  <Phone className="w-3 h-3" /> WhatsApp / Tel.
-                </label>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1">WhatsApp / Tel.</label>
                 <input
                   type="text"
                   value={empleadoTelefono}
                   onChange={(e) => setEmpleadoTelefono(e.target.value)}
                   placeholder="0414-0000000"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
                 />
               </div>
               <div>
-                <label className="text-[11px] font-bold text-slate-500 block mb-1 flex items-center gap-1">
-                  <Building2 className="w-3 h-3" /> Banco / Canal
-                </label>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1">Banco / Canal</label>
                 <select
-                  value={BANCOS_SUGERIDOS.includes(banco) ? banco : 'Otro'}
+                  value={banco || 'Otro'}
                   onChange={(e) => setBanco(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:border-blue-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:border-blue-500"
                 >
+                  {banco && !BANCOS_SUGERIDOS.includes(banco) && (
+                    <option value={banco}>{banco}</option>
+                  )}
                   {BANCOS_SUGERIDOS.map((b) => (
                     <option key={b} value={b}>{b}</option>
                   ))}
                 </select>
               </div>
               <div>
-                <label className="text-[11px] font-bold text-slate-500 block mb-1 flex items-center gap-1">
-                  <CreditCard className="w-3 h-3" /> Modalidad de Pago
-                </label>
+                <label className="text-[11px] font-bold text-slate-500 block mb-1">Modalidad de Pago</label>
                 <select
                   value={tipoPago}
                   onChange={(e) => setTipoPago(e.target.value as TipoPagoNomina)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:border-blue-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:border-blue-500"
                 >
                   <option value="Pago Móvil">Pago Móvil</option>
                   <option value="Transferencia">Transferencia</option>
@@ -868,8 +855,8 @@ export default function TabPagosEspecialesNomina({
                   type="text"
                   value={numeroCuenta}
                   onChange={(e) => setNumeroCuenta(e.target.value)}
-                  placeholder="Nro cuenta o tel. Pago Móvil"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono text-slate-900 focus:outline-none focus:border-blue-500"
+                  placeholder="Nro. de cuenta o Pago Móvil"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono text-slate-900 focus:outline-none focus:border-blue-500"
                 />
               </div>
             </div>
@@ -879,8 +866,7 @@ export default function TabPagosEspecialesNomina({
 
           {/* PASO 2: CONCEPTO EXPLÍCITO EN FACTURA / RECIBO */}
           <div className="space-y-3">
-            <label className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
-              <FileCheck className="w-4 h-4 text-amber-600" />
+            <label className="text-xs font-black uppercase tracking-wider text-slate-700 block">
               2. Tipo de Pago / Título que aparecerá en el Recibo PDF
             </label>
 
@@ -955,9 +941,8 @@ export default function TabPagosEspecialesNomina({
           {/* PASO 3: MONTO EN BS O USD + TASA BCV + CALCULADORA DE FRACCIÓN */}
           <div className="space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <label className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
-                <Banknote className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>3. Monto del Pago y Tasa BCV de Referencia</span>
+              <label className="text-xs font-black uppercase tracking-wider text-slate-700">
+                3. Monto del Pago y Tasa BCV de Referencia
               </label>
 
               <div className="grid grid-cols-2 sm:inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 w-full sm:w-auto">
@@ -988,9 +973,8 @@ export default function TabPagosEspecialesNomina({
                 <button
                   type="button"
                   onClick={() => setShowFraccionHelper(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100/80 border border-indigo-200/80 transition-colors cursor-pointer"
+                  className="inline-flex items-center px-3 py-1 rounded-xl text-[11px] font-bold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100/80 border border-indigo-200/80 transition-colors cursor-pointer"
                 >
-                  <Calculator className="w-3.5 h-3.5" />
                   <span>Calcular fracción por meses (opcional)</span>
                 </button>
               </div>
@@ -999,7 +983,6 @@ export default function TabPagosEspecialesNomina({
             {sueldoBaseMensual > 0 && showFraccionHelper && (
               <div className="p-3 bg-indigo-50/70 border border-indigo-200/80 rounded-2xl flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs text-indigo-950">
-                  <Calculator className="w-4 h-4 text-indigo-600 shrink-0" />
                   <span>
                     Base ref. <strong>$ {sueldoBaseMensual.toFixed(2)}/mes</strong> • Fracción:
                   </span>
@@ -1093,15 +1076,14 @@ export default function TabPagosEspecialesNomina({
 
           {/* PASO 4: REFERENCIA, FECHA Y CAPTURE */}
           <div className="space-y-3">
-            <label className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
-              <ImageIcon className="w-4 h-4 text-indigo-600" />
+            <label className="text-xs font-black uppercase tracking-wider text-slate-700 block">
               4. Fecha, Referencia y Capture Bancario (Opcional)
             </label>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-[11px] font-bold text-slate-500 block mb-1 flex items-center gap-1">
-                  <Calendar className="w-3 h-3" /> Fecha Real del Pago
+                <label className="text-[11px] font-bold text-slate-500 block mb-1">
+                  Fecha Real del Pago
                 </label>
                 <input
                   type="date"
@@ -1181,7 +1163,7 @@ export default function TabPagosEspecialesNomina({
             disabled={isSaving || isCompressingCapture}
             className="w-full py-3.5 px-6 bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] hover:brightness-110 disabled:opacity-50 text-white rounded-2xl font-black text-sm shadow-lg shadow-blue-900/20 flex items-center justify-center gap-2.5 transition-all cursor-pointer active:scale-[0.99]"
           >
-            {isSaving ? <Loader2 className="w-5 h-5 animate-spin" /> : <CheckCircle2 className="w-5 h-5 text-sky-200" />}
+            {isSaving && <Loader2 className="w-5 h-5 animate-spin" />}
             <span>{isSaving ? 'Registrando Pago Especial...' : `Emitir Recibo Especial (${nextNumeroRecibo}) y Descargar PDF`}</span>
           </button>
         </div>
@@ -1312,8 +1294,7 @@ export default function TabPagosEspecialesNomina({
         </div>
 
         {pagosEspecialesList.length === 0 ? (
-          <div className="py-12 text-center border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
-            <Award className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+          <div className="py-10 text-center border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
             <p className="text-sm font-bold text-slate-600">No hay pagos especiales o bonificaciones registradas con este filtro.</p>
             <p className="text-xs text-slate-400 mt-1">Usa el formulario superior para emitir el primer recibo RD-ESP.</p>
           </div>
