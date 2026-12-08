@@ -263,6 +263,7 @@ export default function TabPagosEspecialesNomina({
   const [tasaInput, setTasaInput] = useState<string>(() => (tasaCambio > 0 ? String(tasaCambio) : '1'));
   const [isFetchingBcv, setIsFetchingBcv] = useState<boolean>(false);
   const [bcvStatusNote, setBcvStatusNote] = useState<string>('');
+  const [showFraccionHelper, setShowFraccionHelper] = useState<boolean>(false);
   const [mesesFraccion, setMesesFraccion] = useState<string>('6');
 
   // Datos de transferencia / capture
@@ -960,8 +961,21 @@ export default function TabPagosEspecialesNomina({
               </div>
             </div>
 
-            {/* Calculadora opcional de fracción por meses si existe sueldo base de referencia */}
-            {sueldoBaseMensual > 0 && (
+            {/* Calculadora opcional de fracción por meses (oculta por defecto para no recargar cuando se transcriben captures) */}
+            {sueldoBaseMensual > 0 && !showFraccionHelper && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowFraccionHelper(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100/80 border border-indigo-200/80 transition-colors cursor-pointer"
+                >
+                  <Calculator className="w-3.5 h-3.5" />
+                  <span>Calcular fracción por meses (opcional)</span>
+                </button>
+              </div>
+            )}
+
+            {sueldoBaseMensual > 0 && showFraccionHelper && (
               <div className="p-3 bg-indigo-50/70 border border-indigo-200/80 rounded-2xl flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs text-indigo-950">
                   <Calculator className="w-4 h-4 text-indigo-600 shrink-0" />
@@ -1000,6 +1014,14 @@ export default function TabPagosEspecialesNomina({
                     className="px-2.5 py-1 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-[11px] font-black cursor-pointer"
                   >
                     Aplicar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowFraccionHelper(false)}
+                    className="p-1 text-indigo-500 hover:bg-indigo-100 rounded-lg cursor-pointer"
+                    title="Ocultar calculadora"
+                  >
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
               </div>
