@@ -88,18 +88,39 @@ function normName(val?: string): string {
     .trim();
 }
 
-function samePerson(a?: string, b?: string): boolean {
-  const na = normName(a);
-  const nb = normName(b);
+function normDept(val?: string): string {
+  return normName(val).split(' ')[0] || '';
+}
+
+function samePerson(aName?: string, bName?: string, aDept?: string, bDept?: string, aEmail?: string, bEmail?: string): boolean {
+  const ea = (aEmail || '').toLowerCase().trim();
+  const eb = (bEmail || '').toLowerCase().trim();
+  if (ea && eb && ea === eb) return true;
+
+  const stripParens = (s?: string) => String(s || '').replace(/\([^)]*\)/g, ' ');
+  const na = normName(stripParens(aName));
+  const nb = normName(stripParens(bName));
   if (!na || !nb) return false;
   if (na === nb) return true;
+
   const ta = na.split(' ').filter((w) => w.length >= 2);
   const tb = nb.split(' ').filter((w) => w.length >= 2);
   if (ta.length === 0 || tb.length === 0) return false;
+
   const [shortT, longT] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
-  if (shortT.length < 2) return false;
   const setLong = new Set(longT);
-  return shortT.every((w) => setLong.has(w));
+  if (shortT.length >= 2 && shortT.every((w) => setLong.has(w))) {
+    return true;
+  }
+
+  // Coincidencia de cuentas alias del sistema dentro del mismo departamento (ej. "Óscar (Sistemas TI)" <-> "Oscar Alejandro Pérez", "Castillo L" <-> "Luis Alejandro Castillo")
+  const da = normDept(aDept);
+  const db = normDept(bDept);
+  if (da && db && da === db) {
+    return shortT.some((w) => w.length >= 4 && setLong.has(w));
+  }
+
+  return false;
 }
 
 export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComunicadosCorreoProps) {
@@ -139,10 +160,10 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
       setPlantilla(nominaList);
       const merged: RecipientItem[] = [];
 
-      // 1. Personal activo en plantilla de Nómina
+      // 1. Personal activo en plantilla de Nómina (fuente principal de correos reales)
       for (const emp of nominaList) {
         const sysMatch = sysUsers.find(
-          (u) => u.active && (samePerson(u.fullName, emp.nombre) || (emp.email && u.email?.toLowerCase() === emp.email.toLowerCase()))
+          (u) => u.active && samePerson(u.fullName, emp.nombre, u.department, emp.departamento, u.email, emp.email)
         );
         const resolvedEmail = (emp.email || sysMatch?.email || '').trim();
         merged.push({
@@ -158,11 +179,11 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
         });
       }
 
-      // 2. Usuarios activos del sistema que no estuvieran en plantilla (ej. Jefatura o usuarios adicionales)
+      // 2. Usuarios activos del sistema que no estuvieran ya en Nómina (ej. Jefatura: Víctor / Luis)
       for (const u of sysUsers) {
         if (!u.active) continue;
-        const already = merged.some(
-          (m) => samePerson(m.nombre, u.fullName) || (m.email && u.email && m.email.toLowerCase() === u.email.toLowerCase())
+        const already = merged.some((m) =>
+          samePerson(m.nombre, u.fullName, m.departamento, u.department, m.email, u.email)
         );
         if (already) continue;
 
