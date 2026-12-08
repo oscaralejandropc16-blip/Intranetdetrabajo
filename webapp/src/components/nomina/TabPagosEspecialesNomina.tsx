@@ -689,32 +689,32 @@ export default function TabPagosEspecialesNomina({
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Cabecera Ejecutiva */}
-      <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-7 shadow-sm flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-full text-xs font-black uppercase tracking-wider">
-            <Award className="w-3.5 h-3.5 text-amber-600" />
+      <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 lg:p-7 shadow-sm flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 min-w-0">
+        <div className="space-y-1.5 min-w-0">
+          <div className="inline-flex items-center gap-2 px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-full text-[11px] sm:text-xs font-black uppercase tracking-wider">
+            <Award className="w-3.5 h-3.5 text-amber-600 shrink-0" />
             <span>Módulo Independiente • Sin Descuento en Quincenas</span>
           </div>
-          <h3 className="text-xl sm:text-2xl font-black text-slate-900">
+          <h3 className="text-lg sm:text-2xl font-black text-slate-900">
             Pagos Especiales, Utilidades y Bonificaciones de Fin de Año
           </h3>
-          <p className="text-xs sm:text-sm text-slate-500 max-w-3xl">
+          <p className="text-xs sm:text-sm text-slate-500 max-w-3xl leading-relaxed">
             Emite comprobantes oficiales en <strong>Bs.</strong> o <strong>$ USD</strong> para personal activo (Nómina u Honorarios),{' '}
             <strong>excolaboradores</strong> (ej. Utilidades Fraccionadas de Carmen Luisa Delgado) o externos, con correlativo{' '}
             <code className="px-1.5 py-0.5 bg-slate-100 rounded font-mono text-slate-800">RD-ESP</code> separado de la nómina quincenal.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <div className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-right">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 w-full lg:w-auto shrink-0">
+          <div className="px-3.5 sm:px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-left sm:text-right min-w-0">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Próximo Correlativo</span>
-            <span className="text-sm font-black font-mono text-blue-700">{nextNumeroRecibo}</span>
+            <span className="text-xs sm:text-sm font-black font-mono text-blue-700 truncate block">{nextNumeroRecibo}</span>
           </div>
-          <div className="px-4 py-2.5 bg-emerald-50/70 border border-emerald-200 rounded-2xl text-right">
+          <div className="px-3.5 sm:px-4 py-2.5 bg-emerald-50/70 border border-emerald-200 rounded-2xl text-left sm:text-right min-w-0">
             <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
               Emitidos ({pagosEspecialesList.length})
             </span>
-            <span className="text-sm font-black text-emerald-900">
+            <span className="text-xs sm:text-sm font-black text-emerald-900 truncate block">
               Bs. {totalVesEspeciales.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
           </div>
@@ -722,30 +722,30 @@ export default function TabPagosEspecialesNomina({
       </div>
 
       {/* Formulario + Vista Previa */}
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-7 shadow-sm space-y-6">
+      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+        <div className="lg:col-span-7 min-w-0 bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 lg:p-7 shadow-sm space-y-6">
           {formError && (
             <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs font-bold text-rose-700 flex items-center justify-between gap-2">
               <span>{formError}</span>
-              <button type="button" onClick={() => setFormError('')} className="p-1 hover:bg-rose-100 rounded-lg cursor-pointer">
+              <button type="button" onClick={() => setFormError('')} className="p-1 hover:bg-rose-100 rounded-lg cursor-pointer shrink-0">
                 <X className="w-4 h-4" />
               </button>
             </div>
           )}
 
           {/* PASO 1: BENEFICIARIO */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
+          <div className="space-y-3 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-blue-600" />
-                1. Seleccionar Beneficiario (Activo, Excolaborador o Manual)
+                <UserCheck className="w-4 h-4 text-blue-600 shrink-0" />
+                <span>1. Seleccionar Beneficiario (Activo, Excolaborador o Manual)</span>
               </label>
               {excolaborador ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 shrink-0">
                   <UserMinus className="w-3 h-3" /> Excolaborador / Egresado
                 </span>
               ) : esHonorarios ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200 shrink-0">
                   <Sparkles className="w-3 h-3" /> Honorarios Profesionales
                 </span>
               ) : null}
@@ -754,12 +754,12 @@ export default function TabPagosEspecialesNomina({
             <select
               value={selectedRecipientKey}
               onChange={(e) => applyRecipientSelection(e.target.value)}
-              className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50/70 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+              className="w-full max-w-full min-w-0 px-3.5 sm:px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50/70 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
             >
               <optgroup label="Personal Activo en Nómina / Honorarios">
                 {recipientOptions.active.map((opt) => (
                   <option key={opt.key} value={opt.key}>
-                    {opt.nombre} — {opt.cargo} {opt.esHonorarios ? '(Honorarios)' : '(Nómina)'}
+                    {opt.nombre} — {opt.esHonorarios ? 'Honorarios' : 'Nómina'} ({opt.cargo.length > 32 ? `${opt.cargo.slice(0, 32)}…` : opt.cargo})
                   </option>
                 ))}
               </optgroup>
@@ -884,7 +884,7 @@ export default function TabPagosEspecialesNomina({
               2. Tipo de Pago / Título que aparecerá en el Recibo PDF
             </label>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
               {CATEGORIAS_PAGO_ESPECIAL.map((cat) => {
                 const selected = categoriaEspecial === cat;
                 return (
@@ -892,7 +892,7 @@ export default function TabPagosEspecialesNomina({
                     key={cat}
                     type="button"
                     onClick={() => applyCategoryDefaults(cat, esHonorarios)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                    className={`min-h-[38px] px-3 py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition-all cursor-pointer text-center leading-tight ${
                       selected
                         ? 'bg-blue-700 text-white border-blue-700 shadow-sm'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -954,26 +954,26 @@ export default function TabPagosEspecialesNomina({
 
           {/* PASO 3: MONTO EN BS O USD + TASA BCV + CALCULADORA DE FRACCIÓN */}
           <div className="space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <label className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
-                <Banknote className="w-4 h-4 text-emerald-600" />
-                3. Monto del Pago y Tasa BCV de Referencia
+                <Banknote className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>3. Monto del Pago y Tasa BCV de Referencia</span>
               </label>
 
-              <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+              <div className="grid grid-cols-2 sm:inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => setMonedaEntrada('VES')}
-                  className={`px-3 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                  className={`px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer text-center ${
                     monedaEntrada === 'VES' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Monto Exacto Bs. (Capture)
+                  Exacto Bs. (Capture)
                 </button>
                 <button
                   type="button"
                   onClick={() => setMonedaEntrada('USD')}
-                  className={`px-3 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                  className={`px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer text-center ${
                     monedaEntrada === 'USD' ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -1122,36 +1122,41 @@ export default function TabPagosEspecialesNomina({
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
-              <label className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-2xl border-2 border-dashed border-slate-300 hover:border-blue-400 bg-slate-50/70 hover:bg-blue-50/40 text-xs font-bold text-slate-700 transition-all cursor-pointer">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1 min-w-0">
+              <label className="flex-1 min-w-0 flex items-center justify-center gap-2 px-4 py-3 rounded-2xl border-2 border-dashed border-slate-300 hover:border-blue-400 bg-slate-50/70 hover:bg-blue-50/40 text-xs font-bold text-slate-700 transition-all cursor-pointer overflow-hidden">
                 {isCompressingCapture ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                    <span>Optimizando imagen...</span>
+                    <Loader2 className="w-4 h-4 animate-spin text-blue-600 shrink-0" />
+                    <span className="truncate">Optimizando imagen...</span>
                   </>
                 ) : (
                   <>
-                    <Upload className="w-4 h-4 text-blue-600" />
-                    <span>{captureNombre ? `Capture listo: ${captureNombre}` : 'Adjuntar Capture del Banco (Imagen)'}</span>
+                    <Upload className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span className="truncate">
+                      {captureNombre ? `Capture listo: ${captureNombre}` : 'Adjuntar Capture del Banco (Imagen)'}
+                    </span>
                   </>
                 )}
                 <input type="file" accept="image/*" onChange={handleCaptureChange} className="hidden" />
               </label>
 
               {captureBase64 && (
-                <div className="flex items-center gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-2xl">
-                  <img
-                    src={captureBase64}
-                    alt="Vista previa capture"
-                    className="w-10 h-10 object-cover rounded-lg border border-emerald-300"
-                  />
+                <div className="flex items-center justify-between sm:justify-start gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-2xl shrink-0">
+                  <div className="flex items-center gap-2">
+                    <img
+                      src={captureBase64}
+                      alt="Vista previa capture"
+                      className="w-10 h-10 object-cover rounded-lg border border-emerald-300"
+                    />
+                    <span className="text-[11px] font-bold text-emerald-800 sm:hidden">Vista previa lista</span>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
                       setCaptureBase64('');
                       setCaptureNombre('');
                     }}
-                    className="p-1.5 text-rose-600 hover:bg-rose-100 rounded-lg cursor-pointer"
+                    className="p-2 text-rose-600 hover:bg-rose-100 rounded-lg cursor-pointer"
                     title="Quitar imagen"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -1182,33 +1187,33 @@ export default function TabPagosEspecialesNomina({
         </div>
 
         {/* COLUMNA DERECHA: VISTA PREVIA EN VIVO DEL RECIBO PDF */}
-        <div className="lg:col-span-5 space-y-4 lg:sticky lg:top-6">
+        <div className="lg:col-span-5 min-w-0 space-y-4 lg:sticky lg:top-6">
           <div className="bg-white rounded-3xl border border-blue-200/80 shadow-md overflow-hidden">
-            <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] p-5 text-white">
+            <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] p-4 sm:p-5 text-white">
               <div className="flex items-center justify-between gap-2 mb-1">
                 <span className="text-[10px] font-black uppercase tracking-widest text-sky-200">
                   Vista Previa • Encabezado del PDF Oficial
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-bold">
+                <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-bold shrink-0">
                   {monedaEntrada === 'VES' ? 'Base Bs.' : 'Base USD'}
                 </span>
               </div>
-              <h4 className="text-base font-black leading-snug">
+              <h4 className="text-sm sm:text-base font-black leading-snug break-words">
                 RECIBO: {categoriaEspecial.toUpperCase()}
               </h4>
-              <p className="text-xs text-blue-100/90 font-mono mt-0.5">
+              <p className="text-xs text-blue-100/90 font-mono mt-0.5 break-words">
                 Nº {nextNumeroRecibo} • {periodoReferenciaTexto || `Año Fiscal ${paymentAnio}`}
               </p>
             </div>
 
-            <div className="p-5 space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
-                <div>
+            <div className="p-4 sm:p-5 space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                <div className="min-w-0">
                   <span className="text-[10px] uppercase font-bold text-slate-400 block">Beneficiario</span>
                   <span className="font-black text-slate-900 block truncate">{empleadoNombre || 'Por definir'}</span>
                   <span className="text-[11px] font-mono text-slate-500">{cedula || 'V-'}</span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-[10px] uppercase font-bold text-slate-400 block">Naturaleza en PDF</span>
                   <span className="font-black text-indigo-700 block">Pago Especial (No deducible)</span>
                   <span className="text-[11px] text-slate-500">{excolaborador ? 'Excolaborador' : esHonorarios ? 'Honorarios Prof.' : 'Personal Activo'}</span>
@@ -1221,15 +1226,15 @@ export default function TabPagosEspecialesNomina({
                   <span>{monedaEntrada === 'VES' ? 'Total Bs.' : 'Total $ USD'}</span>
                 </div>
                 <div className="p-3.5 space-y-1.5 bg-white">
-                  <div className="flex justify-between items-start gap-2">
-                    <div>
-                      <p className="font-bold text-slate-900">{conceptoDescripcion || categoriaEspecial}</p>
+                  <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900 break-words">{conceptoDescripcion || categoriaEspecial}</p>
                       <p className="text-[11px] text-slate-500">D/H/T: {dhTexto || categoriaEspecial}</p>
                       {observaciones.trim() && (
-                        <p className="text-[11px] text-slate-600 italic mt-0.5">Obs: {observaciones.trim()}</p>
+                        <p className="text-[11px] text-slate-600 italic mt-0.5 break-words">Obs: {observaciones.trim()}</p>
                       )}
                     </div>
-                    <span className="font-black font-mono text-slate-900 whitespace-nowrap">
+                    <span className="font-black font-mono text-slate-900 whitespace-nowrap self-end sm:self-auto shrink-0">
                       {monedaEntrada === 'VES'
                         ? `Bs. ${netoVes.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                         : `$ ${netoUsd.toFixed(2)}`}
@@ -1238,19 +1243,19 @@ export default function TabPagosEspecialesNomina({
                 </div>
               </div>
 
-              <div className="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 flex items-center justify-between gap-3">
-                <div>
+              <div className="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+                <div className="min-w-0">
                   <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 block">
                     Total Neto a Mostrar
                   </span>
-                  <span className="text-xl font-black text-emerald-950 font-mono">
+                  <span className="text-lg sm:text-xl font-black text-emerald-950 font-mono block truncate">
                     Bs. {netoVes.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                   <span className="text-[11px] font-bold text-emerald-700 block mt-0.5">
                     Ref. $ {netoUsd.toFixed(2)} • Tasa BCV: {parsedTasa.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bs/$
                   </span>
                 </div>
-                <div className="text-right text-[11px] text-emerald-900">
+                <div className="text-left sm:text-right text-[11px] text-emerald-900 pt-2 sm:pt-0 border-t sm:border-t-0 border-emerald-200/70 shrink-0">
                   <span className="font-bold block">{banco}</span>
                   <span className="text-emerald-700">{tipoPago}</span>
                   {referenciaPago && <span className="block font-mono font-bold">Ref: {referenciaPago}</span>}
@@ -1269,10 +1274,10 @@ export default function TabPagosEspecialesNomina({
       </form>
 
       {/* TABLA INFERIOR: HISTORIAL DE PAGOS ESPECIALES Y BONOS EMITIDOS */}
-      <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-7 shadow-sm space-y-4">
+      <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 lg:p-7 shadow-sm space-y-4">
         <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
           <div>
-            <h4 className="text-lg font-black text-slate-900">
+            <h4 className="text-base sm:text-lg font-black text-slate-900">
               Historial de Bonificaciones, Utilidades y Pagos Especiales ({pagosEspecialesList.length})
             </h4>
             <p className="text-xs text-slate-500">
@@ -1281,22 +1286,22 @@ export default function TabPagosEspecialesNomina({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-            <div className="relative flex-1 sm:w-64">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full lg:w-auto">
+            <div className="relative w-full sm:w-64">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchEspecial}
                 onChange={(e) => setSearchEspecial(e.target.value)}
                 placeholder="Buscar por nombre, Nº o ref..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-medium focus:outline-none focus:border-blue-500"
+                className="w-full pl-9 pr-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 text-xs font-medium focus:outline-none focus:border-blue-500"
               />
             </div>
 
             <select
               value={filterCategoria}
               onChange={(e) => setFilterCategoria(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 bg-white focus:outline-none focus:border-blue-500"
+              className="w-full sm:w-auto px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 bg-white focus:outline-none focus:border-blue-500"
             >
               <option value="todas">Todas las categorías</option>
               {CATEGORIAS_PAGO_ESPECIAL.map((c) => (
@@ -1313,112 +1318,198 @@ export default function TabPagosEspecialesNomina({
             <p className="text-xs text-slate-400 mt-1">Usa el formulario superior para emitir el primer recibo RD-ESP.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-[10px] font-black uppercase tracking-wider text-slate-400">
-                  <th className="py-3 px-3">Nº Recibo</th>
-                  <th className="py-3 px-3">Beneficiario</th>
-                  <th className="py-3 px-3">Tipo / Concepto</th>
-                  <th className="py-3 px-3">Período / Fecha</th>
-                  <th className="py-3 px-3">Banco / Ref.</th>
-                  <th className="py-3 px-3 text-right">Monto Neto</th>
-                  <th className="py-3 px-3 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {pagosEspecialesList.map((r) => {
-                  const titulo = getReciboNominaTitulo(r);
-                  const periodo = getReciboPeriodoTexto(r);
-                  const captureSrc = r.comprobanteUrl || r.comprobanteBase64;
-                  return (
-                    <tr key={r.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-3.5 px-3 font-mono font-bold text-blue-700 whitespace-nowrap">
-                        {r.numeroRecibo}
-                      </td>
-                      <td className="py-3.5 px-3">
-                        <div className="font-extrabold text-slate-900 flex flex-wrap items-center gap-1.5">
-                          <span>{r.empleadoNombre}</span>
+          <>
+            {/* Vista Móvil en Tarjetas */}
+            <div className="md:hidden space-y-3">
+              {pagosEspecialesList.map((r) => {
+                const titulo = getReciboNominaTitulo(r);
+                const periodo = getReciboPeriodoTexto(r);
+                const captureSrc = r.comprobanteUrl || r.comprobanteBase64;
+                return (
+                  <div key={r.id} className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                          <span className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 font-mono font-bold text-blue-700 text-[10px]">
+                            {r.numeroRecibo}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-black text-[10px]">
+                            {titulo}
+                          </span>
                           {r.excolaborador && (
                             <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[9px] font-black uppercase">
                               Excolaborador
                             </span>
                           )}
                         </div>
-                        <span className="text-[11px] text-slate-500 font-mono">{r.cedula}</span>
-                      </td>
-                      <td className="py-3.5 px-3">
-                        <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-black text-[10px]">
-                          {titulo}
-                        </span>
-                        <span className="text-[11px] text-slate-500 block mt-0.5 truncate max-w-[220px]">
-                          {r.conceptos?.[0]?.concepto}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-3 whitespace-nowrap">
-                        <span className="font-bold text-slate-800 block">{periodo}</span>
-                        {r.fechaPago && (
-                          <span className="text-[10px] text-emerald-700 font-semibold block">Pagado: {r.fechaPago}</span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-3 whitespace-nowrap">
-                        <span className="font-bold text-slate-800 block">{r.banco} • {r.tipoPago}</span>
-                        {r.referenciaPago && (
-                          <span className="text-[10px] font-mono text-slate-500 block">Ref: {r.referenciaPago}</span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                        <span className="font-black text-slate-900 font-mono block">
+                        <h5 className="font-black text-slate-900 text-sm truncate">{r.empleadoNombre}</h5>
+                        <p className="text-[11px] font-mono text-slate-500">{r.cedula}</p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="font-black text-emerald-700 text-sm font-mono block">
                           Bs. {(r.netoPagarVes || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
-                        <span className="text-[11px] font-bold text-emerald-700 font-mono">
+                        <span className="text-[11px] font-bold text-slate-500 font-mono">
                           Ref. $ {(r.netoPagarUsd || 0).toFixed(2)}
                         </span>
-                      </td>
-                      <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          {captureSrc && (
+                      </div>
+                    </div>
+
+                    <div className="bg-white rounded-xl p-2.5 border border-slate-200/80 text-[11px] space-y-1">
+                      <p className="font-semibold text-slate-700">{r.conceptos?.[0]?.concepto || titulo}</p>
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-slate-500">
+                        <span>{periodo}{r.fechaPago ? ` • ${r.fechaPago}` : ''}</span>
+                        <span>{r.banco} • {r.tipoPago}{r.referenciaPago ? ` (Ref: ${r.referenciaPago})` : ''}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {captureSrc && (
+                        <button
+                          type="button"
+                          onClick={() => onPreviewCapture({ url: captureSrc, title: `${titulo} • ${r.empleadoNombre}` })}
+                          className="min-h-[38px] px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-emerald-600" /> Capture
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onDescargarPdf(r)}
+                        className="flex-1 min-h-[38px] px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Descargar PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onEnviarWhatsApp(r)}
+                        className="min-h-[38px] px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        title="Enviar por WhatsApp"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" /> WhatsApp
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onEliminarRecibo(r)}
+                        className="min-h-[38px] p-2 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-600 cursor-pointer"
+                        title="Anular Recibo Especial"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Vista Escritorio / Tablet en Tabla */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                    <th className="py-3 px-3">Nº Recibo</th>
+                    <th className="py-3 px-3">Beneficiario</th>
+                    <th className="py-3 px-3">Tipo / Concepto</th>
+                    <th className="py-3 px-3">Período / Fecha</th>
+                    <th className="py-3 px-3">Banco / Ref.</th>
+                    <th className="py-3 px-3 text-right">Monto Neto</th>
+                    <th className="py-3 px-3 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {pagosEspecialesList.map((r) => {
+                    const titulo = getReciboNominaTitulo(r);
+                    const periodo = getReciboPeriodoTexto(r);
+                    const captureSrc = r.comprobanteUrl || r.comprobanteBase64;
+                    return (
+                      <tr key={r.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3.5 px-3 font-mono font-bold text-blue-700 whitespace-nowrap">
+                          {r.numeroRecibo}
+                        </td>
+                        <td className="py-3.5 px-3">
+                          <div className="font-extrabold text-slate-900 flex flex-wrap items-center gap-1.5">
+                            <span>{r.empleadoNombre}</span>
+                            {r.excolaborador && (
+                              <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[9px] font-black uppercase">
+                                Excolaborador
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-slate-500 font-mono">{r.cedula}</span>
+                        </td>
+                        <td className="py-3.5 px-3">
+                          <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-black text-[10px]">
+                            {titulo}
+                          </span>
+                          <span className="text-[11px] text-slate-500 block mt-0.5 truncate max-w-[220px]">
+                            {r.conceptos?.[0]?.concepto}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-3 whitespace-nowrap">
+                          <span className="font-bold text-slate-800 block">{periodo}</span>
+                          {r.fechaPago && (
+                            <span className="text-[10px] text-emerald-700 font-semibold block">Pagado: {r.fechaPago}</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-3 whitespace-nowrap">
+                          <span className="font-bold text-slate-800 block">{r.banco} • {r.tipoPago}</span>
+                          {r.referenciaPago && (
+                            <span className="text-[10px] font-mono text-slate-500 block">Ref: {r.referenciaPago}</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                          <span className="font-black text-slate-900 font-mono block">
+                            Bs. {(r.netoPagarVes || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                          <span className="text-[11px] font-bold text-emerald-700 font-mono">
+                            Ref. $ {(r.netoPagarUsd || 0).toFixed(2)}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            {captureSrc && (
+                              <button
+                                type="button"
+                                onClick={() => onPreviewCapture({ url: captureSrc, title: `${titulo} • ${r.empleadoNombre}` })}
+                                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                                title="Ver Capture Bancario"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => onPreviewCapture({ url: captureSrc, title: `${titulo} • ${r.empleadoNombre}` })}
-                              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                              title="Ver Capture Bancario"
+                              onClick={() => onDescargarPdf(r)}
+                              className="p-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 cursor-pointer"
+                              title="Descargar Recibo PDF"
                             >
-                              <Eye className="w-3.5 h-3.5" />
+                              <Download className="w-3.5 h-3.5" />
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => onDescargarPdf(r)}
-                            className="p-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 cursor-pointer"
-                            title="Descargar Recibo PDF"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onEnviarWhatsApp(r)}
-                            className="p-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 cursor-pointer"
-                            title="Enviar por WhatsApp"
-                          >
-                            <MessageSquare className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onEliminarRecibo(r)}
-                            className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
-                            title="Anular Recibo Especial"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                            <button
+                              type="button"
+                              onClick={() => onEnviarWhatsApp(r)}
+                              className="p-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 cursor-pointer"
+                              title="Enviar por WhatsApp"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onEliminarRecibo(r)}
+                              className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
+                              title="Anular Recibo Especial"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

@@ -256,7 +256,7 @@ export default function ModalExpedienteEmpleado({
         </div>
 
         {/* 3. Contenido de las Pestañas */}
-        <div className="p-6 overflow-y-auto flex-1 space-y-6">
+        <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-6">
 
           {/* TAB 1: FICHA GENERAL & DATOS LABORALES */}
           {activeTab === 'ficha' && (
@@ -669,14 +669,14 @@ export default function ModalExpedienteEmpleado({
           {/* TAB 4: HISTORIAL DE PAGOS & RECIBOS EMITIDOS */}
           {activeTab === 'pagos' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">
                     Recibos Emitidos y Pagados a {empleado.nombre}
                   </h4>
                   <p className="text-[11px] text-slate-500">Historial verificado con timbre oficial del despacho</p>
                 </div>
-                <span className="px-3 py-1 bg-emerald-50 border border-emerald-200 text-emerald-800 font-black text-xs rounded-xl">
+                <span className="px-3 py-1 bg-emerald-50 border border-emerald-200 text-emerald-800 font-black text-xs rounded-xl self-start sm:self-auto">
                   {recibosEmpleado.length} Recibos Oficiales
                 </span>
               </div>
@@ -686,54 +686,96 @@ export default function ModalExpedienteEmpleado({
                   Aún no se han emitido pagos registrados para este empleado.
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-2xl border border-slate-200 shadow-xs">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-[#dbeafe] font-extrabold uppercase text-[10px] text-[#1e3a8a] border-b border-blue-200">
-                      <tr>
-                        <th className="py-3 px-4">N° Recibo</th>
-                        <th className="py-3 px-4">Período / Quincena</th>
-                        <th className="py-3 px-4">Fecha de Pago</th>
-                        <th className="py-3 px-4 text-right">Monto Liquidado</th>
-                        <th className="py-3 px-4">Ref. Bancaria</th>
-                        <th className="py-3 px-4 text-center">Acción</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {recibosEmpleado.map(r => (
-                        <tr key={r.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="py-3 px-4 font-mono font-bold text-slate-800">{r.numeroRecibo}</td>
-                          <td className="py-3 px-4 font-semibold text-slate-700">
-                            {isPagoEspecialRecibo(r)
-                              ? `${getReciboNominaTitulo(r)} • ${getReciboPeriodoTexto(r)}`
-                              : `Q${r.quincena} • Mes ${r.mes}/${r.anio} (${r.periodoInicio} al ${r.periodoFin})`}
-                          </td>
-                          <td className="py-3 px-4 text-slate-600">{r.fechaPago || '—'}</td>
-                          <td className="py-3 px-4 text-right">
+                <>
+                  {/* Vista Móvil de Pagos del Trabajador */}
+                  <div className="md:hidden space-y-3">
+                    {recibosEmpleado.map(r => (
+                      <div key={r.id} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-mono font-bold text-slate-800 bg-white border border-slate-200 px-2 py-0.5 rounded text-[10px]">
+                              {r.numeroRecibo}
+                            </span>
+                            <p className="font-bold text-slate-800 mt-1">
+                              {isPagoEspecialRecibo(r)
+                                ? `${getReciboNominaTitulo(r)} • ${getReciboPeriodoTexto(r)}`
+                                : `Q${r.quincena} • Mes ${r.mes}/${r.anio} (${r.periodoInicio} al ${r.periodoFin})`}
+                            </p>
+                          </div>
+                          <div className="text-right shrink-0">
                             <span className="font-black text-emerald-600 block">
                               Bs. {r.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
                             </span>
-                            <span className="text-[10px] text-slate-400 font-bold">
+                            <span className="text-[10px] text-slate-500 font-bold">
                               Ref. $ {r.netoPagarUsd.toFixed(2)}
                             </span>
-                          </td>
-                          <td className="py-3 px-4 font-mono text-slate-600 font-medium">
-                            {r.referenciaPago || '—'}
-                          </td>
-                          <td className="py-3 px-4 text-center">
-                            <button
-                              type="button"
-                              onClick={() => exportarReciboNominaPDF(r)}
-                              className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 text-[11px]"
-                              title="Descargar PDF oficial con sello"
-                            >
-                              <Download className="w-3.5 h-3.5" /> PDF
-                            </button>
-                          </td>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 pt-1 border-t border-slate-200/70">
+                          <span>{r.fechaPago || 'Sin fecha'} {r.referenciaPago ? `• Ref: ${r.referenciaPago}` : ''}</span>
+                          <button
+                            type="button"
+                            onClick={() => exportarReciboNominaPDF(r)}
+                            className="min-h-[36px] px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 text-[11px]"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Descargar PDF
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Vista Escritorio / Tablet */}
+                  <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-200 shadow-xs">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-[#dbeafe] font-extrabold uppercase text-[10px] text-[#1e3a8a] border-b border-blue-200">
+                        <tr>
+                          <th className="py-3 px-4">N° Recibo</th>
+                          <th className="py-3 px-4">Período / Quincena</th>
+                          <th className="py-3 px-4">Fecha de Pago</th>
+                          <th className="py-3 px-4 text-right">Monto Liquidado</th>
+                          <th className="py-3 px-4">Ref. Bancaria</th>
+                          <th className="py-3 px-4 text-center">Acción</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {recibosEmpleado.map(r => (
+                          <tr key={r.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-3 px-4 font-mono font-bold text-slate-800">{r.numeroRecibo}</td>
+                            <td className="py-3 px-4 font-semibold text-slate-700">
+                              {isPagoEspecialRecibo(r)
+                                ? `${getReciboNominaTitulo(r)} • ${getReciboPeriodoTexto(r)}`
+                                : `Q${r.quincena} • Mes ${r.mes}/${r.anio} (${r.periodoInicio} al ${r.periodoFin})`}
+                            </td>
+                            <td className="py-3 px-4 text-slate-600">{r.fechaPago || '—'}</td>
+                            <td className="py-3 px-4 text-right">
+                              <span className="font-black text-emerald-600 block">
+                                Bs. {r.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
+                              </span>
+                              <span className="text-[10px] text-slate-400 font-bold">
+                                Ref. $ {r.netoPagarUsd.toFixed(2)}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 font-mono text-slate-600 font-medium">
+                              {r.referenciaPago || '—'}
+                            </td>
+                            <td className="py-3 px-4 text-center">
+                              <button
+                                type="button"
+                                onClick={() => exportarReciboNominaPDF(r)}
+                                className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 text-[11px]"
+                                title="Descargar PDF oficial con sello"
+                              >
+                                <Download className="w-3.5 h-3.5" /> PDF
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
           )}

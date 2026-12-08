@@ -94,7 +94,7 @@ export default function ModuloNominaEmpleado() {
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* 1. Encabezado con Estética Ejecutiva */}
-      <div className="bg-white border border-blue-200 rounded-3xl p-6 sm:p-7 text-slate-900 shadow-md shadow-blue-950/8 relative overflow-hidden">
+      <div className="bg-white border border-blue-200 rounded-3xl p-4 sm:p-6 lg:p-7 text-slate-900 shadow-md shadow-blue-950/8 relative overflow-hidden">
         <div className="relative z-10 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 bg-blue-100/80 text-[#1e3a8a] border border-blue-200 rounded-full text-xs font-bold uppercase tracking-wider mb-2.5">
@@ -122,7 +122,7 @@ export default function ModuloNominaEmpleado() {
 
       {/* 2. Tarjeta Destacada de Último Pago */}
       {ultimoRecibo && (
-        <div className="bg-white border border-emerald-200 border-l-4 border-l-emerald-600 bg-gradient-to-r from-emerald-50/55 via-white to-white rounded-3xl p-6 sm:p-7 text-slate-900 shadow-md shadow-blue-950/8 relative overflow-hidden">
+        <div className="bg-white border border-emerald-200 border-l-4 border-l-emerald-600 bg-gradient-to-r from-emerald-50/55 via-white to-white rounded-3xl p-4 sm:p-6 lg:p-7 text-slate-900 shadow-md shadow-blue-950/8 relative overflow-hidden">
           <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-5">
             <div className="min-w-0">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full text-[11px] font-extrabold uppercase tracking-wider mb-2">
@@ -183,7 +183,7 @@ export default function ModuloNominaEmpleado() {
               </div>
 
               {/* Botones de Acción */}
-              <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto shrink-0">
                 {(ultimoRecibo.comprobanteBase64 || ultimoRecibo.comprobanteUrl) && (
                   <button
                     onClick={() => setPreviewCapture({
@@ -192,7 +192,7 @@ export default function ModuloNominaEmpleado() {
                         ? `Capture • ${getReciboNominaTitulo(ultimoRecibo)}`
                         : `Capture de Pago • Quincena ${ultimoRecibo.periodoInicio} al ${ultimoRecibo.periodoFin}`
                     })}
-                    className="px-4 py-3.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold rounded-2xl text-xs flex items-center justify-center gap-2 transition-all cursor-pointer border border-slate-200 shadow-2xs whitespace-nowrap"
+                    className="min-h-[44px] px-4 py-3 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold rounded-2xl text-xs flex items-center justify-center gap-2 transition-all cursor-pointer border border-slate-200 shadow-2xs whitespace-nowrap"
                     title="Ver capture o comprobante bancario"
                   >
                     <Eye className="w-4 h-4 text-emerald-600" />
@@ -203,9 +203,9 @@ export default function ModuloNominaEmpleado() {
                 <button
                   onClick={() => handleDescargar(ultimoRecibo)}
                   disabled={downloadingId === ultimoRecibo.id}
-                  className="flex-1 sm:flex-none px-5 py-3.5 bg-gradient-to-r from-[#172554] to-[#1d4ed8] hover:from-[#1e3a8a] hover:to-[#2563eb] text-white font-extrabold rounded-2xl text-sm shadow-md shadow-blue-900/20 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap active:scale-95"
+                  className="flex-1 min-h-[44px] sm:flex-none px-5 py-3 bg-gradient-to-r from-[#172554] to-[#1d4ed8] hover:from-[#1e3a8a] hover:to-[#2563eb] text-white font-extrabold rounded-2xl text-xs sm:text-sm shadow-md shadow-blue-900/20 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap active:scale-95"
                 >
-                  <Download className="w-4 h-4" />
+                  <Download className="w-4 h-4 shrink-0" />
                   <span>{downloadingId === ultimoRecibo.id ? 'Descargando...' : 'Descargar Recibo (PDF)'}</span>
                 </button>
               </div>
@@ -215,7 +215,7 @@ export default function ModuloNominaEmpleado() {
       )}
 
                           {/* 3. Listado Completo de Historial */}
-                          <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-sm space-y-6">
+                          <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 lg:p-8 shadow-sm space-y-6">
                             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                               <div>
                                 <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
@@ -311,14 +311,14 @@ export default function ModuloNominaEmpleado() {
                                       </div>
                                     </div>
 
-                                    <div className="mt-4 pt-3 border-t border-slate-200 flex items-center gap-2">
+                                    <div className="mt-4 pt-3 border-t border-slate-200 flex flex-wrap sm:flex-nowrap items-center gap-2">
                                       {(recibo.comprobanteBase64 || recibo.comprobanteUrl) && (
                                         <button
                                           onClick={() => setPreviewCapture({
                                             url: recibo.comprobanteBase64 || recibo.comprobanteUrl || '',
                                             title: `Capture de Pago • Recibo ${recibo.numeroRecibo}`
                                           })}
-                                          className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                                          className="min-h-[38px] px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                                           title="Ver capture bancario"
                                         >
                                           <Eye className="w-3.5 h-3.5 text-emerald-600" />
@@ -329,10 +329,10 @@ export default function ModuloNominaEmpleado() {
                                       <button
                                         onClick={() => handleDescargar(recibo)}
                                         disabled={downloadingId === recibo.id}
-                                        className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md shadow-blue-600/20 disabled:opacity-50 active:scale-95"
+                                        className="flex-1 min-h-[38px] py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md shadow-blue-600/20 disabled:opacity-50 active:scale-95"
                                       >
-                                        <Download className="w-4 h-4" />
-                                        <span>{downloadingId === recibo.id ? 'Descargando...' : 'Descargar Recibo (PDF)'}</span>
+                                        <Download className="w-4 h-4 shrink-0" />
+                                        <span>{downloadingId === recibo.id ? 'Descargando...' : 'Descargar PDF'}</span>
                                       </button>
                                     </div>
                                   </div>
