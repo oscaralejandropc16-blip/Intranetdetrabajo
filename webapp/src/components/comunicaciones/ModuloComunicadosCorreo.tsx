@@ -498,10 +498,18 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
           ? ` No se pudo entregar a ${res.failed.length}: ${res.failed.map((f) => `${f.email} (${f.message})`).join(', ')}.`
           : '';
 
+      // Reiniciar formulario y destinatarios tras enviar para evitar doble envío accidental
+      setRecipients((prev) => prev.map((r) => ({ ...r, selected: false })));
+      setExtraEmailsRaw('');
+      setActiveTemplateId('blanco');
+      setSubject('');
+      setBodyText('');
+      setEditorMode('edit');
+
       setSendFeedback({
         type: res.failed.length > 0 ? 'warning' : 'success',
         title: `Comunicado enviado a ${res.sent.length} correo(s)`,
-        message: `Enviado desde ${res.from || 'asistente@romanydelgado.com'} a: ${res.sent.join(', ')}.${notifyInKantBell ? ' También publicado en la campanita de KANT.' : ''}${partialWarn}`
+        message: `Enviado desde ${res.from || 'asistente@romanydelgado.com'} a: ${res.sent.join(', ')}.${notifyInKantBell ? ' También publicado en la campanita de KANT.' : ''}${partialWarn} El formulario se reinició automáticamente; puedes recuperarlo abajo en Historial si necesitas reutilizarlo.`
       });
     } finally {
       setIsSending(false);
@@ -516,6 +524,21 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
       } catch {}
     }
   };
+
+  const feedbackBanner = sendFeedback ? (
+    <div
+      className={`p-3.5 rounded-2xl border text-xs space-y-1 ${
+        sendFeedback.type === 'success'
+          ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+          : sendFeedback.type === 'warning'
+            ? 'bg-amber-50 border-amber-200 text-amber-950'
+            : 'bg-rose-50 border-rose-200 text-rose-950'
+      }`}
+    >
+      <strong className="block font-black">{sendFeedback.title}</strong>
+      <p className="leading-relaxed break-words">{sendFeedback.message}</p>
+    </div>
+  ) : null;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
@@ -611,6 +634,7 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
             ) : (
               recipients.map((person) => {
                 const emailValid = EMAIL_VALID_RE.test(person.email.trim());
+
                 return (
                   <div
                     key={person.id}
@@ -688,20 +712,7 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
 
         {/* Columna Derecha: Redacción y Vista Previa del Comunicado */}
         <div className="lg:col-span-7 min-w-0 bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-sm space-y-4">
-          {sendFeedback && (
-            <div
-              className={`p-3.5 rounded-2xl border text-xs space-y-1 ${
-                sendFeedback.type === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                  : sendFeedback.type === 'warning'
-                    ? 'bg-amber-50 border-amber-200 text-amber-950'
-                    : 'bg-rose-50 border-rose-200 text-rose-950'
-              }`}
-            >
-              <strong className="block font-black">{sendFeedback.title}</strong>
-              <p className="leading-relaxed break-words">{sendFeedback.message}</p>
-            </div>
-          )}
+          {feedbackBanner}
 
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -793,16 +804,20 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
             <span>También publicar aviso en la campanita de notificaciones dentro de KANT</span>
           </label>
 
+          {feedbackBanner}
+
           <button
             type="submit"
-            disabled={isSending || selectedTargetEmails.length === 0}
-            className="w-full min-h-[46px] py-3.5 px-5 bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] hover:brightness-110 disabled:opacity-50 text-white rounded-2xl font-black text-xs sm:text-sm shadow-lg shadow-blue-900/20 flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
+            disabled={isSending || selectedTargetEmails.length === 0 || !subject.trim() || !bodyText.trim()}
+            className="w-full min-h-[46px] py-3.5 px-5 bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-2xl font-black text-xs sm:text-sm shadow-lg shadow-blue-900/20 flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
           >
             {isSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
             <span>
               {isSending
                 ? `Enviando a ${selectedTargetEmails.length} correo(s)...`
-                : `Enviar Comunicado a ${selectedTargetEmails.length} Correo${selectedTargetEmails.length === 1 ? '' : 's'}`}
+                : selectedTargetEmails.length === 0 || !subject.trim() || !bodyText.trim()
+                  ? 'Selecciona destinatarios y redacta el comunicado para enviar'
+                  : `Enviar Comunicado a ${selectedTargetEmails.length} Correo${selectedTargetEmails.length === 1 ? '' : 's'}`}
             </span>
           </button>
         </div>
