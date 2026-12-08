@@ -84,6 +84,7 @@ export default function ModuloBolsaEmpleo() {
   const [emailBody, setEmailBody] = useState<string>('');
   const [isSendingEmail, setIsSendingEmail] = useState<boolean>(false);
   const [emailStatusBanner, setEmailStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [globalEmailNotice, setGlobalEmailNotice] = useState<string | null>(null);
   const [showIntegrationBox, setShowIntegrationBox] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -217,6 +218,7 @@ export default function ModuloBolsaEmpleo() {
     setEmailSubject(preset.subject);
     setEmailBody(preset.body);
     setEmailStatusBanner(null);
+    setGlobalEmailNotice(null);
   };
 
   const handleSelectEmailTemplate = (tplId: BolsaTemplateId) => {
@@ -251,14 +253,21 @@ export default function ModuloBolsaEmpleo() {
         return;
       }
 
+      const targetRecipient = res.to || emailModalCandidate.email;
+      const fromAddr = res.from || 'asistente@romanydelgado.com';
+
       if (emailModalCandidate.estado === 'nuevo') {
         await handleCambiarEstado(emailModalCandidate.id, 'contactado');
       }
 
-      setEmailStatusBanner({
-        type: 'success',
-        text: `Correo enviado exitosamente a ${res.to || emailModalCandidate.email} desde ${res.from || 'asistente@romanydelgado.com'}.`
-      });
+      // Cerrar el modal automáticamente al enviar para evitar envíos duplicados
+      setEmailModalCandidate(null);
+      setEmailSubject('');
+      setEmailBody('');
+      setEmailStatusBanner(null);
+      setGlobalEmailNotice(
+        `Correo enviado exitosamente a ${targetRecipient} desde ${fromAddr}.`
+      );
     } finally {
       setIsSendingEmail(false);
     }
@@ -425,6 +434,23 @@ export default function ModuloBolsaEmpleo() {
       </div>
 
       {/* 3. BARRA DE BÚSQUEDA Y FILTROS */}
+      {globalEmailNotice && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 text-xs text-emerald-950 flex items-center justify-between gap-3 shadow-2xs animate-in fade-in duration-150">
+          <div className="flex items-center gap-2 font-bold">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{globalEmailNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setGlobalEmailNotice(null)}
+            className="p-1 text-emerald-700 hover:bg-emerald-100 rounded-lg cursor-pointer shrink-0"
+            title="Cerrar aviso"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       <div className="bg-white p-4 rounded-3xl border border-blue-200 shadow-md shadow-blue-950/8 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
