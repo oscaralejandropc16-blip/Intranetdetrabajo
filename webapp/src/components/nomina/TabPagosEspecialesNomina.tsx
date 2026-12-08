@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
-  Eye,
   Loader2,
   Mail,
   MessageSquare,
@@ -11,6 +10,7 @@ import {
   Upload,
   X
 } from 'lucide-react';
+import ReciboCaptureAction, { type CapturePreviewPayload } from './ReciboCaptureAction';
 import {
   CATEGORIAS_PAGO_ESPECIAL,
   EMPLEADOS_NOMINA_DEFAULT,
@@ -34,11 +34,13 @@ interface TabPagosEspecialesNominaProps {
   currentLoggedUser: string;
   isSaving: boolean;
   sendingEmailId?: string | null;
+  uploadingCaptureId?: string | null;
   onEmitirPagoEspecial: (recibo: ReciboNomina, autoOpenWhatsApp: boolean, autoSendEmail: boolean) => Promise<boolean>;
   onDescargarPdf: (recibo: ReciboNomina) => void | Promise<void>;
   onEnviarWhatsApp: (recibo: ReciboNomina) => void | Promise<void>;
   onEnviarEmail: (recibo: ReciboNomina) => void | Promise<void>;
-  onPreviewCapture: (payload: { url: string; title: string }) => void;
+  onPreviewCapture: (payload: CapturePreviewPayload) => void;
+  onAttachCapture?: (recibo: ReciboNomina, file: File) => void | Promise<void>;
   onEliminarRecibo: (recibo: ReciboNomina) => void;
 }
 
@@ -216,11 +218,13 @@ export default function TabPagosEspecialesNomina({
   currentLoggedUser,
   isSaving,
   sendingEmailId,
+  uploadingCaptureId,
   onEmitirPagoEspecial,
   onDescargarPdf,
   onEnviarWhatsApp,
   onEnviarEmail,
   onPreviewCapture,
+  onAttachCapture,
   onEliminarRecibo
 }: TabPagosEspecialesNominaProps) {
   const todayIso = useMemo(() => new Date().toISOString().split('T')[0], []);
@@ -1360,7 +1364,6 @@ export default function TabPagosEspecialesNomina({
               {pagosEspecialesList.map((r) => {
                 const titulo = getReciboNominaTitulo(r);
                 const periodo = getReciboPeriodoTexto(r);
-                const captureSrc = r.comprobanteUrl || r.comprobanteBase64;
                 return (
                   <div key={r.id} className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
@@ -1400,15 +1403,13 @@ export default function TabPagosEspecialesNomina({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
-                      {captureSrc && (
-                        <button
-                          type="button"
-                          onClick={() => onPreviewCapture({ url: captureSrc, title: `${titulo} • ${r.empleadoNombre}` })}
-                          className="min-h-[38px] px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5 text-emerald-600" /> Capture
-                        </button>
-                      )}
+                      <ReciboCaptureAction
+                        recibo={r}
+                        uploadingId={uploadingCaptureId}
+                        onPreview={onPreviewCapture}
+                        onAttachCapture={onAttachCapture}
+                        variant="labeled"
+                      />
                       <button
                         type="button"
                         onClick={() => onDescargarPdf(r)}
@@ -1465,7 +1466,6 @@ export default function TabPagosEspecialesNomina({
                   {pagosEspecialesList.map((r) => {
                     const titulo = getReciboNominaTitulo(r);
                     const periodo = getReciboPeriodoTexto(r);
-                    const captureSrc = r.comprobanteUrl || r.comprobanteBase64;
                     return (
                       <tr key={r.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="py-3.5 px-3 font-mono font-bold text-blue-700 whitespace-nowrap">
@@ -1512,16 +1512,13 @@ export default function TabPagosEspecialesNomina({
                         </td>
                         <td className="py-3.5 px-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
-                            {captureSrc && (
-                              <button
-                                type="button"
-                                onClick={() => onPreviewCapture({ url: captureSrc, title: `${titulo} • ${r.empleadoNombre}` })}
-                                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                                title="Ver Capture Bancario"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                              </button>
-                            )}
+                            <ReciboCaptureAction
+                              recibo={r}
+                              uploadingId={uploadingCaptureId}
+                              onPreview={onPreviewCapture}
+                              onAttachCapture={onAttachCapture}
+                              variant="compact"
+                            />
                             <button
                               type="button"
                               onClick={() => onDescargarPdf(r)}

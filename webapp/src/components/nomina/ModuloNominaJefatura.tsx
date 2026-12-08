@@ -10,7 +10,9 @@ import {
   FolderGit2, ChevronLeft, ChevronRight, Loader2
 } from 'lucide-react';
 import { enviarReciboPorCorreo, resolveEmployeeEmailAddress } from '../../lib/emailClient';
+import { prepareFileForUpload } from '../../lib/fileUploadUtils';
 import TabPagosEspecialesNomina from './TabPagosEspecialesNomina';
+import ReciboCaptureAction, { type CapturePreviewPayload } from './ReciboCaptureAction';
 import {
   type ReciboNomina,
   type PlantillaEmpleadoNomina,
@@ -104,7 +106,8 @@ export default function ModuloNominaJefatura() {
   const [editingRecibo, setEditingRecibo] = useState<ReciboNomina | null>(null);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [showConceptosAccordion, setShowConceptosAccordion] = useState<boolean>(false);
-  const [previewCaptureModal, setPreviewCaptureModal] = useState<{ url: string; title: string } | null>(null);
+  const [previewCaptureModal, setPreviewCaptureModal] = useState<CapturePreviewPayload | null>(null);
+  const [uploadingCaptureId, setUploadingCaptureId] = useState<string | null>(null);
   const [copiedData, setCopiedData] = useState<boolean>(false);
   const [copiedAccount, setCopiedAccount] = useState<boolean>(false);
   const [copiedCedula, setCopiedCedula] = useState<boolean>(false);
@@ -564,6 +567,70 @@ export default function ModuloNominaJefatura() {
       }) : null);
     };
     reader.readAsDataURL(file);
+  };
+
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('No se pudo leer la imagen del comprobante.'));
+      reader.readAsDataURL(file);
+    });
+
+  // Adjuntar o reemplazar capture bancario directamente en un recibo ya emitido
+  const handleAdjuntarCaptureRecibo = async (recibo: ReciboNomina, file: File) => {
+    setUploadingCaptureId(recibo.id);
+    try {
+      const prepared = await prepareFileForUpload(file);
+      const dataUrl = await readFileAsDataUrl(prepared);
+      if (!dataUrl) throw new Error('Archivo vacío o ilegible.');
+
+      const reciboConCapture: ReciboNomina = {
+        ...recibo,
+        comprobanteBase64: dataUrl,
+        comprobanteNombre: prepared.name || file.name,
+        comprobanteUrl: undefined
+      };
+
+      const saved = await supabaseSaveReciboNomina(reciboConCapture);
+      const savedUrl = saved?.data?.comprobanteUrl;
+      const reciboActualizado: ReciboNomina = {
+        ...reciboConCapture,
+        ...(saved?.data || {}),
+        comprobanteUrl: savedUrl || undefined,
+        comprobanteBase64: savedUrl ? undefined : dataUrl,
+        comprobanteNombre: prepared.name || file.name
+      };
+
+      setRecibos(prev =>
+        prev.map(item =>
+          item.id === recibo.id || item.numeroRecibo === recibo.numeroRecibo
+            ? reciboActualizado
+            : item
+        )
+      );
+      setNotificacionModal(prev =>
+        prev && (prev.id === recibo.id || prev.numeroRecibo === recibo.numeroRecibo)
+          ? reciboActualizado
+          : prev
+      );
+      setPreviewCaptureModal({
+        url: dataUrl,
+        title: `Comprobante Bancario • ${reciboActualizado.empleadoNombre} (${reciboActualizado.numeroRecibo})`,
+        recibo: reciboActualizado,
+        justUploaded: true
+      });
+      await fetchRecibos();
+    } catch (err: any) {
+      setSystemAlert({
+        isOpen: true,
+        type: 'error',
+        title: 'Error al adjuntar capture',
+        message: err?.message || 'No se pudo procesar o guardar el capture bancario.'
+      });
+    } finally {
+      setUploadingCaptureId(null);
+    }
   };
 
   // Copiar datos del empleado para pagar rápido en el banco
@@ -1688,18 +1755,13 @@ Lo que se mantendrá 100% seguro e intacto:
                               >
                                 {sendingEmailId === recibo.id ? <Loader2 className="w-4 h-4 animate-spin text-sky-600" /> : <Mail className="w-4 h-4 text-sky-600" />}
                               </button>
-                              {(recibo.comprobanteBase64 || recibo.comprobanteUrl) && (
-                                <button
-                                  onClick={() => setPreviewCaptureModal({
-                                    url: recibo.comprobanteBase64 || recibo.comprobanteUrl || '',
-                                    title: `Comprobante de Pago • ${recibo.empleadoNombre}`
-                                  })}
-                                  className="min-h-[42px] px-3 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer"
-                                  title="Ver capture"
-                                >
-                                  <Eye className="w-3.5 h-3.5 text-emerald-600" />
-                                </button>
-                              )}
+                              <ReciboCaptureAction
+                                recibo={recibo}
+                                uploadingId={uploadingCaptureId}
+                                onPreview={(payload) => setPreviewCaptureModal(payload)}
+                                onAttachCapture={handleAdjuntarCaptureRecibo}
+                                variant="labeled"
+                              />
                               <button
                                 onClick={() => handleEliminarRecibo(recibo)}
                                 className="min-h-[42px] p-2.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer"
@@ -1885,19 +1947,14 @@ Lo que se mantendrá 100% seguro e intacto:
                                         {sendingEmailId === recibo.id ? <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-600" /> : <Mail className="w-3.5 h-3.5 text-sky-600" />}
                                       </button>
 
-                                      {/* Botón Ver Capture si existe */}
-                                      {(recibo.comprobanteBase64 || recibo.comprobanteUrl) && (
-                                        <button
-                                          onClick={() => setPreviewCaptureModal({
-                                            url: recibo.comprobanteBase64 || recibo.comprobanteUrl || '',
-                                            title: `Comprobante de Pago • ${recibo.empleadoNombre}`
-                                          })}
-                                          className="px-2 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold flex items-center gap-1 transition-all text-xs cursor-pointer whitespace-nowrap shrink-0 border border-slate-200 active:scale-95"
-                                          title="Ver capture o comprobante bancario adjunto"
-                                        >
-                                          <Eye className="w-3.5 h-3.5 text-emerald-600" /> Capture
-                                        </button>
-                                      )}
+                                      {/* Botón Ver o Adjuntar Capture */}
+                                      <ReciboCaptureAction
+                                        recibo={recibo}
+                                        uploadingId={uploadingCaptureId}
+                                        onPreview={(payload) => setPreviewCaptureModal(payload)}
+                                        onAttachCapture={handleAdjuntarCaptureRecibo}
+                                        variant="compact"
+                                      />
                                     </>
                                   ) : (
                                     /* Botón Principal: Pagar & Emitir */
@@ -2273,19 +2330,13 @@ Lo que se mantendrá 100% seguro e intacto:
                         >
                           {sendingEmailId === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />} Correo
                         </button>
-                        {(r.comprobanteBase64 || r.comprobanteUrl) && (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewCaptureModal({
-                              url: r.comprobanteBase64 || r.comprobanteUrl || '',
-                              title: `Comprobante Bancario • ${r.empleadoNombre} (${r.numeroRecibo})`
-                            })}
-                            className="min-h-[40px] px-3 py-2 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-xl transition-all cursor-pointer text-xs font-bold inline-flex items-center gap-1"
-                            title="Ver capture bancario adjunto"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-emerald-600" /> Capture
-                          </button>
-                        )}
+                        <ReciboCaptureAction
+                          recibo={r}
+                          uploadingId={uploadingCaptureId}
+                          onPreview={(payload) => setPreviewCaptureModal(payload)}
+                          onAttachCapture={handleAdjuntarCaptureRecibo}
+                          variant="labeled"
+                        />
                         {empItem && (
                           <button
                             type="button"
@@ -2384,20 +2435,14 @@ Lo que se mantendrá 100% seguro e intacto:
                                       <Download className="w-3.5 h-3.5" /> PDF
                                     </button>
 
-                                    {/* Ver capture si existe */}
-                                    {(r.comprobanteBase64 || r.comprobanteUrl) && (
-                                      <button
-                                        type="button"
-                                        onClick={() => setPreviewCaptureModal({
-                                          url: r.comprobanteBase64 || r.comprobanteUrl || '',
-                                          title: `Comprobante Bancario • ${r.empleadoNombre} (${r.numeroRecibo})`
-                                        })}
-                                        className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-all cursor-pointer"
-                                        title="Ver capture bancario adjunto"
-                                      >
-                                        <Eye className="w-3.5 h-3.5 text-emerald-600" />
-                                      </button>
-                                    )}
+                                    {/* Ver o adjuntar capture */}
+                                    <ReciboCaptureAction
+                                      recibo={r}
+                                      uploadingId={uploadingCaptureId}
+                                      onPreview={(payload) => setPreviewCaptureModal(payload)}
+                                      onAttachCapture={handleAdjuntarCaptureRecibo}
+                                      variant="compact"
+                                    />
 
                                     {/* Abrir Expediente Digital del trabajador */}
                                     {empItem && (
@@ -2748,11 +2793,13 @@ Lo que se mantendrá 100% seguro e intacto:
                   currentLoggedUser={currentLoggedUser}
                   isSaving={isSaving}
                   sendingEmailId={sendingEmailId}
+                  uploadingCaptureId={uploadingCaptureId}
                   onEmitirPagoEspecial={handleEmitirPagoEspecial}
                   onDescargarPdf={handleDescargarPdf}
                   onEnviarWhatsApp={handleEnviarWhatsApp}
                   onEnviarEmail={handleEnviarEmail}
                   onPreviewCapture={(payload) => setPreviewCaptureModal(payload)}
+                  onAttachCapture={handleAdjuntarCaptureRecibo}
                   onEliminarRecibo={handleEliminarRecibo}
                 />
               )}
@@ -3400,14 +3447,49 @@ Lo que se mantendrá 100% seguro e intacto:
                 <X className="w-5 h-5" />
               </button>
             </div>
-                                      <div className="p-4 overflow-y-auto flex items-center justify-center bg-slate-50 min-h-[250px]">
+                                      <div className="p-4 overflow-y-auto flex flex-col items-center justify-center bg-slate-50 min-h-[250px] gap-3">
+                                        {previewCaptureModal.justUploaded && (
+                                          <div className="w-full p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold flex items-center gap-2">
+                                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                            <span>Capture cargado y guardado en el recibo. Si deseas enviárselo al trabajador junto con su PDF, usa el botón de correo abajo.</span>
+                                          </div>
+                                        )}
                                         <img
                                           src={previewCaptureModal.url}
                                           alt="Capture de pago bancario"
-                                          className="max-w-full max-h-[70vh] object-contain rounded-2xl border border-slate-200 shadow-md"
+                                          className="max-w-full max-h-[65vh] object-contain rounded-2xl border border-slate-200 shadow-md"
                                         />
                                       </div>
-                                      <div className="p-3 px-6 border-t border-slate-200 flex justify-end gap-3 bg-slate-50">
+                                      <div className="p-3 px-4 sm:px-6 border-t border-slate-200 flex flex-wrap justify-end gap-2 bg-slate-50">
+                                        {previewCaptureModal.recibo && (
+                                          <>
+                                            <label className="px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer">
+                                              <Upload className="w-3.5 h-3.5 text-amber-600" />
+                                              <span>Cambiar Capture</span>
+                                              <input
+                                                type="file"
+                                                accept="image/*"
+                                                onChange={(e) => {
+                                                  const nextFile = e.target.files?.[0];
+                                                  e.target.value = '';
+                                                  if (nextFile && previewCaptureModal.recibo) {
+                                                    void handleAdjuntarCaptureRecibo(previewCaptureModal.recibo, nextFile);
+                                                  }
+                                                }}
+                                                className="hidden"
+                                              />
+                                            </label>
+                                            <button
+                                              type="button"
+                                              onClick={() => previewCaptureModal.recibo && handleEnviarEmail(previewCaptureModal.recibo)}
+                                              disabled={sendingEmailId === previewCaptureModal.recibo.id}
+                                              className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all shadow-sm cursor-pointer disabled:opacity-60"
+                                            >
+                                              {sendingEmailId === previewCaptureModal.recibo.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
+                                              <span>Enviar PDF + Capture por Correo</span>
+                                            </button>
+                                          </>
+                                        )}
                                         <a
                                           href={previewCaptureModal.url}
                                           download="Comprobante_Pago.png"
@@ -3927,7 +4009,25 @@ Lo que se mantendrá 100% seguro e intacto:
                 </button>
               </div>
 
-              <div>
+              <div className="space-y-2">
+                {!(notificacionModal.comprobanteBase64 || notificacionModal.comprobanteUrl) && (
+                  <label className={`w-full py-2.5 px-4 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all cursor-pointer ${uploadingCaptureId === notificacionModal.id ? 'opacity-60 pointer-events-none' : ''}`}>
+                    {uploadingCaptureId === notificacionModal.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4 text-amber-700" />}
+                    <span>{uploadingCaptureId === notificacionModal.id ? 'Guardando capture...' : '+ Adjuntar Capture Bancario (Olvidado)'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingCaptureId === notificacionModal.id}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) void handleAdjuntarCaptureRecibo(notificacionModal, file);
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+
                 <button
                   type="button"
                   onClick={() => handleEnviarEmail(notificacionModal)}
@@ -3939,8 +4039,12 @@ Lo que se mantendrá 100% seguro e intacto:
                     {sendingEmailId === notificacionModal.id
                       ? 'Enviando recibo PDF al correo...'
                       : autoEmailNotice?.status === 'sent'
-                        ? 'Reenviar Recibo PDF por Correo'
-                        : 'Enviar Recibo PDF al Correo del Trabajador'}
+                        ? (notificacionModal.comprobanteBase64 || notificacionModal.comprobanteUrl)
+                          ? 'Reenviar Recibo PDF + Capture por Correo'
+                          : 'Reenviar Recibo PDF por Correo'
+                        : (notificacionModal.comprobanteBase64 || notificacionModal.comprobanteUrl)
+                          ? 'Enviar Recibo PDF + Capture al Correo'
+                          : 'Enviar Recibo PDF al Correo del Trabajador'}
                   </span>
                 </button>
               </div>
