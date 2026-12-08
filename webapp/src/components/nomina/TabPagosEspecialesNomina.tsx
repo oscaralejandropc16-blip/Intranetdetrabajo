@@ -282,7 +282,7 @@ export default function TabPagosEspecialesNomina({
           setDeletedUsers(list);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };
@@ -634,9 +634,16 @@ export default function TabPagosEspecialesNomina({
 
     const ok = await onEmitirPagoEspecial(nuevoRecibo, autoOpenWhatsApp, autoSendEmail);
     if (ok) {
-      setMontoInput('');
-      setReferenciaPago('');
+      applyRecipientSelection('');
+      setPeriodoReferenciaTexto(`Año Fiscal ${currentYear}`);
       setObservaciones('');
+      setMonedaEntrada('VES');
+      setMontoInput('');
+      setTasaInput(tasaCambio > 0 ? String(tasaCambio) : '1');
+      setBcvStatusNote('');
+      setShowFraccionHelper(false);
+      setReferenciaPago('');
+      setFechaPago(todayIso);
       setCaptureBase64('');
       setCaptureNombre('');
     }
@@ -888,11 +895,10 @@ export default function TabPagosEspecialesNomina({
                     key={cat}
                     type="button"
                     onClick={() => applyCategoryDefaults(cat, esHonorarios)}
-                    className={`min-h-[38px] px-3 py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition-all cursor-pointer text-center leading-tight ${
-                      selected
-                        ? 'bg-blue-700 text-white border-blue-700 shadow-sm'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
+                    className={`min-h-[38px] px-3 py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition-all cursor-pointer text-center leading-tight ${selected
+                      ? 'bg-blue-700 text-white border-blue-700 shadow-sm'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
                   >
                     {cat}
                   </button>
@@ -959,18 +965,16 @@ export default function TabPagosEspecialesNomina({
                 <button
                   type="button"
                   onClick={() => setMonedaEntrada('VES')}
-                  className={`px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer text-center ${
-                    monedaEntrada === 'VES' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                  className={`px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer text-center ${monedaEntrada === 'VES' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
                 >
                   Exacto Bs. (Capture)
                 </button>
                 <button
                   type="button"
                   onClick={() => setMonedaEntrada('USD')}
-                  className={`px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer text-center ${
-                    monedaEntrada === 'USD' ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                  className={`px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer text-center ${monedaEntrada === 'USD' ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
                 >
                   Monto en $ USD
                 </button>
@@ -1013,11 +1017,10 @@ export default function TabPagosEspecialesNomina({
                       key={m}
                       type="button"
                       onClick={() => setMesesFraccion(String(m))}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                        Number(mesesFraccion) === m
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-100'
-                      }`}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${Number(mesesFraccion) === m
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                        }`}
                     >
                       {m}m
                     </button>
