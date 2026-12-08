@@ -3812,11 +3812,16 @@ Lo que se mantendrá 100% seguro e intacto:
 
       {/* Modal de Envío de Notificación Inmediata por WhatsApp / Correo */}
       {notificacionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="bg-white border border-blue-200 rounded-3xl max-w-md w-full shadow-2xl shadow-blue-950/25 overflow-hidden animate-in zoom-in-95 duration-200">
-            <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white p-5 flex justify-between items-center border-b border-blue-800/60">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setNotificacionModal(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200"
+        >
+          <div className="bg-white border border-blue-200 rounded-3xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl shadow-blue-950/25 overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white p-4 sm:p-5 flex justify-between items-center border-b border-blue-800/60 shrink-0">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-200 border border-emerald-300/40 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-200 border border-emerald-300/40 flex items-center justify-center shrink-0">
                   <CheckCheck className="w-5 h-5" />
                 </div>
                 <div>
@@ -3825,125 +3830,126 @@ Lo que se mantendrá 100% seguro e intacto:
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setNotificacionModal(null)}
-                className="p-1.5 text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded-lg transition-colors cursor-pointer"
+                className="p-1.5 text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded-lg transition-colors cursor-pointer shrink-0"
+                title="Cerrar ventana"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-                                                          <div className="p-6 space-y-4">
-                                                            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4">
-                                                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Trabajador Acreditado</span>
-                                                              <div className="font-extrabold text-slate-900 text-base mt-0.5">{notificacionModal.empleadoNombre}</div>
-                                                              <div className="flex justify-between items-center mt-3 pt-3 border-t border-slate-200/80">
-                                                                <div>
-                                                                  <span className="text-[10px] text-slate-500 block uppercase font-bold">Monto Liquidado</span>
-                                                                  <span className="text-lg font-black text-emerald-600">
-                                                                    Bs. {notificacionModal.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
-                                                                  </span>
-                                                                </div>
-                                                                <div className="text-right">
-                                                                  <span className="text-[10px] text-slate-500 block uppercase font-bold">Ref. USD</span>
-                                                                  <span className="text-sm font-bold text-slate-800">$ {notificacionModal.netoPagarUsd.toFixed(2)}</span>
-                                                                </div>
-                                                              </div>
-                                                              {notificacionModal.referenciaPago && (
-                                                                <div className="mt-2 text-[11px] font-mono text-slate-600 font-bold">
-                                                                  Ref. Bancaria: <span className="text-emerald-700">{notificacionModal.referenciaPago}</span>
-                                                                </div>
-                                                              )}
-                                                            </div>
+            <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 sm:p-4">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Trabajador Acreditado</span>
+                <div className="font-extrabold text-slate-900 text-base mt-0.5">{notificacionModal.empleadoNombre}</div>
+                <div className="flex justify-between items-center mt-2.5 pt-2.5 border-t border-slate-200/80">
+                  <div>
+                    <span className="text-[10px] text-slate-500 block uppercase font-bold">Monto Liquidado</span>
+                    <span className="text-lg font-black text-emerald-600">
+                      Bs. {notificacionModal.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] text-slate-500 block uppercase font-bold">Ref. USD</span>
+                    <span className="text-sm font-bold text-slate-800">$ {notificacionModal.netoPagarUsd.toFixed(2)}</span>
+                  </div>
+                </div>
+                {notificacionModal.referenciaPago && (
+                  <div className="mt-2 text-[11px] font-mono text-slate-600 font-bold">
+                    Ref. Bancaria: <span className="text-emerald-700">{notificacionModal.referenciaPago}</span>
+                  </div>
+                )}
+              </div>
 
-                                                            {autoEmailNotice?.status === 'sent' && (
-                                                              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-[11px] text-emerald-900 flex items-start gap-2 leading-relaxed">
-                                                                <Mail className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                                                                <div>
-                                                                  <strong className="block font-extrabold text-emerald-950">Correo enviado automáticamente</strong>
-                                                                  El recibo en PDF se envió a <strong>{autoEmailNotice.email}</strong> desde <strong>{autoEmailNotice.from || 'asistente@romanydelgado.com'}</strong>.
-                                                                </div>
-                                                              </div>
-                                                            )}
+              {autoEmailNotice?.status === 'sent' && (
+                <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-[11px] text-emerald-900 flex items-start gap-2 leading-relaxed">
+                  <Mail className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="block font-extrabold text-emerald-950">Correo enviado automáticamente</strong>
+                    El recibo en PDF se envió a <strong>{autoEmailNotice.email}</strong> desde <strong>{autoEmailNotice.from || 'asistente@romanydelgado.com'}</strong>.
+                  </div>
+                </div>
+              )}
 
-                                                            {autoEmailNotice?.status === 'missing_email' && (
-                                                              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-[11px] text-amber-900 flex items-start gap-2 leading-relaxed">
-                                                                <Mail className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                                                                <div>
-                                                                  <strong className="block font-extrabold text-amber-950">Falta correo del trabajador</strong>
-                                                                  No hay correo registrado en su ficha. Pulsa el botón de abajo para escribirlo y enviárselo ahora.
-                                                                </div>
-                                                              </div>
-                                                            )}
+              {autoEmailNotice?.status === 'missing_email' && (
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-[11px] text-amber-900 flex items-start gap-2 leading-relaxed">
+                  <Mail className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="block font-extrabold text-amber-950">Falta correo del trabajador</strong>
+                    No hay correo registrado en su ficha. Pulsa el botón de abajo para escribirlo y enviárselo ahora.
+                  </div>
+                </div>
+              )}
 
-                                                            {autoEmailNotice?.status === 'failed' && (
-                                                              <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 text-[11px] text-rose-900 flex items-start gap-2 leading-relaxed">
-                                                                <Mail className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                                                                <div>
-                                                                  <strong className="block font-extrabold text-rose-950">Correo automático pendiente ({autoEmailNotice.email})</strong>
-                                                                  {autoEmailNotice.errorMessage || 'Revisa la configuración de asistente@romanydelgado.com en Vercel.'}
-                                                                </div>
-                                                              </div>
-                                                            )}
+              {autoEmailNotice?.status === 'failed' && (
+                <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 text-[11px] text-rose-900 flex items-start gap-2 leading-relaxed">
+                  <Mail className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="block font-extrabold text-rose-950">Correo automático pendiente ({autoEmailNotice.email})</strong>
+                    {autoEmailNotice.errorMessage || 'Revisa la configuración de asistente@romanydelgado.com en Vercel.'}
+                  </div>
+                </div>
+              )}
 
-                                                            <div className="bg-blue-50 border border-blue-200/80 rounded-2xl p-3 text-[11px] text-blue-900 flex items-start gap-2.5 leading-relaxed">
-                                                              <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                                                              <div>
-                                                                <strong className="block font-bold text-blue-950 mb-0.5">Nota importante sobre el envío por WhatsApp:</strong>
-                                                                WhatsApp Web en computadoras solo permite abrir el chat con el texto prellenado (por seguridad de WhatsApp ningún sitio web puede inyectar archivos por URL).
-                                                                El archivo PDF <strong>ya está descargado en tu carpeta de Descargas</strong>. Al abrirse WhatsApp, solo arrastra el PDF al chat o usa el icono de clip (adjuntar documento). En teléfonos móviles se adjunta automáticamente.
-                                                              </div>
-                                                            </div>
+              <div className="bg-blue-50 border border-blue-200/80 rounded-2xl p-3 text-[11px] text-blue-900 flex items-start gap-2.5 leading-relaxed">
+                <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="block font-bold text-blue-950 mb-0.5">Nota importante sobre el envío por WhatsApp:</strong>
+                  WhatsApp Web en computadoras solo permite abrir el chat con el texto prellenado. El archivo PDF <strong>ya está descargado en tu carpeta de Descargas</strong>; al abrir WhatsApp solo adjúntalo si deseas enviarlo por allí.
+                </div>
+              </div>
 
-                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                                                              <button
-                                                                type="button"
-                                                                onClick={() => handleEnviarWhatsApp(notificacionModal)}
-                                                                className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-2 shadow-md shadow-emerald-600/25 transition-all cursor-pointer active:scale-95"
-                                                              >
-                                                                <MessageCircle className="w-4 h-4" />
-                                                                <span>Enviar por WhatsApp</span>
-                                                              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleEnviarWhatsApp(notificacionModal)}
+                  className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-2 shadow-md shadow-emerald-600/25 transition-all cursor-pointer active:scale-95"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Enviar por WhatsApp</span>
+                </button>
 
-                                                              <button
-                                                                type="button"
-                                                                onClick={() => exportarReciboNominaPDF(notificacionModal)}
-                                                                className="w-full py-3 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl text-xs font-black flex items-center justify-center gap-2 shadow-md shadow-blue-500/20 transition-all cursor-pointer active:scale-95"
-                                                              >
-                                                                <FileDown className="w-4 h-4 text-blue-100" />
-                                                                <span>Descargar PDF</span>
-                                                              </button>
-                                                            </div>
+                <button
+                  type="button"
+                  onClick={() => exportarReciboNominaPDF(notificacionModal)}
+                  className="w-full py-2.5 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl text-xs font-black flex items-center justify-center gap-2 shadow-md shadow-blue-500/20 transition-all cursor-pointer active:scale-95"
+                >
+                  <FileDown className="w-4 h-4 text-blue-100" />
+                  <span>Descargar PDF</span>
+                </button>
+              </div>
 
-                                                            <div className="pt-1">
-                                                              <button
-                                                                type="button"
-                                                                onClick={() => handleEnviarEmail(notificacionModal)}
-                                                                disabled={sendingEmailId === notificacionModal.id}
-                                                                className="w-full py-2.5 px-4 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm disabled:opacity-60"
-                                                              >
-                                                                {sendingEmailId === notificacionModal.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
-                                                                <span>
-                                                                  {sendingEmailId === notificacionModal.id
-                                                                    ? 'Enviando recibo PDF al correo...'
-                                                                    : autoEmailNotice?.status === 'sent'
-                                                                      ? 'Reenviar Recibo PDF por Correo'
-                                                                      : 'Enviar Recibo PDF al Correo del Trabajador'}
-                                                                </span>
-                                                              </button>
-                                                            </div>
-                                                          </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => handleEnviarEmail(notificacionModal)}
+                  disabled={sendingEmailId === notificacionModal.id}
+                  className="w-full py-2.5 px-4 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm disabled:opacity-60"
+                >
+                  {sendingEmailId === notificacionModal.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
+                  <span>
+                    {sendingEmailId === notificacionModal.id
+                      ? 'Enviando recibo PDF al correo...'
+                      : autoEmailNotice?.status === 'sent'
+                        ? 'Reenviar Recibo PDF por Correo'
+                        : 'Enviar Recibo PDF al Correo del Trabajador'}
+                  </span>
+                </button>
+              </div>
+            </div>
 
-                                                          <div className="bg-slate-50 px-6 py-3 border-t border-slate-200 flex justify-end">
-                                                            <button
-                                                              type="button"
-                                                              onClick={() => setNotificacionModal(null)}
-                                                              className="px-4 py-2 text-xs font-bold text-slate-600 hover:text-slate-900 rounded-lg transition-colors cursor-pointer"
-                                                            >
-                                                              Cerrar
-                                                            </button>
-                                                          </div>
-                                                        </div>
-                                                      </div>
+            <div className="bg-slate-50 px-5 py-3 border-t border-slate-200 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setNotificacionModal(null)}
+                className="px-5 py-2 bg-slate-200 hover:bg-slate-300 text-xs font-extrabold text-slate-800 rounded-xl transition-colors cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
                                                       {/* Modal de Expediente Digital del Empleado (RRHH) */}

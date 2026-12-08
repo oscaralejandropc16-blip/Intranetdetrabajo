@@ -790,9 +790,14 @@ export default function ModuloBolsaEmpleo() {
 
       {/* 6. MODAL DE ENVÍO DE CORREO FORMAL AL CANDIDATO (DESDE ASISTENTE@ROMANYDELGADO.COM) */}
       {emailModalCandidate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl shadow-2xl shadow-blue-950/25 border border-blue-200 w-full max-w-lg overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
-            <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white p-5 flex items-center justify-between border-b border-blue-800/60">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEmailModalCandidate(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200"
+        >
+          <div className="bg-white rounded-3xl shadow-2xl shadow-blue-950/25 border border-blue-200 w-full max-w-lg max-h-[90vh] overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
+            <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white p-4 sm:p-5 flex items-center justify-between border-b border-blue-800/60 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
                   <Mail className="w-5 h-5 text-sky-200" />
