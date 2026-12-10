@@ -10,7 +10,6 @@ import {
   FileText,
   History,
   Lightbulb,
-  Plus,
   RefreshCw,
   RotateCcw,
   Search,
@@ -332,12 +331,20 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
       return;
     }
 
-    if (!formData.beneficiarioNombre.trim() || !formData.concepto.trim() || (!formData.monto && validMonto <= 0)) {
+    const faltantes: string[] = [];
+    if (!formData.beneficiarioNombre.trim()) {
+      faltantes.push(formData.tipoOperacion === 'cobro_cliente' ? 'Cliente / Razón Social' : 'Beneficiario / Pagadero a');
+    }
+    if (!formData.fecha.trim()) faltantes.push('Fecha de Emisión');
+    if (!formData.monto && validMonto <= 0) faltantes.push('Monto Requerido');
+    if (!formData.concepto.trim()) faltantes.push('Concepto / Detalle');
+
+    if (faltantes.length > 0) {
       setAlert({
         isOpen: true,
         type: 'warning',
-        title: 'Campos Requeridos',
-        message: 'Completa el nombre del destinatario/cliente, el monto y el concepto detallado.',
+        title: 'Faltan Campos Obligatorios',
+        message: `Completa antes de emitir: ${faltantes.join(', ')}.`,
       });
       return;
     }
@@ -593,31 +600,33 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
               <span>{nextCorrelativo}</span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setSubTab('emitir')}
-              className={`px-4 py-2.5 rounded-2xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-2 ${
-                subTab === 'emitir'
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nueva Requisición</span>
-            </button>
+            <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-100 border border-slate-200/80">
+              <button
+                type="button"
+                onClick={() => setSubTab('emitir')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  subTab === 'emitir'
+                    ? 'bg-white text-blue-700 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Formulario</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setSubTab('historial')}
-              className={`px-4 py-2.5 rounded-2xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-2 ${
-                subTab === 'historial'
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              <History className="w-4 h-4" />
-              <span>Historial ({requisiciones.length})</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setSubTab('historial')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  subTab === 'historial'
+                    ? 'bg-white text-blue-700 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>Historial ({requisiciones.length})</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -657,7 +666,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
       {subTab === 'emitir' && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           <div className="xl:col-span-8 bg-white rounded-3xl p-5 sm:p-7 border border-slate-200/90 shadow-2xs">
-            <form onSubmit={handleEmitir} className="space-y-5">
+            <form noValidate onSubmit={handleEmitir} className="space-y-5">
               {/* Membrete / Logo Corporativo */}
               <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1221,7 +1230,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
 
                 <button
                   type="submit"
-                  disabled={isSaving || (loading && !correlativoLoaded)}
+                  disabled={isSaving}
                   className="w-full sm:w-auto px-7 py-3.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm rounded-2xl shadow-md shadow-blue-600/20 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2.5"
                 >
                   {isSaving ? (

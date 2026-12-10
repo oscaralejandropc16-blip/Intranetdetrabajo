@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Receipt,
-  Plus,
   FileText,
   DollarSign,
   Search,
@@ -568,12 +567,18 @@ export default function ModuloRecibosHonorarios({
       return;
     }
 
-    if (!formData.clienteNombre.trim() || !formData.clienteCedula.trim() || !formData.monto) {
+    const faltantes: string[] = [];
+    if (!formData.clienteNombre.trim()) faltantes.push('Nombre Completo del Cliente');
+    if (!formData.clienteCedula.trim()) faltantes.push('Cédula o RIF');
+    if (!formData.monto) faltantes.push('Monto Recibido');
+    if (!formData.fecha) faltantes.push('Fecha del Recibo');
+
+    if (faltantes.length > 0) {
       setAlert({
         isOpen: true,
         type: 'warning',
-        title: 'Campos Requeridos',
-        message: 'Por favor ingresa el nombre del cliente, la cédula y el monto del recibo.'
+        title: 'Faltan Campos Obligatorios',
+        message: `Completa antes de emitir: ${faltantes.join(', ')}.`
       });
       return;
     }
@@ -914,12 +919,12 @@ export default function ModuloRecibosHonorarios({
               type="button"
               onClick={() => setSubTab('emitir')}
               className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-2 whitespace-nowrap active:scale-95 ${subTab === 'emitir'
-                ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20 font-black'
+                ? 'bg-white text-blue-700 shadow-sm font-black'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
                 }`}
             >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Emitir Recibo</span>
+              <Receipt className="w-4 h-4 shrink-0" />
+              <span>Formulario de Recibo</span>
             </button>
 
             <button
@@ -1064,7 +1069,7 @@ export default function ModuloRecibosHonorarios({
                 </div>
               </div>
 
-              <form id="form-emitir-recibo" onSubmit={handleEmitirRecibo} className="space-y-6">
+              <form id="form-emitir-recibo" noValidate onSubmit={handleEmitirRecibo} className="space-y-6">
 
                 {/* SELECTOR DE TIPO DE RECIBO */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1489,7 +1494,7 @@ export default function ModuloRecibosHonorarios({
 
                   <button
                     type="submit"
-                    disabled={isSaving || (loading && !correlativoLoaded)}
+                    disabled={isSaving}
                     className="w-full sm:w-auto px-7 py-3.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm rounded-2xl shadow-md shadow-blue-600/20 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2.5"
                   >
                     {isSaving ? (
