@@ -2293,8 +2293,21 @@ export async function supabaseGetChatConversations(paramUser?: string): Promise<
       });
     }
 
-    // 4. Solo para Jefatura: adjuntar conversaciones históricas de personal dado de baja (p.ej. Carmen Luisa)
+    // 4. Solo para Jefatura: adjuntar conversaciones históricas de personal dado de baja real (p.ej. Carmen Luisa),
+    // omitiendo duplicados de usuarios que siguen activos en el directorio (p.ej. Luis Castillo duplicado).
     if (isBossU) {
+      const activeNamesNorm = contactsList.map(c => normalizeName(c.full_name));
+      const isDuplicateOfActiveUser = (u: string, f: string) => {
+        const combined = `${u} ${f}`.trim();
+        const words = combined.split(/\s+/).filter(w => w.length >= 5 && w !== 'luis' && w !== 'delgado');
+        return activeNamesNorm.some(activeName => {
+          if (u && (activeName === u || activeName.includes(u))) return true;
+          if (f && (activeName === f || activeName.includes(f))) return true;
+          const activeWords = activeName.split(/\s+/).filter(w => w.length >= 6 && w !== 'delgado');
+          return words.some(w => activeName.includes(w)) || activeWords.some(w => combined.includes(w));
+        });
+      };
+
       const archivedMap = new Map<string, { displayName: string; tokens: string[]; forceShow?: boolean }>();
       archivedMap.set('carmen', { displayName: 'Carmen Luisa', tokens: ['carmen'], forceShow: true });
 
@@ -2307,15 +2320,15 @@ export async function supabaseGetChatConversations(paramUser?: string): Promise<
           continue;
         }
         const key = dUser || dFull;
-        if (!key || key === 'contador') continue;
-        const firstTok = (dFull || dUser).split(/\s+/).find(t => t.length >= 3) || key;
+        if (!key || key === 'contador' || isDuplicateOfActiveUser(dUser, dFull)) continue;
         archivedMap.set(key, {
           displayName: d.fullName || d.username,
-          tokens: Array.from(new Set([dUser, dFull, firstTok].filter(Boolean)))
+          tokens: Array.from(new Set([dUser, dFull].filter(t => t && t !== 'luis')))
         });
       }
 
       for (const [archKey, archInfo] of archivedMap.entries()) {
+        if (archInfo.tokens.length === 0) continue;
         let relMsgs = allMsgs.filter((m: any) => {
           const a = normalizeName(m.sender_name);
           const r = normalizeName(m.recipient_name);
