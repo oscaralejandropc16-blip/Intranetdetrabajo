@@ -21,7 +21,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import SystemAlertModal, { type AlertType } from './common/SystemAlertModal';
 import LiveChatModule, { playNotificationSound } from './chat/LiveChatModule';
-import { normalizeSupervisorName, getServerDate, formatTime12h, parseDateAndTime, getUserDepartment, supabaseBootstrapEmployee, supabaseUploadFile } from '../lib/supabaseAdapter';
+import { normalizeSupervisorName, getServerDate, formatTime12h, parseDateAndTime, getUserDepartment, supabaseBootstrapEmployee, supabaseUploadFile, doesKantNotificationMatchUser, supabaseConfirmNotifRead } from '../lib/supabaseAdapter';
 import { ensureAttachedFilesUploaded } from '../lib/fileUploadUtils';
 import { cleanLocationForPdf } from '../lib/locationUtils';
 import { AppShell, type NavGroup } from './ui/AppShell';
@@ -288,8 +288,16 @@ export default function EmployeeDashboard() {
     }, []);
 
     const markFeedbackRead = (id: string | number) => {
+        const targetNotif = notifications.find(n => String(n.id) === String(id));
+        const confirmedAt = new Date().toISOString();
         localStorage.setItem(`rd_notif_read_${id}`, 'true');
-        setNotifications(prev => prev.map(n => String(n.id) === String(id) ? { ...n, read: true } : n));
+        localStorage.setItem(`rd_notif_confirmed_${id}`, confirmedAt);
+        setNotifications(prev => prev.map(n => String(n.id) === String(id) ? { ...n, read: true, confirmedAt: n.confirmedAt || confirmedAt } : n));
+        void supabaseConfirmNotifRead(
+            targetNotif?.cloudRowId,
+            id,
+            currentUserName || localStorage.getItem('rd_user_name') || 'Personal'
+        );
     };
 
     // Autoguardado (Local y Nube)
@@ -649,44 +657,40 @@ export default function EmployeeDashboard() {
                 }
             }
 
-            // 5. Notificaciones de Pago de Nómina para el Empleado (Local y Nube Supabase)
+            // 5. Notificaciones de Pago, Comunicados y Llamados de Atención para el Empleado (Nube prioritaria + respaldo Local)
             try {
-                const curUser = (localStorage.getItem('rd_user_name') || 'carmen').toLowerCase().trim();
+                const rawUser = localStorage.getItem('rd_user_name') || 'carmen';
+                const rawEmail = localStorage.getItem('rd_user_email') || '';
 
-                // 5.1 Cargar de memoria local
-                const notifsRaw = localStorage.getItem('rd_local_employee_notifications');
-                if (notifsRaw) {
-                    const list = JSON.parse(notifsRaw);
-                    if (Array.isArray(list)) {
-                        list.forEach((item: any) => {
-                            const target = (item.target_user || '').toLowerCase().trim();
-                            if (!target || target === curUser || curUser.includes(target) || target.includes(curUser) || (curUser.includes('oscar') && target.includes('oscar'))) {
-                                const notifId = item.id;
-                                const isRead = item.read || localStorage.getItem(`rd_notif_read_${notifId}`) === 'true';
-                                if (!allNotifs.some(n => String(n.id) === String(notifId))) {
-                                    allNotifs.unshift({
-                                        id: notifId,
-                                        type: 'pago',
-                                        title: item.title || '¡Pago de Nómina Realizado!',
-                                        message: item.message,
-                                        sender: item.sender || 'Jefatura (Román & Delgado)',
-                                        read: isRead,
-                                        date: item.date,
-                                        recibo_id: item.recibo_id,
-                                        montoVes: item.montoVes,
-                                        montoUsd: item.montoUsd,
-                                        referenciaPago: item.referenciaPago,
-                                        banco: item.banco,
-                                        comprobanteBase64: item.comprobanteBase64,
-                                        comprobanteUrl: item.comprobanteUrl
-                                    });
-                                }
-                            }
-                        });
-                    }
-                }
+                const appendUserNotif = (item: any, cloudRowId?: string | number) => {
+                    if (!item || !item.id) return;
+                    if (!doesKantNotificationMatchUser(item.target_user, item.target_email, rawUser, rawEmail)) return;
+                    const notifId = item.id;
+                    if (allNotifs.some(n => String(n.id) === String(notifId))) return;
+                    const isRead = Boolean(item.read) || localStorage.getItem(`rd_notif_read_${notifId}`) === 'true';
+                    const confirmedAt = item.confirmedAt || localStorage.getItem(`rd_notif_confirmed_${notifId}`) || undefined;
+                    allNotifs.unshift({
+                        id: notifId,
+                        cloudRowId,
+                        type: item.type || 'pago',
+                        title: item.title || '¡Pago de Nómina Realizado!',
+                        message: item.message,
+                        sender: item.sender || 'Jefatura (Román & Delgado)',
+                        read: isRead,
+                        confirmedAt,
+                        requiresAck: item.requiresAck,
+                        date: item.date,
+                        recibo_id: item.recibo_id,
+                        montoVes: item.montoVes,
+                        montoUsd: item.montoUsd,
+                        referenciaPago: item.referenciaPago,
+                        banco: item.banco,
+                        comprobanteBase64: item.comprobanteBase64,
+                        comprobanteUrl: item.comprobanteUrl
+                    });
+                };
 
-                // 5.2 Cargar notificaciones de pago desde la Nube Supabase (reutilizando preloaded si existe)
+                // 5.1 Cargar notificaciones desde la Nube Supabase primero (tiene cloudRowId y confirmación oficial)
                 const cloudNotifs = preloadedCloudNotifs !== undefined
                     ? preloadedCloudNotifs
                     : (await supabase
@@ -694,41 +698,25 @@ export default function EmployeeDashboard() {
                         .select('id, titulo, categoria, contenido, created_at')
                         .eq('categoria', 'notificacion_empleado')
                         .order('created_at', { ascending: false })
-                        .limit(5)).data;
+                        .limit(40)).data;
 
                 if (Array.isArray(cloudNotifs)) {
                     cloudNotifs.forEach((inv: any) => {
-                        if (inv.contenido) {
-                            try {
-                                const parsed = typeof inv.contenido === 'string' ? JSON.parse(inv.contenido) : inv.contenido;
-                                if (parsed && parsed.id) {
-                                    const target = (parsed.target_user || '').toLowerCase().trim();
-                                    if (!target || target === curUser || curUser.includes(target) || target.includes(curUser) || (curUser.includes('oscar') && target.includes('oscar'))) {
-                                        const notifId = parsed.id;
-                                        const isRead = parsed.read || localStorage.getItem(`rd_notif_read_${notifId}`) === 'true';
-                                        if (!allNotifs.some(n => String(n.id) === String(notifId))) {
-                                            allNotifs.unshift({
-                                                id: notifId,
-                                                type: 'pago',
-                                                title: parsed.title || '¡Pago de Nómina Realizado!',
-                                                message: parsed.message,
-                                                sender: parsed.sender || 'Jefatura (Román & Delgado)',
-                                                read: isRead,
-                                                date: parsed.date,
-                                                recibo_id: parsed.recibo_id,
-                                                montoVes: parsed.montoVes,
-                                                montoUsd: parsed.montoUsd,
-                                                referenciaPago: parsed.referenciaPago,
-                                                banco: parsed.banco,
-                                                comprobanteBase64: parsed.comprobanteBase64,
-                                                comprobanteUrl: parsed.comprobanteUrl
-                                            });
-                                        }
-                                    }
-                                }
-                            } catch (e) { }
-                        }
+                        if (!inv?.contenido) return;
+                        try {
+                            const parsed = typeof inv.contenido === 'string' ? JSON.parse(inv.contenido) : inv.contenido;
+                            appendUserNotif(parsed, inv.id);
+                        } catch (e) { }
                     });
+                }
+
+                // 5.2 Respaldo desde memoria local (solo si aún no está en allNotifs)
+                const notifsRaw = localStorage.getItem('rd_local_employee_notifications');
+                if (notifsRaw) {
+                    const list = JSON.parse(notifsRaw);
+                    if (Array.isArray(list)) {
+                        list.forEach((item: any) => appendUserNotif(item));
+                    }
                 }
             } catch (e) { }
 
@@ -1988,45 +1976,52 @@ export default function EmployeeDashboard() {
                 {/* BARRA DE DIVISAS, CLIMA Y RELOJ EN VIVO */}
                 <LiveStatusBar />
 
-                {/* BANNER INTELIGENTE DE NOTIFICACIÓN DE JEFATURA / PAGO DE NÓMINA */}
+                {/* BANNER INTELIGENTE DE LLAMADO DE ATENCIÓN / NOTIFICACIÓN DE JEFATURA / PAGO */}
                 {unreadFeedbacks.length > 0 && (() => {
-                    const topNotif = unreadFeedbacks[0];
+                    const topNotif =
+                        unreadFeedbacks.find(n => n.type === 'llamado_atencion') ||
+                        unreadFeedbacks[0];
                     const isPago = topNotif.type === 'pago';
+                    const isLlamado = topNotif.type === 'llamado_atencion';
 
                     return (
                         <div
-                            className={`bg-white text-slate-900 p-4 sm:p-4.5 rounded-2xl shadow-md shadow-blue-950/8 border border-l-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3.5 animate-in slide-in-from-top-1 ${isPago
-                                ? 'border-emerald-200 border-l-emerald-600 bg-gradient-to-r from-emerald-50/55 via-white to-white'
-                                : 'border-blue-200 border-l-[#1e3a8a]'
+                            className={`text-slate-900 p-4 sm:p-5 rounded-2xl shadow-md border border-l-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3.5 animate-in slide-in-from-top-1 ${isLlamado
+                                ? 'border-rose-300 border-l-rose-600 bg-gradient-to-r from-rose-50 via-amber-50/40 to-white shadow-rose-950/10'
+                                : isPago
+                                    ? 'border-emerald-200 border-l-emerald-600 bg-gradient-to-r from-emerald-50/55 via-white to-white shadow-blue-950/8'
+                                    : 'bg-white border-blue-200 border-l-[#1e3a8a] shadow-blue-950/8'
                                 }`}
                         >
-                            <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+                            <div className="flex items-start gap-3.5 min-w-0 flex-1">
                                 <div
-                                    className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm ${isPago
-                                        ? 'bg-gradient-to-br from-emerald-600 to-teal-600 shadow-emerald-600/20'
-                                        : 'bg-gradient-to-br from-[#172554] to-[#1d4ed8] shadow-blue-900/20'
+                                    className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm ${isLlamado
+                                        ? 'bg-gradient-to-br from-rose-700 to-red-600 shadow-rose-700/25'
+                                        : isPago
+                                            ? 'bg-gradient-to-br from-emerald-600 to-teal-600 shadow-emerald-600/20'
+                                            : 'bg-gradient-to-br from-[#172554] to-[#1d4ed8] shadow-blue-900/20'
                                         }`}
                                 >
-                                    {isPago ? <Wallet className="w-5 h-5" /> : <MessageSquare className="w-4 h-4" />}
+                                    {isLlamado ? <AlertCircle className="w-5 h-5" /> : isPago ? <Wallet className="w-5 h-5" /> : <MessageSquare className="w-4 h-4" />}
                                 </div>
-                                <div className="min-w-0 flex-1 space-y-1">
+                                <div className="min-w-0 flex-1 space-y-1.5">
                                     <div className="flex items-center gap-2 flex-wrap">
                                         <span
-                                            className={`px-2.5 py-0.5 text-white text-[10px] font-extrabold uppercase tracking-wider rounded-full shrink-0 ${isPago ? 'bg-emerald-600' : 'bg-[#1e3a8a]'
+                                            className={`px-2.5 py-0.5 text-white text-[10px] font-extrabold uppercase tracking-wider rounded-full shrink-0 ${isLlamado ? 'bg-rose-700' : isPago ? 'bg-emerald-600' : 'bg-[#1e3a8a]'
                                                 }`}
                                         >
-                                            {isPago ? 'Nómina Acreditada' : 'Instrucción'}
+                                            {isLlamado ? 'Llamado de Atención Oficial' : isPago ? 'Nómina Acreditada' : 'Comunicado / Instrucción'}
                                         </span>
                                         <span className="text-xs sm:text-sm font-extrabold text-slate-900 leading-snug">
                                             {topNotif.title}
                                         </span>
                                     </div>
-                                    <p className="text-xs text-slate-600 font-medium leading-relaxed line-clamp-2">
+                                    <p className={`text-xs font-medium leading-relaxed whitespace-pre-line ${isLlamado ? 'text-slate-800 max-h-48 overflow-y-auto pr-1 bg-white/80 p-3 rounded-xl border border-rose-200/80' : 'text-slate-600 line-clamp-3'}`}>
                                         {topNotif.message}
                                     </p>
                                 </div>
                             </div>
-                            <div className="flex items-center gap-2 shrink-0 self-end lg:self-center">
+                            <div className="flex flex-wrap items-center gap-2 shrink-0 self-end lg:self-center">
                                 {isPago && activeTab !== 'nomina' && (
                                     <button
                                         type="button"
@@ -2047,12 +2042,14 @@ export default function EmployeeDashboard() {
                                 <button
                                     type="button"
                                     onClick={() => markFeedbackRead(topNotif.id)}
-                                    className={`px-3.5 py-2 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap ${isPago
-                                        ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-600/20'
-                                        : 'bg-gradient-to-r from-[#1e3a8a] to-[#1d4ed8] hover:from-[#1d4ed8] hover:to-[#2563eb] shadow-blue-900/20'
+                                    className={`px-3.5 py-2 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap ${isLlamado
+                                        ? 'bg-gradient-to-r from-rose-700 to-red-600 hover:brightness-110 shadow-rose-700/20'
+                                        : isPago
+                                            ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-600/20'
+                                            : 'bg-gradient-to-r from-[#1e3a8a] to-[#1d4ed8] hover:from-[#1d4ed8] hover:to-[#2563eb] shadow-blue-900/20'
                                         }`}
                                 >
-                                    <CheckCircle2 className="w-3.5 h-3.5" /> Entendido
+                                    <CheckCircle2 className="w-3.5 h-3.5" /> {isLlamado ? 'Confirmar Lectura y Suscripción' : 'Entendido'}
                                 </button>
                             </div>
                         </div>
@@ -2463,6 +2460,7 @@ export default function EmployeeDashboard() {
                                 notifications={notifications}
                                 setNotifications={setNotifications}
                                 onNavigate={setActiveTab}
+                                onMarkAsRead={markFeedbackRead}
                             />
                         </div>
                     )}

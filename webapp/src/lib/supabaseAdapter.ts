@@ -4319,7 +4319,7 @@ export async function supabaseBootstrapAdmin(isSistemas = false, includeStatic =
       columns: 'id, titulo, categoria, contenido, created_at',
       filters: [{ type: 'eq', col: 'categoria', val: 'notificacion_empleado' }],
       order: [{ col: 'created_at', ascending: false }],
-      limit: 5,
+      limit: 40,
     });
   }
 
@@ -4406,7 +4406,7 @@ export async function supabaseBootstrapEmployee(userName: string): Promise<{
       columns: 'id, titulo, categoria, contenido, created_at',
       filters: [{ type: 'eq', col: 'categoria', val: 'notificacion_empleado' }],
       order: [{ col: 'created_at', ascending: false }],
-      limit: 5,
+      limit: 40,
     },
     {
       key: 'tareas',
@@ -4438,6 +4438,99 @@ export async function supabaseBootstrapEmployee(userName: string): Promise<{
     notifRows: Array.isArray(res.notifs?.data) ? res.notifs.data : [],
     tareasRows,
   };
+}
+
+export function doesKantNotificationMatchUser(
+  targetUser?: string | null,
+  targetEmail?: string | null,
+  loggedName?: string | null,
+  loggedEmail?: string | null
+): boolean {
+  const cleanTargetRaw = String(targetUser || '').trim();
+  const cleanTargetEmail = String(targetEmail || '').toLowerCase().trim();
+  const cleanLoggedEmail = String(loggedEmail || '').toLowerCase().trim();
+
+  if (!cleanTargetRaw && !cleanTargetEmail) return true;
+  if (cleanTargetEmail && cleanLoggedEmail && cleanTargetEmail === cleanLoggedEmail) {
+    return true;
+  }
+
+  const norm = (s: string) =>
+    String(s || '')
+      .replace(/\([^)]*\)/g, ' ')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const tNorm = norm(cleanTargetRaw);
+  const uNorm = norm(String(loggedName || ''));
+  if (!tNorm || !uNorm) return false;
+  if (tNorm === uNorm) return true;
+  if (uNorm.includes('oscar') && tNorm.includes('oscar')) return true;
+
+  const uTokens = uNorm.split(' ').filter((w) => w.length >= 2);
+  const tTokens = tNorm.split(' ').filter((w) => w.length >= 2);
+  if (uTokens.length === 0 || tTokens.length === 0) return false;
+
+  const uSet = new Set(uTokens);
+  const tSet = new Set(tTokens);
+
+  if (uTokens.length >= 2 && uTokens.every((w) => tSet.has(w))) return true;
+  if (tTokens.length >= 2 && tTokens.every((w) => uSet.has(w))) return true;
+
+  if (uTokens.length === 1 && uTokens[0].length >= 4 && tSet.has(uTokens[0])) return true;
+  if (tTokens.length === 1 && tTokens[0].length >= 4 && uSet.has(tTokens[0])) return true;
+
+  return false;
+}
+
+export async function supabaseConfirmNotifRead(
+  cloudRowId: string | number | undefined,
+  notifId: string | number,
+  confirmedBy: string
+): Promise<{ confirmedAt: string }> {
+  const fallbackIso = new Date().toISOString();
+  try {
+    localStorage.setItem(`rd_notif_read_${notifId}`, 'true');
+  } catch { }
+
+  if (!cloudRowId) {
+    return { confirmedAt: fallbackIso };
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('investigaciones_kant')
+      .select('id, contenido')
+      .eq('id', cloudRowId)
+      .limit(1);
+
+    if (!error && Array.isArray(data) && data[0]) {
+      const parsed = typeof data[0].contenido === 'string'
+        ? JSON.parse(data[0].contenido || '{}')
+        : (data[0].contenido || {});
+      const confirmedAt = parsed.confirmedAt || fallbackIso;
+      const updated = {
+        ...parsed,
+        read: true,
+        confirmedBy: parsed.confirmedBy || confirmedBy || parsed.target_user || 'Personal',
+        confirmedAt
+      };
+      await supabase
+        .from('investigaciones_kant')
+        .update({ contenido: JSON.stringify(updated) })
+        .eq('id', cloudRowId);
+      try {
+        localStorage.setItem(`rd_notif_confirmed_${notifId}`, confirmedAt);
+      } catch { }
+      return { confirmedAt };
+    }
+  } catch { }
+
+  return { confirmedAt: fallbackIso };
 }
 
 

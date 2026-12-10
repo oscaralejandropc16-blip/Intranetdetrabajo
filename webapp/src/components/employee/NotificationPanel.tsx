@@ -25,12 +25,15 @@ import { exportarReciboNominaPDF } from '../../lib/pdfExportNomina';
 
 export interface Notification {
   id: string | number;
+  cloudRowId?: string | number;
   post_id?: number | string;
   type: string;
   title: string;
   message: string;
   sender: string;
   read: boolean;
+  confirmedAt?: string;
+  requiresAck?: boolean;
   date?: string;
   detalles?: string[];
   recibo_id?: string;
@@ -52,9 +55,10 @@ interface NotificationPanelProps {
   notifications: Notification[];
   setNotifications: React.Dispatch<React.SetStateAction<Notification[]>>;
   onNavigate?: (tab: any) => void;
+  onMarkAsRead?: (id: string | number) => void;
 }
 
-export default function NotificationPanel({ notifications, setNotifications, onNavigate }: NotificationPanelProps) {
+export default function NotificationPanel({ notifications, setNotifications, onNavigate, onMarkAsRead }: NotificationPanelProps) {
   const [filterTab, setFilterTab] = useState<'unread' | 'read' | 'all'>('unread');
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -110,6 +114,10 @@ export default function NotificationPanel({ notifications, setNotifications, onN
   }, []);
 
   const handleMarkAsRead = (id: string | number) => {
+    if (onMarkAsRead) {
+      onMarkAsRead(id);
+      return;
+    }
     const newNotifs = notifications.map(n => {
       if (String(n.id) === String(id)) {
         localStorage.setItem(`rd_notif_read_${n.id}`, 'true');
@@ -153,8 +161,10 @@ export default function NotificationPanel({ notifications, setNotifications, onN
       // 2. Filtro por tipo
       if (typeFilter !== 'all') {
         if (typeFilter === 'changes' && n.type !== 'changes') return false;
+        if (typeFilter === 'llamado_atencion' && n.type !== 'llamado_atencion') return false;
         if (typeFilter === 'instruction' && n.type !== 'instruction') return false;
         if (typeFilter === 'feedback' && n.type !== 'feedback') return false;
+        if (typeFilter === 'pago' && n.type !== 'pago') return false;
       }
 
       // 3. Buscador por texto
@@ -192,11 +202,18 @@ export default function NotificationPanel({ notifications, setNotifications, onN
             Modificación Jefatura
           </span>
         );
+      case 'llamado_atencion':
+        return (
+          <span className="px-2.5 py-0.5 bg-rose-100 text-rose-900 text-[10px] font-black uppercase tracking-wider rounded-full border border-rose-300 flex items-center gap-1 shadow-2xs">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-pulse"></span>
+            Llamado de Atención Oficial
+          </span>
+        );
       case 'instruction':
         return (
           <span className="px-2.5 py-0.5 bg-indigo-100 text-indigo-900 text-[10px] font-black uppercase tracking-wider rounded-full border border-indigo-200 flex items-center gap-1">
             <span className="w-1.5 h-1.5 rounded-full bg-indigo-600"></span>
-            Instrucción de Tarea
+            Comunicado / Instrucción
           </span>
         );
       case 'pago':
@@ -294,9 +311,11 @@ export default function NotificationPanel({ notifications, setNotifications, onN
               className="bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-1.5 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none cursor-pointer shadow-xs"
             >
               <option value="all">Todas las Categorías</option>
+              <option value="llamado_atencion">Llamados de Atención</option>
+              <option value="instruction">Comunicados / Instrucciones</option>
+              <option value="pago">Pagos de Nómina</option>
               <option value="approval">Bitácoras Aprobadas</option>
               <option value="changes">Modificaciones de Jefatura</option>
-              <option value="instruction">Instrucciones de Tarea</option>
               <option value="feedback">Observaciones de Bitácora</option>
             </select>
 
@@ -392,8 +411,8 @@ export default function NotificationPanel({ notifications, setNotifications, onN
               <div
                 key={notif.id}
                 className={`border rounded-2xl p-4 sm:p-5 transition-all relative overflow-hidden group ${isUnread
-                    ? notif.type === 'changes'
-                      ? 'bg-rose-50/60 border-rose-200 shadow-xs'
+                    ? notif.type === 'llamado_atencion' || notif.type === 'changes'
+                      ? 'bg-rose-50/75 border-rose-300 shadow-xs'
                       : notif.type === 'instruction'
                         ? 'bg-indigo-50/70 border-indigo-200 shadow-xs'
                         : 'bg-blue-50/70 border-blue-200 shadow-xs'
@@ -407,8 +426,8 @@ export default function NotificationPanel({ notifications, setNotifications, onN
                     <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${isUnread
                         ? notif.type === 'approval' || notif.type === 'pago'
                           ? 'bg-emerald-600 text-white'
-                          : notif.type === 'changes'
-                            ? 'bg-rose-500 text-white'
+                          : notif.type === 'llamado_atencion' || notif.type === 'changes'
+                            ? 'bg-rose-600 text-white'
                             : notif.type === 'instruction'
                               ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white'
                               : 'bg-blue-600 text-white'
@@ -420,7 +439,7 @@ export default function NotificationPanel({ notifications, setNotifications, onN
                         <Wallet className="w-4 h-4 animate-bounce" />
                       ) : notif.type === 'changes' ? (
                         <Edit3 className="w-4 h-4" />
-                      ) : notif.type === 'instruction' ? (
+                      ) : notif.type === 'instruction' || notif.type === 'llamado_atencion' ? (
                         <AlertCircle className="w-4 h-4" />
                       ) : (
                         <MessageSquare className="w-4 h-4" />
@@ -569,9 +588,20 @@ export default function NotificationPanel({ notifications, setNotifications, onN
                           </ul>
                         </div>
                       ) : (
-                        <p className="text-xs leading-relaxed break-words font-medium text-slate-700 bg-white/70 p-2 rounded-lg border border-slate-200/50">
-                          "{notif.message}"
-                        </p>
+                        <div className="space-y-1.5">
+                          <p className="text-xs leading-relaxed break-words whitespace-pre-line font-medium text-slate-800 bg-white/85 p-3 rounded-xl border border-slate-200/70">
+                            {notif.message}
+                          </p>
+                          {notif.type === 'llamado_atencion' && notif.read && (
+                            <p className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>
+                                Lectura confirmada
+                                {notif.confirmedAt ? ` el ${new Date(notif.confirmedAt).toLocaleString('es-VE', { dateStyle: 'short', timeStyle: 'short' })}` : ''}
+                              </span>
+                            </p>
+                          )}
+                        </div>
                       )}
 
                       <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider pt-0.5">
@@ -601,11 +631,14 @@ export default function NotificationPanel({ notifications, setNotifications, onN
                       <button
                         type="button"
                         onClick={() => handleMarkAsRead(notif.id)}
-                        className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                        title="Marcar bitácora como atendida"
+                        className={`px-3.5 py-2 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${notif.type === 'llamado_atencion'
+                          ? 'bg-rose-700 hover:bg-rose-800 text-white'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                          }`}
+                        title={notif.type === 'llamado_atencion' ? 'Confirmar lectura y suscripción' : 'Marcar bitácora como atendida'}
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Leído</span>
+                        <CheckCircle2 className={`w-3.5 h-3.5 ${notif.type === 'llamado_atencion' ? 'text-white' : 'text-emerald-600'}`} />
+                        <span>{notif.type === 'llamado_atencion' ? 'Confirmar Lectura' : 'Leído'}</span>
                       </button>
                     ) : (
                       <button

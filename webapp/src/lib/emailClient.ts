@@ -236,8 +236,8 @@ export function buildReciboEmailPayload(recibo: ReciboNomina, hasCapture = false
       <div style="padding: 20px 22px; font-size: 13px; line-height: 1.55;">
         <p style="margin-top: 0;">Estimado(a) <strong>${escapeHtml(recibo.empleadoNombre)}</strong>,</p>
         <p>${hasCapture
-          ? 'Le informamos que se ha emitido su pago. Van <strong>adjuntos su recibo oficial en PDF y el capture bancario del pago</strong> en este correo.'
-          : 'Le informamos que se ha emitido su comprobante oficial de pago. El recibo firmado y sellado va <strong>adjunto en formato PDF</strong> en este correo.'}</p>
+      ? 'Le informamos que se ha emitido su pago. Van <strong>adjuntos su recibo oficial en PDF y el capture bancario del pago</strong> en este correo.'
+      : 'Le informamos que se ha emitido su comprobante oficial de pago. El recibo firmado y sellado va <strong>adjunto en formato PDF</strong> en este correo.'}</p>
         <table style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 12.5px;">
           <tr>
             <td style="padding: 8px 10px; border: 1px solid #e5e7eb; background: #f9fafb; color: #4b5563; width: 38%;">Concepto / Modalidad</td>
@@ -333,10 +333,12 @@ export function buildComunicadoEmailPayload(params: {
   subject: string;
   bodyText: string;
   senderName?: string;
+  kind?: 'comunicado' | 'llamado_atencion';
 }) {
   const cleanSubject = String(params.subject || '').trim();
   const rawBody = String(params.bodyText || '').trim();
   const firmaSender = String(params.senderName || 'Jefatura y Administración').trim();
+  const isLlamado = params.kind === 'llamado_atencion';
 
   const paragraphsHtml = rawBody
     .split(/\n{2,}/)
@@ -348,7 +350,7 @@ export function buildComunicadoEmailPayload(params: {
 
   const text = [
     'ROMÁN & DELGADO C.A. — ASESORES JURÍDICOS',
-    `COMUNICADO OFICIAL: ${cleanSubject}`,
+    `${isLlamado ? 'LLAMADO DE ATENCIÓN OFICIAL' : 'COMUNICADO OFICIAL'}: ${cleanSubject}`,
     '',
     rawBody,
     '',
@@ -356,11 +358,18 @@ export function buildComunicadoEmailPayload(params: {
     `${firmaSender} • Román & Delgado C.A.`
   ].join('\n');
 
+  const headerBg = isLlamado ? '#991b1b' : '#172554';
+  const headerBorder = isLlamado ? '#dc2626' : '#1d4ed8';
+  const headerSubColor = isLlamado ? '#fecaca' : '#bfdbfe';
+  const headerEyebrow = isLlamado
+    ? 'Román & Delgado C.A. • LLAMADO DE ATENCIÓN OFICIAL'
+    : 'Román & Delgado C.A. • Asesores Jurídicos';
+
   const html = `
-    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 620px; margin: 0 auto; color: #111827; border: 1px solid #d1d5db; border-radius: 12px; overflow: hidden; background: #ffffff;">
-      <div style="background: #172554; color: #ffffff; padding: 20px 24px; border-bottom: 3px solid #1d4ed8;">
-        <div style="font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: #bfdbfe; font-weight: bold;">
-          Román &amp; Delgado C.A. • Asesores Jurídicos
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 620px; margin: 0 auto; color: #111827; border: 1px solid ${isLlamado ? '#fca5a5' : '#d1d5db'}; border-radius: 12px; overflow: hidden; background: #ffffff;">
+      <div style="background: ${headerBg}; color: #ffffff; padding: 20px 24px; border-bottom: 3px solid ${headerBorder};">
+        <div style="font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: ${headerSubColor}; font-weight: bold;">
+          ${headerEyebrow}
         </div>
         <h2 style="margin: 6px 0 0; font-size: 17px; line-height: 1.35; color: #ffffff;">
           ${escapeHtml(cleanSubject)}
@@ -384,6 +393,7 @@ export async function enviarComunicadoPorCorreo(params: {
   subject: string;
   bodyText: string;
   senderName?: string;
+  kind?: 'comunicado' | 'llamado_atencion';
 }): Promise<SendComunicadoEmailResult> {
   try {
     const { subject, text, html } = buildComunicadoEmailPayload(params);

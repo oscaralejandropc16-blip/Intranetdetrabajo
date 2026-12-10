@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import DOMPurify from 'dompurify';
-import { Check, Loader2, Mail, RefreshCw, Save, Send, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bell, Check, Eye, Loader2, Mail, RefreshCw, Save, Send, Trash2 } from 'lucide-react';
 import {
   supabaseGetPlantillaNomina,
   supabaseGetSystemUsers,
@@ -9,6 +9,9 @@ import {
 import { supabase } from '../../lib/supabase';
 import { buildComunicadoEmailPayload, enviarComunicadoPorCorreo } from '../../lib/emailClient';
 import type { PlantillaEmpleadoNomina } from '../../types/nomina';
+
+type MessageKind = 'comunicado' | 'llamado_atencion';
+type DeliveryChannel = 'email_and_kant' | 'only_kant';
 
 interface ModuloComunicadosCorreoProps {
   currentBossName: string;
@@ -29,6 +32,8 @@ interface RecipientItem {
 interface SentCircularRecord {
   id: string;
   dbId?: string;
+  kind?: MessageKind;
+  deliveryChannel?: DeliveryChannel;
   subject: string;
   bodyText: string;
   recipients: string[];
@@ -39,9 +44,22 @@ interface SentCircularRecord {
   sentAt: string;
 }
 
-const PLANTILLAS_CIRCULAR = [
+interface KantAckItem {
+  targetUser: string;
+  read: boolean;
+  confirmedAt?: string;
+}
+
+const PLANTILLAS_CIRCULAR: Array<{
+  id: string;
+  kind: MessageKind;
+  label: string;
+  subject: string;
+  body: string;
+}> = [
   {
     id: 'asueto_decembrino',
+    kind: 'comunicado',
     label: 'Asueto Decembrino 2026–2027',
     subject: 'COMUNICADO OFICIAL: Guardias y Reanudación de Labores (Asueto Decembrino 2026–2027)',
     body: [
@@ -55,7 +73,27 @@ const PLANTILLAS_CIRCULAR = [
     ].join('\n')
   },
   {
+    id: 'llamado_oficina_piso8',
+    kind: 'llamado_atencion',
+    label: 'Llamado de Atención (Oficina Piso 8 / KANT)',
+    subject: 'LLAMADO DE ATENCIÓN OFICIAL: Uso Obligatorio de KANT, Manual Operativo y Seguridad Eléctrica (Piso 8)',
+    body: [
+      'Estimado equipo (Héctor Ramos, Luis Alejandro Castillo García y Mariela Isabel):',
+      '',
+      'Por instrucciones expresas de la Jefatura (Víctor Román y Luis Delgado), se emite el presente LLAMADO DE ATENCIÓN OFICIAL de estricto cumplimiento:',
+      '',
+      '1. Uso Obligatorio del Sistema KANT: Se ratifica la obligatoriedad del uso continuo y oportuno de la plataforma KANT para el registro de jornada, actuaciones y seguimiento operativo del despacho.',
+      '',
+      '2. Lectura y Suscripción del Manual de Operatividad: Se exige la lectura íntegra y formal suscripción del Manual de Operatividad de la oficina del Piso 8, C.C. Multicentro Paseo El Parral.',
+      '',
+      '3. Seguridad Eléctrica (Equipos y Luces Navideñas): Queda terminantemente prohibido dejar equipos conectados o luces navideñas encendidas al retirarse de la oficina, so pena de ocasionar un evento irregular que afecte el espacio físico propiedad de Víctor Román y Luis Delgado, así como al Centro Comercial Multicentro Paseo El Parral, donde además el Dr. Víctor Román se desempeña como Presidente de la Junta Directiva de Condominio.',
+      '',
+      'Agradecemos confirmar la lectura de este llamado directamente en su usuario de la plataforma KANT y cumplir de inmediato con lo dispuesto.'
+    ].join('\n')
+  },
+  {
     id: 'reunion',
+    kind: 'comunicado',
     label: 'Convocatoria / Reunión',
     subject: 'CONVOCATORIA: Reunión de Coordinación Operativa • Román & Delgado',
     body: [
@@ -70,6 +108,7 @@ const PLANTILLAS_CIRCULAR = [
   },
   {
     id: 'blanco',
+    kind: 'comunicado',
     label: 'En Blanco',
     subject: '',
     body: ''
@@ -136,6 +175,8 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
   const [saveEmailFeedback, setSaveEmailFeedback] = useState<string>('');
 
   const [activeTemplateId, setActiveTemplateId] = useState<string>('asueto_decembrino');
+  const [messageKind, setMessageKind] = useState<MessageKind>('comunicado');
+  const [deliveryChannel, setDeliveryChannel] = useState<DeliveryChannel>('email_and_kant');
   const [subject, setSubject] = useState<string>(PLANTILLAS_CIRCULAR[0].subject);
   const [bodyText, setBodyText] = useState<string>(PLANTILLAS_CIRCULAR[0].body);
   const [editorMode, setEditorMode] = useState<'edit' | 'preview'>('edit');
@@ -146,6 +187,7 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
   const [sendFeedback, setSendFeedback] = useState<{ type: 'success' | 'warning' | 'error'; title: string; message: string } | null>(null);
 
   const [sentHistory, setSentHistory] = useState<SentCircularRecord[]>([]);
+  const [ackMap, setAckMap] = useState<Record<string, { loading: boolean; items: KantAckItem[] }>>({});
 
   const loadDirectoryAndHistory = async () => {
     setIsLoadingTeam(true);
@@ -236,7 +278,7 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
             if (parsed && parsed.subject) {
               parsedHist.push({ ...parsed, dbId: row.id });
             }
-          } catch {}
+          } catch { }
         }
         setSentHistory(parsedHist);
       }
@@ -289,8 +331,21 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
   }, [recipients, extraEmailsParsed]);
 
   const previewHtml = useMemo(
-    () => DOMPurify.sanitize(buildComunicadoEmailPayload({ subject: subject || '(Sin asunto)', bodyText, senderName: currentBossName }).html),
-    [subject, bodyText, currentBossName]
+    () =>
+      DOMPurify.sanitize(
+        buildComunicadoEmailPayload({
+          subject: subject || '(Sin asunto)',
+          bodyText,
+          senderName: currentBossName,
+          kind: messageKind
+        }).html
+      ),
+    [subject, bodyText, currentBossName, messageKind]
+  );
+
+  const selectedKantPeople = useMemo(
+    () => recipients.filter((r) => r.selected && !r.isJefatura),
+    [recipients]
   );
 
   const handleToggleRecipient = (id: string) => {
@@ -302,10 +357,10 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
       prev.map((r) =>
         r.id === id
           ? {
-              ...r,
-              email: nextEmail,
-              selected: EMAIL_VALID_RE.test(nextEmail.trim()) ? true : r.selected
-            }
+            ...r,
+            email: nextEmail,
+            selected: EMAIL_VALID_RE.test(nextEmail.trim()) ? true : r.selected
+          }
           : r
       )
     );
@@ -362,14 +417,63 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
     const found = PLANTILLAS_CIRCULAR.find((t) => t.id === tplId);
     if (!found) return;
     setActiveTemplateId(found.id);
+    setMessageKind(found.kind);
     setSubject(found.subject);
     setBodyText(found.body);
     setSendFeedback(null);
   };
 
-  const publishKantBellNotifications = async (selectedPeople: RecipientItem[], circularId: string) => {
-    if (selectedPeople.length === 0) return;
+  const handleLoadKantAckStatus = async (circularId: string) => {
+    setAckMap((prev) => ({
+      ...prev,
+      [circularId]: { loading: true, items: prev[circularId]?.items || [] }
+    }));
+    try {
+      const { data, error } = await supabase
+        .from('investigaciones_kant')
+        .select('contenido, created_at')
+        .eq('categoria', 'notificacion_empleado')
+        .ilike('titulo', `%${circularId}%`);
+
+      const items: KantAckItem[] = [];
+      if (!error && Array.isArray(data)) {
+        for (const row of data) {
+          try {
+            const parsed = typeof row.contenido === 'string' ? JSON.parse(row.contenido) : row.contenido;
+            if (parsed && parsed.target_user) {
+              items.push({
+                targetUser: parsed.target_user,
+                read: Boolean(parsed.read),
+                confirmedAt: parsed.confirmedAt
+              });
+            }
+          } catch { }
+        }
+      }
+      setAckMap((prev) => ({
+        ...prev,
+        [circularId]: {
+          loading: false,
+          items: items.sort((a, b) => a.targetUser.localeCompare(b.targetUser, 'es'))
+        }
+      }));
+    } catch {
+      setAckMap((prev) => ({
+        ...prev,
+        [circularId]: { loading: false, items: [] }
+      }));
+    }
+  };
+
+  const publishKantBellNotifications = async (
+    selectedPeople: RecipientItem[],
+    circularId: string,
+    kind: MessageKind
+  ): Promise<number> => {
+    if (selectedPeople.length === 0) return 0;
     const todayStr = new Date().toISOString().split('T')[0];
+    const isLlamado = kind === 'llamado_atencion';
+    let delivered = 0;
 
     try {
       const localRaw = localStorage.getItem('rd_local_employee_notifications') || '[]';
@@ -379,8 +483,11 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
         if (person.isJefatura) continue;
         const notifItem = {
           id: `notif_circ_${circularId}_${person.id}`,
-          type: 'instruction',
+          type: isLlamado ? 'llamado_atencion' : 'instruction',
+          requiresAck: isLlamado,
+          circularId,
           target_user: person.nombre,
+          target_email: (person.email || '').trim().toLowerCase(),
           title: subject.trim(),
           message: bodyText.trim(),
           sender: currentBossName || 'Jefatura (Román & Delgado)',
@@ -389,17 +496,25 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
         };
         localNotifs.unshift(notifItem);
 
-        await supabase.from('investigaciones_kant').insert({
-          titulo: `NOTIF-CIRC-${circularId}-${person.nombre}`,
+        const { error: insertErr } = await supabase.from('investigaciones_kant').insert({
+          titulo: `NOTIF-${isLlamado ? 'LLAMADO' : 'CIRC'}-${circularId}-${person.nombre}`,
           categoria: 'notificacion_empleado',
           autor: currentBossName || 'Jefatura',
           contenido: JSON.stringify(notifItem),
-          tags: [person.nombre.toLowerCase(), 'comunicado_oficial', circularId]
+          tags: [
+            person.nombre.toLowerCase(),
+            isLlamado ? 'llamado_atencion' : 'comunicado_oficial',
+            circularId
+          ]
         });
+        if (!insertErr) {
+          delivered += 1;
+        }
       }
 
       localStorage.setItem('rd_local_employee_notifications', JSON.stringify(localNotifs.slice(0, 120)));
-    } catch {}
+    } catch { }
+    return delivered;
   };
 
   const handleSendCircular = async (e: React.FormEvent) => {
@@ -407,14 +522,18 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
     setSendFeedback(null);
 
     if (!subject.trim()) {
-      setSendFeedback({ type: 'error', title: 'Falta el asunto', message: 'Escribe el asunto del comunicado antes de enviar.' });
+      setSendFeedback({ type: 'error', title: 'Falta el asunto', message: 'Escribe el asunto antes de enviar.' });
       return;
     }
     if (!bodyText.trim()) {
-      setSendFeedback({ type: 'error', title: 'Mensaje vacío', message: 'Escribe el texto del comunicado oficial.' });
+      setSendFeedback({ type: 'error', title: 'Mensaje vacío', message: 'Escribe el texto completo antes de enviar.' });
       return;
     }
-    if (invalidExtraEmails.length > 0) {
+
+    const willSendEmail = deliveryChannel === 'email_and_kant';
+    const willSendKant = deliveryChannel === 'only_kant' || notifyInKantBell;
+
+    if (willSendEmail && invalidExtraEmails.length > 0) {
       setSendFeedback({
         type: 'error',
         title: 'Correo adicional inválido',
@@ -422,11 +541,19 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
       });
       return;
     }
-    if (selectedTargetEmails.length === 0) {
+    if (willSendEmail && selectedTargetEmails.length === 0) {
       setSendFeedback({
         type: 'error',
         title: 'Sin destinatarios válidos',
-        message: 'Marca al menos un trabajador con correo válido o agrega un correo externo.'
+        message: 'Marca al menos un trabajador con correo válido o cambia el canal a "Solo Usuario en KANT".'
+      });
+      return;
+    }
+    if (!willSendEmail && selectedKantPeople.length === 0) {
+      setSendFeedback({
+        type: 'error',
+        title: 'Sin usuarios seleccionados',
+        message: 'Marca al menos un trabajador de la lista para enviarle la notificación en su usuario de KANT.'
       });
       return;
     }
@@ -437,41 +564,58 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
         await persistEmailsToNomina();
       }
 
-      const res = await enviarComunicadoPorCorreo({
-        recipients: selectedTargetEmails,
-        subject: subject.trim(),
-        bodyText: bodyText.trim(),
-        senderName: currentBossName || 'Jefatura — Román & Delgado'
-      });
+      let sentEmails: string[] = [];
+      let failedEmails: Array<{ email: string; message: string }> = [];
+      let fromAddr = 'asistente@romanydelgado.com';
+      let providerUsed: string | undefined;
 
-      if (!res.ok) {
-        setSendFeedback({
-          type: res.errorCode === 'EMAIL_NOT_CONFIGURED' ? 'warning' : 'error',
-          title:
-            res.errorCode === 'EMAIL_NOT_CONFIGURED'
-              ? 'Falta configurar SMTP / Resend en Vercel'
-              : 'No se pudo enviar el comunicado',
-          message: res.errorMessage || 'Ocurrió un error al enviar los correos.'
+      if (willSendEmail) {
+        const res = await enviarComunicadoPorCorreo({
+          recipients: selectedTargetEmails,
+          subject: subject.trim(),
+          bodyText: bodyText.trim(),
+          senderName: currentBossName || 'Jefatura — Román & Delgado',
+          kind: messageKind
         });
-        return;
+
+        if (!res.ok) {
+          setSendFeedback({
+            type: res.errorCode === 'EMAIL_NOT_CONFIGURED' ? 'warning' : 'error',
+            title:
+              res.errorCode === 'EMAIL_NOT_CONFIGURED'
+                ? 'Falta configurar SMTP / Resend en Vercel'
+                : 'No se pudo enviar el correo',
+            message: res.errorMessage || 'Ocurrió un error al enviar los correos.'
+          });
+          return;
+        }
+        sentEmails = res.sent;
+        failedEmails = res.failed;
+        fromAddr = res.from || fromAddr;
+        providerUsed = res.provider;
       }
 
       const circularId = `circ_${Date.now()}`;
-      const selectedPeople = recipients.filter((r) => r.selected && EMAIL_VALID_RE.test(r.email.trim()));
+      const selectedPeopleForKant = willSendEmail
+        ? recipients.filter((r) => r.selected && !r.isJefatura)
+        : selectedKantPeople;
 
-      if (notifyInKantBell) {
-        await publishKantBellNotifications(selectedPeople, circularId);
+      let kantDelivered = 0;
+      if (willSendKant) {
+        kantDelivered = await publishKantBellNotifications(selectedPeopleForKant, circularId, messageKind);
       }
 
       const record: SentCircularRecord = {
         id: circularId,
+        kind: messageKind,
+        deliveryChannel,
         subject: subject.trim(),
         bodyText: bodyText.trim(),
-        recipients: res.sent,
-        recipientNames: selectedPeople.map((p) => p.nombre),
+        recipients: willSendEmail ? sentEmails : selectedPeopleForKant.map((p) => p.nombre),
+        recipientNames: selectedPeopleForKant.map((p) => p.nombre),
         senderName: currentBossName || 'Jefatura',
-        fromAddress: res.from,
-        provider: res.provider,
+        fromAddress: willSendEmail ? fromAddr : undefined,
+        provider: providerUsed,
         sentAt: new Date().toLocaleString('es-VE')
       };
 
@@ -479,38 +623,48 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
         const inserted = await supabase
           .from('investigaciones_kant')
           .insert({
-            titulo: `CIRCULAR-${circularId}-${subject.trim().slice(0, 60)}`,
+            titulo: `${messageKind === 'llamado_atencion' ? 'LLAMADO' : 'CIRCULAR'}-${circularId}-${subject.trim().slice(0, 60)}`,
             categoria: 'comunicado_oficial',
             autor: currentBossName || 'Jefatura',
             contenido: JSON.stringify(record),
-            tags: ['comunicado_oficial']
+            tags: ['comunicado_oficial', messageKind]
           })
           .select('id');
         if (inserted?.data?.[0]?.id) {
           record.dbId = inserted.data[0].id;
         }
-      } catch {}
+      } catch { }
 
       setSentHistory((prev) => [record, ...prev]);
 
       const partialWarn =
-        res.failed.length > 0
-          ? ` No se pudo entregar a ${res.failed.length}: ${res.failed.map((f) => `${f.email} (${f.message})`).join(', ')}.`
+        failedEmails.length > 0
+          ? ` No se pudo entregar a ${failedEmails.length}: ${failedEmails.map((f) => `${f.email} (${f.message})`).join(', ')}.`
           : '';
 
       // Reiniciar formulario y destinatarios tras enviar para evitar doble envío accidental
       setRecipients((prev) => prev.map((r) => ({ ...r, selected: false })));
       setExtraEmailsRaw('');
       setActiveTemplateId('blanco');
+      setMessageKind('comunicado');
       setSubject('');
       setBodyText('');
       setEditorMode('edit');
 
-      setSendFeedback({
-        type: res.failed.length > 0 ? 'warning' : 'success',
-        title: `Comunicado enviado a ${res.sent.length} correo(s)`,
-        message: `Enviado desde ${res.from || 'asistente@romanydelgado.com'} a: ${res.sent.join(', ')}.${notifyInKantBell ? ' También publicado en la campanita de KANT.' : ''}${partialWarn} El formulario se reinició automáticamente; puedes recuperarlo abajo en Historial si necesitas reutilizarlo.`
-      });
+      const kindLabel = messageKind === 'llamado_atencion' ? 'Llamado de atención' : 'Comunicado';
+      if (!willSendEmail) {
+        setSendFeedback({
+          type: 'success',
+          title: `${kindLabel} enviado en KANT a ${kantDelivered || selectedPeopleForKant.length} usuario(s)`,
+          message: `Publicado en el portal KANT de: ${selectedPeopleForKant.map((p) => p.nombre).join(', ')}. Verán la alerta al iniciar sesión y podrás revisar quién confirmó su lectura en el Historial inferior.`
+        });
+      } else {
+        setSendFeedback({
+          type: failedEmails.length > 0 ? 'warning' : 'success',
+          title: `${kindLabel} enviado a ${sentEmails.length} correo(s)`,
+          message: `Enviado desde ${fromAddr} a: ${sentEmails.join(', ')}.${willSendKant ? ` También enviado al usuario KANT de ${selectedPeopleForKant.length} trabajador(es).` : ''}${partialWarn}`
+        });
+      }
     } finally {
       setIsSending(false);
     }
@@ -521,19 +675,18 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
     if (item.dbId) {
       try {
         await supabase.from('investigaciones_kant').delete().eq('id', item.dbId);
-      } catch {}
+      } catch { }
     }
   };
 
   const feedbackBanner = sendFeedback ? (
     <div
-      className={`p-3.5 rounded-2xl border text-xs space-y-1 ${
-        sendFeedback.type === 'success'
-          ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-          : sendFeedback.type === 'warning'
-            ? 'bg-amber-50 border-amber-200 text-amber-950'
-            : 'bg-rose-50 border-rose-200 text-rose-950'
-      }`}
+      className={`p-3.5 rounded-2xl border text-xs space-y-1 ${sendFeedback.type === 'success'
+        ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+        : sendFeedback.type === 'warning'
+          ? 'bg-amber-50 border-amber-200 text-amber-950'
+          : 'bg-rose-50 border-rose-200 text-rose-950'
+        }`}
     >
       <strong className="block font-black">{sendFeedback.title}</strong>
       <p className="leading-relaxed break-words">{sendFeedback.message}</p>
@@ -576,7 +729,7 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
-                1. Destinatarios ({selectedTargetEmails.length} seleccionado{selectedTargetEmails.length === 1 ? '' : 's'})
+                1. Destinatarios ({deliveryChannel === 'only_kant' ? selectedKantPeople.length : selectedTargetEmails.length} seleccionado{(deliveryChannel === 'only_kant' ? selectedKantPeople.length : selectedTargetEmails.length) === 1 ? '' : 's'})
               </h3>
               <p className="text-[11px] text-slate-500">
                 Puedes corregir o completar cualquier correo directo aquí.
@@ -638,11 +791,10 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
                 return (
                   <div
                     key={person.id}
-                    className={`p-3 rounded-2xl border transition-colors space-y-2 ${
-                      person.selected && emailValid
-                        ? 'bg-blue-50/40 border-blue-200'
-                        : 'bg-slate-50/60 border-slate-200/80'
-                    }`}
+                    className={`p-3 rounded-2xl border transition-colors space-y-2 ${person.selected && emailValid
+                      ? 'bg-blue-50/40 border-blue-200'
+                      : 'bg-slate-50/60 border-slate-200/80'
+                      }`}
                   >
                     <label className="flex items-start gap-2.5 cursor-pointer select-none">
                       <input
@@ -669,11 +821,10 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
                       value={person.email}
                       onChange={(e) => handleEmailChange(person.id, e.target.value)}
                       placeholder="correo@ejemplo.com"
-                      className={`w-full px-3 py-1.5 rounded-xl border text-xs font-medium focus:outline-none ${
-                        person.email && !emailValid
-                          ? 'border-rose-300 bg-rose-50 text-rose-800 focus:border-rose-500'
-                          : 'border-slate-200 bg-white text-slate-800 focus:border-blue-500'
-                      }`}
+                      className={`w-full px-3 py-1.5 rounded-xl border text-xs font-medium focus:outline-none ${person.email && !emailValid
+                        ? 'border-rose-300 bg-rose-50 text-rose-800 focus:border-rose-500'
+                        : 'border-slate-200 bg-white text-slate-800 focus:border-blue-500'
+                        }`}
                     />
                   </div>
                 );
@@ -724,22 +875,45 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
                 <button
                   type="button"
                   onClick={() => setEditorMode('edit')}
-                  className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
-                    editorMode === 'edit' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600'
-                  }`}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer ${editorMode === 'edit' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600'
+                    }`}
                 >
                   Editar Texto
                 </button>
                 <button
                   type="button"
                   onClick={() => setEditorMode('preview')}
-                  className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
-                    editorMode === 'preview' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600'
-                  }`}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer ${editorMode === 'preview' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600'
+                    }`}
                 >
                   Vista Previa Correo
                 </button>
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="text-[11px] font-bold text-slate-400">Clasificación:</span>
+              <button
+                type="button"
+                onClick={() => setMessageKind('comunicado')}
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${messageKind === 'comunicado'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+              >
+                Comunicado / Circular
+              </button>
+              <button
+                type="button"
+                onClick={() => setMessageKind('llamado_atencion')}
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${messageKind === 'llamado_atencion'
+                  ? 'bg-rose-700 text-white border-rose-700 shadow-xs'
+                  : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
+                  }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Llamado de Atención Oficial</span>
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -749,17 +923,29 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
                   key={tpl.id}
                   type="button"
                   onClick={() => handleApplyTemplate(tpl.id)}
-                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
-                    activeTemplateId === tpl.id
-                      ? 'bg-blue-700 text-white border-blue-700'
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${activeTemplateId === tpl.id
+                    ? tpl.kind === 'llamado_atencion'
+                      ? 'bg-rose-700 text-white border-rose-700'
+                      : 'bg-blue-700 text-white border-blue-700'
+                    : tpl.kind === 'llamado_atencion'
+                      ? 'bg-rose-50/70 text-rose-800 border-rose-200 hover:bg-rose-100'
                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                  }`}
+                    }`}
                 >
                   {tpl.label}
                 </button>
               ))}
             </div>
           </div>
+
+          {messageKind === 'llamado_atencion' && (
+            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-[11px] text-rose-900 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span>
+                Se enviará como <strong>Llamado de Atención Oficial</strong>: aparecerá destacado en rojo al personal al entrar a su usuario de <strong>KANT</strong> y registrará la fecha en que presionen <strong>Confirmar Lectura y Suscripción</strong>.
+              </span>
+            </div>
+          )}
 
           {editorMode === 'edit' ? (
             <div className="space-y-3">
@@ -794,32 +980,76 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
             </div>
           )}
 
-          <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer select-none pt-1">
-            <input
-              type="checkbox"
-              checked={notifyInKantBell}
-              onChange={(e) => setNotifyInKantBell(e.target.checked)}
-              className="w-4 h-4 rounded border-slate-300 text-blue-600"
-            />
-            <span>También publicar aviso en la campanita de notificaciones dentro de KANT</span>
-          </label>
+          <div className="space-y-2 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDeliveryChannel('email_and_kant');
+                  setNotifyInKantBell(true);
+                }}
+                className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${deliveryChannel === 'email_and_kant'
+                  ? 'bg-blue-50 border-blue-300 text-blue-950 font-bold'
+                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+              >
+                <span className="block font-black">Correo + Usuario KANT</span>
+                <span className="text-[11px] font-normal text-slate-500">Envía al Gmail y alerta dentro de KANT</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDeliveryChannel('only_kant')}
+                className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${deliveryChannel === 'only_kant'
+                  ? 'bg-indigo-50 border-indigo-300 text-indigo-950 font-bold'
+                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+              >
+                <span className="block font-black">Solo Usuario en KANT</span>
+                <span className="text-[11px] font-normal text-slate-500">Llega directo a la sesión KANT del personal</span>
+              </button>
+            </div>
+
+            {deliveryChannel === 'email_and_kant' && (
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={notifyInKantBell}
+                  onChange={(e) => setNotifyInKantBell(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-blue-600"
+                />
+                <span>También publicar aviso en el usuario de cada trabajador dentro de KANT</span>
+              </label>
+            )}
+          </div>
 
           {feedbackBanner}
 
-          <button
-            type="submit"
-            disabled={isSending || selectedTargetEmails.length === 0 || !subject.trim() || !bodyText.trim()}
-            className="w-full min-h-[46px] py-3.5 px-5 bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-2xl font-black text-xs sm:text-sm shadow-lg shadow-blue-900/20 flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
-          >
-            {isSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-            <span>
-              {isSending
-                ? `Enviando a ${selectedTargetEmails.length} correo(s)...`
-                : selectedTargetEmails.length === 0 || !subject.trim() || !bodyText.trim()
-                  ? 'Selecciona destinatarios y redacta el comunicado para enviar'
-                  : `Enviar Comunicado a ${selectedTargetEmails.length} Correo${selectedTargetEmails.length === 1 ? '' : 's'}`}
-            </span>
-          </button>
+          {(() => {
+            const countTarget = deliveryChannel === 'only_kant' ? selectedKantPeople.length : selectedTargetEmails.length;
+            const isDisabled = isSending || countTarget === 0 || !subject.trim() || !bodyText.trim();
+            return (
+              <button
+                type="submit"
+                disabled={isDisabled}
+                className={`w-full min-h-[46px] py-3.5 px-5 text-white rounded-2xl font-black text-xs sm:text-sm shadow-lg flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed ${messageKind === 'llamado_atencion'
+                  ? 'bg-gradient-to-r from-rose-700 via-red-700 to-rose-600 hover:brightness-110 shadow-rose-900/20'
+                  : 'bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] hover:brightness-110 shadow-blue-900/20'
+                  }`}
+              >
+                {isSending ? <Loader2 className="w-4 h-4 animate-spin" /> : deliveryChannel === 'only_kant' ? <Bell className="w-4 h-4" /> : <Send className="w-4 h-4" />}
+                <span>
+                  {isSending
+                    ? `Enviando a ${countTarget} destinatario(s)...`
+                    : isDisabled
+                      ? 'Selecciona destinatarios y redacta el mensaje para enviar'
+                      : deliveryChannel === 'only_kant'
+                        ? `Enviar ${messageKind === 'llamado_atencion' ? 'Llamado de Atención' : 'Aviso'} en KANT a ${countTarget} Usuario${countTarget === 1 ? '' : 's'}`
+                        : `Enviar ${messageKind === 'llamado_atencion' ? 'Llamado de Atención' : 'Comunicado'} a ${countTarget} Destinatario${countTarget === 1 ? '' : 's'}`}
+                </span>
+              </button>
+            );
+          })()}
         </div>
       </form>
 
@@ -840,49 +1070,97 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
           </div>
         ) : (
           <div className="space-y-3">
-            {sentHistory.map((item) => (
+            {sentHistory.map((item) => {
+              const ackState = ackMap[item.id];
+              return (
               <div
                 key={item.id}
-                className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+                className={`rounded-2xl border p-4 flex flex-col gap-3 ${item.kind === 'llamado_atencion' ? 'border-rose-200 bg-rose-50/40' : 'border-slate-200 bg-slate-50/70'}`}
               >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-black">
-                      <Check className="w-3 h-3" /> {item.recipients.length} correo(s)
-                    </span>
-                    <span className="text-[11px] font-semibold text-slate-500">{item.sentAt}</span>
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {item.kind === 'llamado_atencion' ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-900 border border-rose-300 text-[10px] font-black">
+                          <AlertTriangle className="w-3 h-3" /> Llamado de Atención
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-black">
+                          <Check className="w-3 h-3" /> {item.deliveryChannel === 'only_kant' ? `${item.recipients.length} usuario(s) KANT` : `${item.recipients.length} correo(s)`}
+                        </span>
+                      )}
+                      {item.deliveryChannel === 'only_kant' && item.kind === 'llamado_atencion' && (
+                        <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full">
+                          Solo KANT
+                        </span>
+                      )}
+                      <span className="text-[11px] font-semibold text-slate-500">{item.sentAt}</span>
+                    </div>
+                    <h4 className="font-black text-slate-900 text-sm break-words">{item.subject}</h4>
+                    <p className="text-xs text-slate-600 line-clamp-2 whitespace-pre-line">{item.bodyText}</p>
+                    <p className="text-[11px] font-mono text-slate-500 break-all">
+                      Para: {item.recipients.join(', ')}
+                    </p>
                   </div>
-                  <h4 className="font-black text-slate-900 text-sm break-words">{item.subject}</h4>
-                  <p className="text-xs text-slate-600 line-clamp-2 whitespace-pre-line">{item.bodyText}</p>
-                  <p className="text-[11px] font-mono text-slate-500 break-all">
-                    Para: {item.recipients.join(', ')}
-                  </p>
+
+                  <div className="flex flex-wrap sm:flex-col items-center sm:items-end gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleLoadKantAckStatus(item.id)}
+                      disabled={ackState?.loading}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      title="Consultar en la nube quién confirmó lectura en su usuario de KANT"
+                    >
+                      {ackState?.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5 text-blue-600" />}
+                      <span>Acuse KANT</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubject(item.subject);
+                        setBodyText(item.bodyText);
+                        setMessageKind(item.kind || 'comunicado');
+                        setActiveTemplateId('custom');
+                        setEditorMode('edit');
+                      }}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Mail className="w-3.5 h-3.5" /> Reutilizar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteHistoryItem(item)}
+                      className="min-h-[36px] p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
+                      title="Eliminar registro"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex sm:flex-col items-center sm:items-end gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSubject(item.subject);
-                      setBodyText(item.bodyText);
-                      setActiveTemplateId('custom');
-                      setEditorMode('edit');
-                    }}
-                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Mail className="w-3.5 h-3.5" /> Reutilizar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteHistoryItem(item)}
-                    className="min-h-[36px] p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
-                    title="Eliminar registro"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                {ackState && !ackState.loading && (
+                  <div className="pt-2.5 border-t border-slate-200/80 flex flex-wrap gap-2 text-[11px]">
+                    {ackState.items.length === 0 ? (
+                      <span className="text-slate-500 italic">Este envío no publicó notificación en usuarios de KANT.</span>
+                    ) : (
+                      ackState.items.map((ack) => (
+                        <span
+                          key={ack.targetUser}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-bold ${ack.read
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : 'bg-amber-50 border-amber-200 text-amber-800'
+                            }`}
+                        >
+                          {ack.read ? '✓ Lectura confirmada:' : '⏳ Pendiente:'} {ack.targetUser}
+                          {ack.read && ack.confirmedAt ? ` (${new Date(ack.confirmedAt).toLocaleString('es-VE', { dateStyle: 'short', timeStyle: 'short' })})` : ''}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
