@@ -662,16 +662,33 @@ export default function EmployeeDashboard() {
                 const rawUser = localStorage.getItem('rd_user_name') || 'carmen';
                 const rawEmail = localStorage.getItem('rd_user_email') || '';
 
-                const appendUserNotif = (item: any, cloudRowId?: string | number) => {
+                const parseNotifMs = (dateStr?: string, createdStr?: string): number => {
+                    if (createdStr) {
+                        const c = Date.parse(String(createdStr));
+                        if (!Number.isNaN(c)) return c;
+                    }
+                    const clean = String(dateStr || '').replace(/,\s*$/, '').trim();
+                    if (!clean) return 0;
+                    const dmy = clean.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+                    if (dmy) {
+                        return Date.UTC(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]));
+                    }
+                    const iso = Date.parse(clean.replace(' ', 'T'));
+                    return Number.isNaN(iso) ? 0 : iso;
+                };
+
+                const appendUserNotif = (item: any, cloudRowId?: string | number, cloudCreatedAt?: string) => {
                     if (!item || !item.id) return;
                     if (!doesKantNotificationMatchUser(item.target_user, item.target_email, rawUser, rawEmail)) return;
                     const notifId = item.id;
                     if (allNotifs.some(n => String(n.id) === String(notifId))) return;
                     const isRead = Boolean(item.read) || localStorage.getItem(`rd_notif_read_${notifId}`) === 'true';
                     const confirmedAt = item.confirmedAt || localStorage.getItem(`rd_notif_confirmed_${notifId}`) || undefined;
-                    allNotifs.unshift({
+                    const cleanDate = String(item.date || '').replace(/,\s*$/, '').trim();
+                    allNotifs.push({
                         id: notifId,
                         cloudRowId,
+                        createdAt: item.createdAt || cloudCreatedAt,
                         type: item.type || 'pago',
                         title: item.title || '¡Pago de Nómina Realizado!',
                         message: item.message,
@@ -679,7 +696,8 @@ export default function EmployeeDashboard() {
                         read: isRead,
                         confirmedAt,
                         requiresAck: item.requiresAck,
-                        date: item.date,
+                        date: cleanDate,
+                        sortMs: parseNotifMs(cleanDate, item.createdAt || cloudCreatedAt),
                         recibo_id: item.recibo_id,
                         montoVes: item.montoVes,
                         montoUsd: item.montoUsd,
@@ -705,7 +723,7 @@ export default function EmployeeDashboard() {
                         if (!inv?.contenido) return;
                         try {
                             const parsed = typeof inv.contenido === 'string' ? JSON.parse(inv.contenido) : inv.contenido;
-                            appendUserNotif(parsed, inv.id);
+                            appendUserNotif(parsed, inv.id, inv.created_at);
                         } catch (e) { }
                     });
                 }
@@ -720,10 +738,19 @@ export default function EmployeeDashboard() {
                 }
             } catch (e) { }
 
-            // Deduplicar notificaciones respetando estado leído
-            const uniqueNotifs = allNotifs.filter((item, index, self) =>
-                index === self.findIndex(t => String(t.id) === String(item.id))
-            );
+            // Deduplicar y ordenar: Llamados de Atención sin leer primero, luego más recientes arriba
+            const uniqueNotifs = allNotifs
+                .filter((item, index, self) =>
+                    index === self.findIndex(t => String(t.id) === String(item.id))
+                )
+                .sort((a, b) => {
+                    const aUrgent = a.type === 'llamado_atencion' && !a.read ? 1 : 0;
+                    const bUrgent = b.type === 'llamado_atencion' && !b.read ? 1 : 0;
+                    if (aUrgent !== bUrgent) return bUrgent - aUrgent;
+                    const aMs = typeof a.sortMs === 'number' ? a.sortMs : Date.parse(String(a.date || '').replace(/,\s*$/, '')) || 0;
+                    const bMs = typeof b.sortMs === 'number' ? b.sortMs : Date.parse(String(b.date || '').replace(/,\s*$/, '')) || 0;
+                    return bMs - aMs;
+                });
             setNotifications(uniqueNotifs);
         } catch (error) {
             console.error('Error cargando tareas y notificaciones:', error);
@@ -1977,7 +2004,7 @@ export default function EmployeeDashboard() {
                 <LiveStatusBar />
 
                 {/* BANNER INTELIGENTE DE LLAMADO DE ATENCIÓN / NOTIFICACIÓN DE JEFATURA / PAGO */}
-                {unreadFeedbacks.length > 0 && (() => {
+                {activeTab !== 'notificaciones' && unreadFeedbacks.length > 0 && (() => {
                     const topNotif =
                         unreadFeedbacks.find(n => n.type === 'llamado_atencion') ||
                         unreadFeedbacks[0];

@@ -218,7 +218,7 @@ export default function NotificationPanel({ notifications, setNotifications, onN
         );
       case 'pago':
         return (
-          <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-950 text-[10px] font-black uppercase tracking-wider rounded-full border border-emerald-300 flex items-center gap-1 shadow-xs animate-pulse">
+          <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-950 text-[10px] font-black uppercase tracking-wider rounded-full border border-emerald-300 flex items-center gap-1">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
             Pago de Nómina Realizado
           </span>
@@ -237,62 +237,76 @@ export default function NotificationPanel({ notifications, setNotifications, onN
     <div className="space-y-5 animate-in fade-in duration-300">
 
       {/* 1. BARRA SUPERIOR DE FILTROS, PESTAÑAS Y BÚSQUEDA */}
-      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-slate-50/80 p-3 rounded-2xl border border-slate-200/80">
+      <div className="flex flex-col gap-3 bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/80">
 
-        {/* Pestañas de Estado de Lectura */}
-        <div className="flex flex-wrap items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200 shadow-xs self-start sm:self-auto max-w-full">
-          <button
-            type="button"
-            onClick={() => { setFilterTab('unread'); setCurrentPage(1); }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer ${filterTab === 'unread'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-              }`}
-          >
-            <span>No Leídos</span>
-            {unreadCount > 0 && (
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${filterTab === 'unread' ? 'bg-white text-blue-700' : 'bg-rose-500 text-white'
-                }`}>
-                {unreadCount}
-              </span>
-            )}
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Pestañas de Estado de Lectura */}
+          <div className="flex flex-wrap items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200 shadow-xs max-w-full">
+            <button
+              type="button"
+              onClick={() => { setFilterTab('unread'); setCurrentPage(1); }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer ${filterTab === 'unread'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                }`}
+            >
+              <span>No Leídos</span>
+              {unreadCount > 0 && (
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${filterTab === 'unread' ? 'bg-white text-blue-700' : 'bg-rose-500 text-white'
+                  }`}>
+                  {unreadCount}
+                </span>
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => { setFilterTab('read'); setCurrentPage(1); }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer ${filterTab === 'read'
-                ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-blue-700 hover:bg-blue-50/70'
-              }`}
-          >
-            <span>Leídos</span>
-            <span className="text-[10px] opacity-70">({readCount})</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => { setFilterTab('read'); setCurrentPage(1); }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer ${filterTab === 'read'
+                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-blue-700 hover:bg-blue-50/70'
+                }`}
+            >
+              <span>Leídos</span>
+              <span className="text-[10px] opacity-70">({readCount})</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => { setFilterTab('all'); setCurrentPage(1); }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer ${filterTab === 'all'
-                ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-blue-700 hover:bg-blue-50/70'
-              }`}
-          >
-            <span>Todos</span>
-            <span className="text-[10px] opacity-70">({totalCount})</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => { setFilterTab('all'); setCurrentPage(1); }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer ${filterTab === 'all'
+                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-blue-700 hover:bg-blue-50/70'
+                }`}
+            >
+              <span>Todos</span>
+              <span className="text-[10px] opacity-70">({totalCount})</span>
+            </button>
+          </div>
+
+          {unreadCount > 0 && (
+            <button
+              type="button"
+              onClick={handleMarkAllAsRead}
+              title="Marcar todos como leídos"
+              className="px-3 py-1.5 bg-white hover:bg-slate-100 text-blue-600 font-bold text-xs rounded-xl border border-slate-200 transition-colors flex items-center gap-1.5 shrink-0 shadow-xs cursor-pointer"
+            >
+              <CheckCheck className="w-3.5 h-3.5" />
+              <span>Marcar todos</span>
+            </button>
+          )}
         </div>
 
         {/* Buscador y Filtro por Categoría */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 max-w-xl">
-          <div className="relative flex-1">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="relative flex-1 min-w-0">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-              placeholder="Buscar en mensajes, remitente, caso o fecha..."
-              className="w-full pl-9 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+              placeholder="Buscar por asunto, mensaje, remitente o fecha..."
+              className="w-full pl-9 pr-8 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
             />
             {searchQuery && (
               <button
@@ -304,33 +318,19 @@ export default function NotificationPanel({ notifications, setNotifications, onN
             )}
           </div>
 
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
-            <select
-              value={typeFilter}
-              onChange={(e) => { setTypeFilter(e.target.value); setCurrentPage(1); }}
-              className="flex-1 sm:flex-none min-w-0 max-w-full bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-1.5 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none cursor-pointer shadow-xs"
-            >
-              <option value="all">Todas las Categorías</option>
-              <option value="llamado_atencion">Llamados de Atención</option>
-              <option value="instruction">Comunicados / Instrucciones</option>
-              <option value="pago">Pagos de Nómina</option>
-              <option value="approval">Bitácoras Aprobadas</option>
-              <option value="changes">Modificaciones de Jefatura</option>
-              <option value="feedback">Observaciones de Bitácora</option>
-            </select>
-
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={handleMarkAllAsRead}
-                title="Marcar todos como leídos"
-                className="px-3 py-1.5 bg-white hover:bg-slate-100 text-blue-600 font-bold text-xs rounded-xl border border-slate-200 transition-colors flex items-center gap-1.5 shrink-0 shadow-xs cursor-pointer"
-              >
-                <CheckCheck className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Marcar todos</span>
-              </button>
-            )}
-          </div>
+          <select
+            value={typeFilter}
+            onChange={(e) => { setTypeFilter(e.target.value); setCurrentPage(1); }}
+            className="w-full sm:w-auto min-w-0 bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-2 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none cursor-pointer shadow-xs"
+          >
+            <option value="all">Todas las Categorías</option>
+            <option value="llamado_atencion">Llamados de Atención</option>
+            <option value="instruction">Comunicados / Instrucciones</option>
+            <option value="pago">Pagos de Nómina</option>
+            <option value="approval">Bitácoras Aprobadas</option>
+            <option value="changes">Modificaciones de Jefatura</option>
+            <option value="feedback">Observaciones de Bitácora</option>
+          </select>
         </div>
 
       </div>
@@ -410,60 +410,60 @@ export default function NotificationPanel({ notifications, setNotifications, onN
             return (
               <div
                 key={notif.id}
-                className={`border rounded-2xl p-4 sm:p-5 transition-all relative overflow-hidden group ${isUnread
+                className={`border rounded-2xl p-4 sm:p-5 transition-all relative overflow-hidden group space-y-3.5 ${isUnread
                     ? notif.type === 'llamado_atencion' || notif.type === 'changes'
                       ? 'bg-rose-50/75 border-rose-300 shadow-xs'
                       : notif.type === 'instruction'
                         ? 'bg-indigo-50/70 border-indigo-200 shadow-xs'
-                        : 'bg-blue-50/70 border-blue-200 shadow-xs'
+                        : 'bg-blue-50/60 border-blue-200 shadow-xs'
                     : 'bg-white border-slate-200/90 hover:border-slate-300 shadow-xs'
                   }`}
               >
-                <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+                {/* Contenido Principal a todo el ancho */}
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${isUnread
+                      ? notif.type === 'approval' || notif.type === 'pago'
+                        ? 'bg-emerald-600 text-white'
+                        : notif.type === 'llamado_atencion' || notif.type === 'changes'
+                          ? 'bg-rose-600 text-white'
+                          : notif.type === 'instruction'
+                            ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white'
+                            : 'bg-blue-600 text-white'
+                      : 'bg-slate-100 text-slate-500'
+                    }`}>
+                    {notif.type === 'approval' ? (
+                      <CheckCircle2 className="w-4 h-4" />
+                    ) : notif.type === 'pago' ? (
+                      <Wallet className="w-4 h-4" />
+                    ) : notif.type === 'changes' ? (
+                      <Edit3 className="w-4 h-4" />
+                    ) : notif.type === 'instruction' || notif.type === 'llamado_atencion' ? (
+                      <AlertCircle className="w-4 h-4" />
+                    ) : (
+                      <MessageSquare className="w-4 h-4" />
+                    )}
+                  </div>
 
-                  {/* Contenido Principal */}
-                  <div className="flex items-start gap-3 flex-1 min-w-0">
-                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${isUnread
-                        ? notif.type === 'approval' || notif.type === 'pago'
-                          ? 'bg-emerald-600 text-white'
-                          : notif.type === 'llamado_atencion' || notif.type === 'changes'
-                            ? 'bg-rose-600 text-white'
-                            : notif.type === 'instruction'
-                              ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white'
-                              : 'bg-blue-600 text-white'
-                        : 'bg-slate-100 text-slate-500'
-                      }`}>
-                      {notif.type === 'approval' ? (
-                        <CheckCircle2 className="w-4 h-4" />
-                      ) : notif.type === 'pago' ? (
-                        <Wallet className="w-4 h-4 animate-bounce" />
-                      ) : notif.type === 'changes' ? (
-                        <Edit3 className="w-4 h-4" />
-                      ) : notif.type === 'instruction' || notif.type === 'llamado_atencion' ? (
-                        <AlertCircle className="w-4 h-4" />
-                      ) : (
-                        <MessageSquare className="w-4 h-4" />
+                  <div className="space-y-1.5 flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {getTypeBadge(notif.type)}
+                      {notif.date && (
+                        <span className="text-[11px] font-bold text-slate-500 flex items-center gap-1">
+                          <Calendar className="w-3 h-3 text-slate-400" /> {String(notif.date).replace(/,\s*$/, '').trim()}
+                        </span>
+                      )}
+                      {isUnread && (
+                        <span className="w-2 h-2 rounded-full bg-blue-600" title="Mensaje No Leído"></span>
                       )}
                     </div>
 
-                    <div className="space-y-1 flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {getTypeBadge(notif.type)}
-                        {notif.date && (
-                          <span className="text-[10px] font-bold text-slate-500 flex items-center gap-1">
-                            <Calendar className="w-3 h-3 text-slate-400" /> {notif.date}
-                          </span>
-                        )}
-                        {isUnread && (
-                          <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" title="Mensaje No Leído"></span>
-                        )}
-                      </div>
+                    <h4 className="text-sm sm:text-base font-black tracking-tight text-slate-900 break-words">
+                      {notif.type === 'llamado_atencion'
+                        ? (String(notif.title || '').replace(/^LLAMADO DE ATENCIÓN OFICIAL\s*:?\s*/i, '').trim() || notif.title)
+                        : notif.title}
+                    </h4>
 
-                      <h4 className="text-sm sm:text-base font-black tracking-tight text-slate-900 break-words">
-                        {notif.title}
-                      </h4>
-
-                      {/* Mensaje Principal o Detalles */}
+                    {/* Mensaje Principal o Detalles */}
                       {notif.type === 'pago' ? (
                         <div className="mt-2 p-3.5 rounded-2xl bg-gradient-to-br from-emerald-50 via-emerald-50/70 to-teal-50 border border-emerald-300 text-xs text-emerald-950 space-y-3 shadow-xs">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-emerald-200/70 pb-2.5">
@@ -612,21 +612,24 @@ export default function NotificationPanel({ notifications, setNotifications, onN
                         </div>
                       )}
 
-                      <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider pt-0.5">
-                        Emisor: <span className="text-slate-800 font-extrabold">{normalizeSupervisorName(notif.sender, notif.date) || 'Luis Delgado'} (Jefatura)</span>
-                      </p>
-                    </div>
                   </div>
+                </div>
+
+                {/* Pie de tarjeta limpio: Emisor y Botones */}
+                <div className="pt-3 border-t border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                    Emisor: <span className="text-slate-800 font-extrabold">{normalizeSupervisorName(notif.sender, notif.date) || 'Luis Delgado'} (Jefatura)</span>
+                  </p>
 
                   {/* Botones de Acción: Chat Unificado y Marcar Leído */}
-                  <div className="flex flex-wrap items-center justify-end gap-2 w-full md:w-auto md:self-center shrink-0">
+                  <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto shrink-0">
                     <button
                       type="button"
                       onClick={() => setActiveChatNotif(notif)}
-                      className="px-4 py-2 bg-[#075E54] hover:bg-[#128C7E] text-white font-black text-xs rounded-xl transition-all flex items-center gap-2 cursor-pointer shadow-sm hover:shadow-md hover:-translate-y-0.5"
+                      className="px-3.5 py-2 bg-[#075E54] hover:bg-[#128C7E] text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
                       title="Abrir hilo de conversación oficial con Jefatura"
                     >
-                      <MessageSquare className="w-4 h-4 text-emerald-300" />
+                      <MessageSquare className="w-3.5 h-3.5 text-emerald-300" />
                       <span>Abrir Conversación</span>
                       {replies.length > 0 && (
                         <span className="px-1.5 py-0.2 bg-emerald-400 text-slate-950 font-black rounded-full text-[9px]">
@@ -659,7 +662,6 @@ export default function NotificationPanel({ notifications, setNotifications, onN
                       </button>
                     )}
                   </div>
-
                 </div>
 
                 {/* HILO DE RESPUESTAS RECIENTES (PREVIEW RÁPIDO) */}
