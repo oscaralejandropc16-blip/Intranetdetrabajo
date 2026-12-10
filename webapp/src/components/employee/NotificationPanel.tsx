@@ -240,7 +240,7 @@ export default function NotificationPanel({ notifications, setNotifications, onN
       <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-slate-50/80 p-3 rounded-2xl border border-slate-200/80">
 
         {/* Pestañas de Estado de Lectura */}
-        <div className="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200 shadow-xs self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200 shadow-xs self-start sm:self-auto max-w-full">
           <button
             type="button"
             onClick={() => { setFilterTab('unread'); setCurrentPage(1); }}
@@ -304,11 +304,11 @@ export default function NotificationPanel({ notifications, setNotifications, onN
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
             <select
               value={typeFilter}
               onChange={(e) => { setTypeFilter(e.target.value); setCurrentPage(1); }}
-              className="bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-1.5 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none cursor-pointer shadow-xs"
+              className="flex-1 sm:flex-none min-w-0 max-w-full bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-1.5 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none cursor-pointer shadow-xs"
             >
               <option value="all">Todas las Categorías</option>
               <option value="llamado_atencion">Llamados de Atención</option>
@@ -619,7 +619,7 @@ export default function NotificationPanel({ notifications, setNotifications, onN
                   </div>
 
                   {/* Botones de Acción: Chat Unificado y Marcar Leído */}
-                  <div className="flex items-center gap-2 self-end md:self-center shrink-0">
+                  <div className="flex flex-wrap items-center justify-end gap-2 w-full md:w-auto md:self-center shrink-0">
                     <button
                       type="button"
                       onClick={() => setActiveChatNotif(notif)}

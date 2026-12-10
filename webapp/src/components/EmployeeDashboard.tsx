@@ -2011,29 +2011,29 @@ export default function EmployeeDashboard() {
                                                 </span>
                                             )}
                                         </div>
-                                        <h3 className="text-sm sm:text-base font-black text-slate-900 leading-snug">
+                                        <h3 className="text-sm sm:text-base font-black text-slate-900 leading-snug break-words">
                                             {displayTitle}
                                         </h3>
                                     </div>
                                 </div>
 
-                                <div className="bg-white/95 p-4 sm:p-5 rounded-2xl border border-rose-200/90 space-y-3 text-xs sm:text-[13px] text-slate-800 font-medium leading-relaxed shadow-2xs">
+                                <div className="bg-white/95 p-4 sm:p-5 rounded-2xl border border-rose-200/90 space-y-3 text-xs sm:text-[13px] text-slate-800 font-medium leading-relaxed shadow-2xs min-w-0">
                                     {messageParagraphs.length > 0 ? (
                                         messageParagraphs.map((para, idx) => (
-                                            <p key={idx} className="whitespace-pre-line">
+                                            <p key={idx} className="whitespace-pre-line break-words">
                                                 {para}
                                             </p>
                                         ))
                                     ) : (
-                                        <p className="whitespace-pre-line">{topNotif.message}</p>
+                                        <p className="whitespace-pre-line break-words">{topNotif.message}</p>
                                     )}
                                 </div>
 
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-rose-200/70">
-                                    <span className="text-[11px] font-bold text-rose-900/80">
+                                    <span className="text-[11px] font-bold text-rose-900/80 break-words">
                                         Emisor: <strong>{topNotif.sender || 'Jefatura (Román & Delgado)'}</strong>
                                     </span>
-                                    <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
+                                    <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
                                         <button
                                             type="button"
                                             onClick={() => setActiveTab('notificaciones')}
@@ -2044,9 +2044,9 @@ export default function EmployeeDashboard() {
                                         <button
                                             type="button"
                                             onClick={() => markFeedbackRead(topNotif.id)}
-                                            className="px-4 py-2 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap bg-gradient-to-r from-rose-700 to-red-600 hover:brightness-110 shadow-rose-700/20"
+                                            className="px-4 py-2 text-white font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm whitespace-normal sm:whitespace-nowrap text-center bg-gradient-to-r from-rose-700 to-red-600 hover:brightness-110 shadow-rose-700/20"
                                         >
-                                            <CheckCircle2 className="w-3.5 h-3.5" /> Confirmar Lectura y Suscripción
+                                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> <span>Confirmar Lectura y Suscripción</span>
                                         </button>
                                     </div>
                                 </div>
