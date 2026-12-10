@@ -3369,24 +3369,50 @@ export default function AdminDashboard() {
               })()}
 
               {/* LIBRO DE ACTUACIONES (REALIZADO) */}
-              <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div className="flex justify-between items-center mb-4">
-                  <h4 className="font-bold text-slate-800 flex items-center gap-2 text-lg">
+              <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
+                  <h4 className="font-bold text-slate-800 flex items-center gap-2 text-base sm:text-lg">
                     <CheckCircle className="w-5 h-5 text-emerald-500" /> Libro de Actuaciones (Hoy)
                   </h4>
-                  <button onClick={handleAddActuacion} className="text-xs bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-bold transition-colors flex items-center gap-1">+ Añadir Actuación</button>
+                  <button onClick={handleAddActuacion} className="text-xs bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-bold transition-colors flex items-center gap-1 cursor-pointer">+ Añadir Actuación</button>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left">
-                    <thead className="bg-[#dbeafe] text-[#1e3a8a] font-extrabold uppercase text-xs border-b border-blue-200">
+                {/* Vista Móvil en Tarjetas Editables */}
+                <div className="md:hidden space-y-3">
+                  {adminActuaciones.length === 0 ? (
+                    <div className="p-5 text-center text-slate-500 italic text-xs font-medium bg-slate-50 rounded-xl border border-slate-200">
+                      El empleado no dejó actuaciones. Añade tú las tareas si es necesario.
+                    </div>
+                  ) : adminActuaciones.map((act: any, i: number) => (
+                    <div key={i} className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-black uppercase text-emerald-700">Actuación #{i + 1}</span>
+                        <button type="button" onClick={() => handleRemoveActuacion(i)} className="p-1.5 text-rose-500 bg-white border border-rose-200 rounded-lg cursor-pointer" title="Quitar">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input type="time" value={act.hora || ''} onChange={(e) => updateActuacionField(i, 'hora', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white" />
+                        <input type="text" value={act.numeroAsunto || ''} onChange={(e) => updateActuacionField(i, 'numeroAsunto', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white" placeholder="Nº Asunto / Exp." />
+                      </div>
+                      <textarea value={act.partes || ''} onChange={(e) => updateActuacionField(i, 'partes', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white resize-none" rows={2} placeholder="Partes involucradas" />
+                      <textarea value={act.actuacion || ''} onChange={(e) => updateActuacionField(i, 'actuacion', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white resize-none" rows={3} placeholder="Actuación / Gestión" />
+                      <textarea value={act.observaciones || ''} onChange={(e) => updateActuacionField(i, 'observaciones', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white resize-none" rows={2} placeholder="Observaciones" />
+                    </div>
+                  ))}
+                </div>
+
+                {/* Vista Escritorio Sin Scroll Horizontal */}
+                <div className="hidden md:block">
+                  <table className="w-full table-fixed text-sm text-left">
+                    <thead className="bg-[#dbeafe] text-[#1e3a8a] font-extrabold uppercase text-[11px] border-b border-blue-200">
                       <tr>
-                        <th className="p-2 min-w-[120px]">Hora</th>
-                        <th className="p-2 min-w-[150px]">Nº Asunto / Exp.</th>
-                        <th className="p-2 min-w-[150px]">Partes Involucradas</th>
-                        <th className="p-2 min-w-[200px]">Actuación / Gestión</th>
-                        <th className="p-2 min-w-[200px]">Observaciones</th>
-                        <th className="p-2 w-10 text-center">Acción</th>
+                        <th className="p-2 w-[14%]">Hora</th>
+                        <th className="p-2 w-[16%]">Nº Asunto / Exp.</th>
+                        <th className="p-2 w-[18%]">Partes</th>
+                        <th className="p-2 w-[25%]">Actuación / Gestión</th>
+                        <th className="p-2 w-[21%]">Observaciones</th>
+                        <th className="p-2 w-[6%] text-center">Acc.</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -3394,23 +3420,23 @@ export default function AdminDashboard() {
                         <tr><td colSpan={6} className="p-6 text-center text-slate-500 italic font-medium">El empleado no dejó actuaciones. Añade tú las tareas si es necesario.</td></tr>
                       ) : adminActuaciones.map((act: any, i: number) => (
                         <tr key={i} className="hover:bg-slate-50/50 transition-colors">
-                          <td className="p-2 align-top">
+                          <td className="p-1.5 align-top">
                             <input type="time" value={act.hora || ''} onChange={(e) => updateActuacionField(i, 'hora', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20 bg-white" />
                           </td>
-                          <td className="p-2 align-top">
+                          <td className="p-1.5 align-top">
                             <input type="text" value={act.numeroAsunto || ''} onChange={(e) => updateActuacionField(i, 'numeroAsunto', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20 bg-white" placeholder="Nº Asunto" />
                           </td>
-                          <td className="p-2 align-top">
+                          <td className="p-1.5 align-top">
                             <textarea value={act.partes || ''} onChange={(e) => updateActuacionField(i, 'partes', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20 bg-white resize-none" rows={3} placeholder="Partes" />
                           </td>
-                          <td className="p-2 align-top">
+                          <td className="p-1.5 align-top">
                             <textarea value={act.actuacion || ''} onChange={(e) => updateActuacionField(i, 'actuacion', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20 bg-white resize-none" rows={3} placeholder="Actuación" />
                           </td>
-                          <td className="p-2 align-top">
+                          <td className="p-1.5 align-top">
                             <textarea value={act.observaciones || ''} onChange={(e) => updateActuacionField(i, 'observaciones', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20 bg-white resize-none" rows={3} placeholder="Observaciones" />
                           </td>
-                          <td className="p-2 align-top text-center">
-                            <button onClick={() => handleRemoveActuacion(i)} className="text-slate-400 hover:text-rose-500 p-1 bg-white hover:bg-rose-50 rounded transition-colors"><Trash2 className="w-4 h-4 mx-auto" /></button>
+                          <td className="p-1.5 align-top text-center">
+                            <button onClick={() => handleRemoveActuacion(i)} className="text-slate-400 hover:text-rose-500 p-1.5 bg-white hover:bg-rose-50 rounded transition-colors cursor-pointer" title="Eliminar"><Trash2 className="w-4 h-4 mx-auto" /></button>
                           </td>
                         </tr>
                       ))}
@@ -3508,24 +3534,57 @@ export default function AdminDashboard() {
               </div>
 
               {/* LIBRO DE INGRESOS (REALIZADO) */}
-              <div className="bg-white p-6 sm:p-8 rounded-2xl border-2 border-blue-200 shadow-sm overflow-hidden relative">
-                <div className="flex justify-between items-center mb-4">
-                  <h4 className="font-bold text-slate-800 flex items-center gap-2 text-lg">
+              <div className="bg-white p-4 sm:p-6 rounded-2xl border-2 border-blue-200 shadow-sm overflow-hidden relative">
+                <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
+                  <h4 className="font-bold text-slate-800 flex items-center gap-2 text-base sm:text-lg">
                     <FileText className="w-5 h-5 text-blue-500" /> Libro de Ingresos (Nuevos Casos)
                   </h4>
-                  <button onClick={handleAddIngreso} className="text-xs bg-blue-500 hover:bg-blue-600 text-white px-3 py-1.5 rounded-lg font-bold transition-colors flex items-center gap-1">+ Añadir Ingreso</button>
+                  <button onClick={handleAddIngreso} className="text-xs bg-blue-500 hover:bg-blue-600 text-white px-3 py-1.5 rounded-lg font-bold transition-colors flex items-center gap-1 cursor-pointer">+ Añadir Ingreso</button>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left">
-                    <thead className="bg-[#dbeafe] text-[#1e3a8a] font-extrabold uppercase text-xs border-b border-blue-200">
+                {/* Vista Móvil en Tarjetas Editables */}
+                <div className="md:hidden space-y-3">
+                  {adminIngresos.length === 0 ? (
+                    <div className="p-5 text-center text-slate-500 italic text-xs font-medium bg-slate-50 rounded-xl border border-slate-200">
+                      El empleado no dejó ingresos. Añade tú los ingresos si es necesario.
+                    </div>
+                  ) : adminIngresos.map((ing: any, i: number) => (
+                    <div key={i} className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-black uppercase text-blue-700">Ingreso #{i + 1}</span>
+                        <button type="button" onClick={() => handleRemoveIngreso(i)} className="p-1.5 text-rose-500 bg-white border border-rose-200 rounded-lg cursor-pointer" title="Quitar">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <select value={ing.tipo || 'Judicial'} onChange={(e) => updateIngresoField(i, 'tipo', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white">
+                          <option value="Judicial">Judicial</option>
+                          <option value="Administrativo">Administrativo</option>
+                          <option value="Notaría/Registro">Notaría/Registro</option>
+                          <option value="Archivo Muerto">Archivo Muerto</option>
+                          <option value="LetsSmart">LetsSmart</option>
+                        </select>
+                        <input type="text" value={ing.numeroExpediente || ''} onChange={(e) => updateIngresoField(i, 'numeroExpediente', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white" placeholder="Nº Exp." />
+                      </div>
+                      <textarea value={ing.organismoTribunal || ''} onChange={(e) => updateIngresoField(i, 'organismoTribunal', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white resize-none" rows={2} placeholder="Tribunal / Organismo" />
+                      <textarea value={ing.partes || ''} onChange={(e) => updateIngresoField(i, 'partes', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white resize-none" rows={2} placeholder="Partes" />
+                      <textarea value={ing.resumen || ''} onChange={(e) => updateIngresoField(i, 'resumen', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white resize-none" rows={3} placeholder="Resumen" />
+                      <textarea value={ing.observaciones || ''} onChange={(e) => updateIngresoField(i, 'observaciones', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white resize-none" rows={2} placeholder="Observaciones" />
+                    </div>
+                  ))}
+                </div>
+
+                {/* Vista Escritorio Sin Scroll Horizontal */}
+                <div className="hidden md:block">
+                  <table className="w-full table-fixed text-sm text-left">
+                    <thead className="bg-[#dbeafe] text-[#1e3a8a] font-extrabold uppercase text-[11px] border-b border-blue-200">
                       <tr>
-                        <th className="p-2 min-w-[120px]">Tipo / Exp.</th>
-                        <th className="p-2 min-w-[150px]">Tribunal / Organismo</th>
-                        <th className="p-2 min-w-[150px]">Partes</th>
-                        <th className="p-2 min-w-[200px]">Resumen</th>
-                        <th className="p-2 min-w-[200px]">Observaciones</th>
-                        <th className="p-2 w-10 text-center">Acción</th>
+                        <th className="p-2 w-[17%]">Tipo / Exp.</th>
+                        <th className="p-2 w-[18%]">Tribunal / Org.</th>
+                        <th className="p-2 w-[17%]">Partes</th>
+                        <th className="p-2 w-[22%]">Resumen</th>
+                        <th className="p-2 w-[20%]">Observaciones</th>
+                        <th className="p-2 w-[6%] text-center">Acc.</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -3533,7 +3592,7 @@ export default function AdminDashboard() {
                         <tr><td colSpan={6} className="p-6 text-center text-slate-500 italic font-medium">El empleado no dejó ingresos. Añade tú los ingresos si es necesario.</td></tr>
                       ) : adminIngresos.map((ing: any, i: number) => (
                         <tr key={i} className="hover:bg-slate-50/50 transition-colors">
-                          <td className="p-2 align-top">
+                          <td className="p-1.5 align-top">
                             <select value={ing.tipo || 'Judicial'} onChange={(e) => updateIngresoField(i, 'tipo', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 bg-white mb-1">
                               <option value="Judicial">Judicial</option>
                               <option value="Administrativo">Administrativo</option>
@@ -3543,20 +3602,20 @@ export default function AdminDashboard() {
                             </select>
                             <input type="text" value={ing.numeroExpediente || ''} onChange={(e) => updateIngresoField(i, 'numeroExpediente', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 bg-white" placeholder="Nº Exp." />
                           </td>
-                          <td className="p-2 align-top">
+                          <td className="p-1.5 align-top">
                             <textarea value={ing.organismoTribunal || ''} onChange={(e) => updateIngresoField(i, 'organismoTribunal', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 bg-white resize-none" rows={3} placeholder="Tribunal" />
                           </td>
-                          <td className="p-2 align-top">
+                          <td className="p-1.5 align-top">
                             <textarea value={ing.partes || ''} onChange={(e) => updateIngresoField(i, 'partes', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 bg-white resize-none" rows={3} placeholder="Partes" />
                           </td>
-                          <td className="p-2 align-top">
+                          <td className="p-1.5 align-top">
                             <textarea value={ing.resumen || ''} onChange={(e) => updateIngresoField(i, 'resumen', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 bg-white resize-none" rows={3} placeholder="Resumen" />
                           </td>
-                          <td className="p-2 align-top">
+                          <td className="p-1.5 align-top">
                             <textarea value={ing.observaciones || ''} onChange={(e) => updateIngresoField(i, 'observaciones', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 bg-white resize-none" rows={3} placeholder="Observaciones" />
                           </td>
-                          <td className="p-2 align-top text-center">
-                            <button onClick={() => handleRemoveIngreso(i)} className="text-slate-400 hover:text-rose-500 p-1 bg-white hover:bg-rose-50 rounded transition-colors"><Trash2 className="w-4 h-4 mx-auto" /></button>
+                          <td className="p-1.5 align-top text-center">
+                            <button onClick={() => handleRemoveIngreso(i)} className="text-slate-400 hover:text-rose-500 p-1.5 bg-white hover:bg-rose-50 rounded transition-colors cursor-pointer" title="Eliminar"><Trash2 className="w-4 h-4 mx-auto" /></button>
                           </td>
                         </tr>
                       ))}
@@ -3566,23 +3625,49 @@ export default function AdminDashboard() {
               </div>
 
               {/* LIBRO DE PROGRAMACIÓN (EDITABLE) */}
-              <div className="bg-white p-6 sm:p-8 rounded-2xl border-2 border-blue-200 shadow-sm overflow-hidden relative">
-                <div className="flex justify-between items-center mb-4">
-                  <h4 className="font-bold text-slate-800 flex items-center gap-2 text-lg">
+              <div className="bg-white p-4 sm:p-6 rounded-2xl border-2 border-blue-200 shadow-sm overflow-hidden relative">
+                <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
+                  <h4 className="font-bold text-slate-800 flex items-center gap-2 text-base sm:text-lg">
                     <CalendarIcon className="w-5 h-5 text-blue-600" /> Libro de Programación (Futuro)
                   </h4>
                   <button onClick={handleAddProgramacion} className="text-xs bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white px-3 py-1.5 rounded-lg font-bold transition-colors flex items-center gap-1 shadow-xs cursor-pointer">+ Añadir Tarea</button>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left">
-                    <thead className="bg-[#dbeafe] text-[#1e3a8a] font-extrabold uppercase text-xs border-b border-blue-200">
+                {/* Vista Móvil en Tarjetas Editables */}
+                <div className="md:hidden space-y-3">
+                  {adminProgramaciones.length === 0 ? (
+                    <div className="p-5 text-center text-slate-500 italic text-xs font-medium bg-slate-50 rounded-xl border border-slate-200">
+                      El empleado no dejó programación. Añade tú las tareas si es necesario.
+                    </div>
+                  ) : adminProgramaciones.map((prog: any, i: number) => (
+                    <div key={i} className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-black uppercase text-blue-700">Programación #{i + 1}</span>
+                        <button type="button" onClick={() => handleRemoveProgramacion(i)} className="p-1.5 text-rose-500 bg-white border border-rose-200 rounded-lg cursor-pointer" title="Eliminar Tarea">
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input type="date" value={prog.fecha || ''} onChange={(e) => updateProgramacionField(i, 'fecha', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white" />
+                        <input type="time" value={prog.hora || ''} onChange={(e) => updateProgramacionField(i, 'hora', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white" />
+                      </div>
+                      <textarea value={prog.organismoTribunal || ''} onChange={(e) => updateProgramacionField(i, 'organismoTribunal', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white resize-none" rows={2} placeholder="Órgano / Tribunal" />
+                      <textarea value={prog.tipoActuacion || ''} onChange={(e) => updateProgramacionField(i, 'tipoActuacion', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg bg-white resize-none" rows={2} placeholder="Descripción de la tarea" />
+                      <textarea value={prog.observaciones || ''} onChange={(e) => updateProgramacionField(i, 'observaciones', e.target.value)} placeholder="Instrucciones del Jefe..." className="w-full p-2 text-xs border border-blue-200 bg-blue-50/50 rounded-lg resize-none" rows={2} />
+                    </div>
+                  ))}
+                </div>
+
+                {/* Vista Escritorio Sin Scroll Horizontal */}
+                <div className="hidden md:block">
+                  <table className="w-full table-fixed text-sm text-left">
+                    <thead className="bg-[#dbeafe] text-[#1e3a8a] font-extrabold uppercase text-[11px] border-b border-blue-200">
                       <tr>
-                        <th className="p-2 min-w-[140px]">Fecha/Hora</th>
-                        <th className="p-2 min-w-[180px]">Tribunal/Lugar</th>
-                        <th className="p-2 min-w-[180px]">Actuación a realizar</th>
-                        <th className="p-2 min-w-[200px]">Instrucciones del Jefe</th>
-                        <th className="p-2 w-10 text-center">Acción</th>
+                        <th className="p-2 w-[18%]">Fecha / Hora</th>
+                        <th className="p-2 w-[22%]">Tribunal / Lugar</th>
+                        <th className="p-2 w-[27%]">Actuación a realizar</th>
+                        <th className="p-2 w-[27%]">Instrucciones del Jefe</th>
+                        <th className="p-2 w-[6%] text-center">Acc.</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -3590,16 +3675,16 @@ export default function AdminDashboard() {
                         <tr><td colSpan={5} className="p-6 text-center text-slate-500 italic font-medium">El empleado no dejó programación. Añade tú las tareas si es necesario.</td></tr>
                       ) : adminProgramaciones.map((prog: any, i: number) => (
                         <tr key={i} className="hover:bg-blue-50/30 transition-colors">
-                          <td className="p-2 space-y-1 align-top">
+                          <td className="p-1.5 space-y-1 align-top">
                             <input type="date" value={prog.fecha || ''} onChange={(e) => updateProgramacionField(i, 'fecha', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 bg-white" />
                             <input type="time" value={prog.hora || ''} onChange={(e) => updateProgramacionField(i, 'hora', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 bg-white" />
                           </td>
-                          <td className="p-2 align-top">
+                          <td className="p-1.5 align-top">
                             <textarea value={prog.organismoTribunal || ''} onChange={(e) => updateProgramacionField(i, 'organismoTribunal', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 bg-white resize-none" rows={3} placeholder="Órgano / Tribunal" />
                           </td>
-                          <td className="p-2 align-top space-y-1.5">
+                          <td className="p-1.5 align-top space-y-1.5">
                             {prog.numeroAsunto && (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-[10px] font-bold text-blue-800">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-[10px] font-bold text-blue-800 max-w-full truncate">
                                 {prog.numeroAsunto}
                               </span>
                             )}
@@ -3608,11 +3693,11 @@ export default function AdminDashboard() {
                               <textarea value={prog.resumen || ''} onChange={(e) => updateProgramacionField(i, 'resumen', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 bg-slate-50/70 resize-none text-slate-600" rows={2} placeholder="Síntesis / detalle" />
                             )}
                           </td>
-                          <td className="p-2 align-top">
+                          <td className="p-1.5 align-top">
                             <textarea value={prog.observaciones || ''} onChange={(e) => updateProgramacionField(i, 'observaciones', e.target.value)} placeholder="Ej: Asegúrate de llevar el sello..." className="w-full p-2 text-xs border border-blue-200 bg-blue-50/50 rounded outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 resize-none placeholder:text-blue-700/50 text-slate-800 font-medium" rows={3} />
                           </td>
-                          <td className="p-2 text-center align-top pt-3">
-                            <button onClick={() => handleRemoveProgramacion(i)} className="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors border border-transparent hover:border-rose-200" title="Eliminar Tarea"><X className="w-4 h-4" /></button>
+                          <td className="p-1.5 text-center align-top pt-3">
+                            <button onClick={() => handleRemoveProgramacion(i)} className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors border border-transparent hover:border-rose-200 cursor-pointer" title="Eliminar Tarea"><X className="w-4 h-4 mx-auto" /></button>
                           </td>
                         </tr>
                       ))}
