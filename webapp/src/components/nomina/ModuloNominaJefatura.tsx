@@ -1451,82 +1451,33 @@ Lo que se mantendrá 100% seguro e intacto:
               </div>
             </div>
 
-            {/* Selector de Período y Pestañas */}
-            <div className="mt-5 sm:mt-6 pt-5 border-t border-slate-100 flex flex-col xl:flex-row justify-between items-stretch xl:items-center gap-4">
-              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 w-full xl:w-auto">
-                {/* Quincena */}
-                <div className="grid grid-cols-2 sm:inline-flex bg-slate-100/90 p-1 rounded-2xl border border-slate-200/80 w-full sm:w-auto">
-                  <button
-                    onClick={() => setSelectedQuincena(1)}
-                    className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${selectedQuincena === 1 ? 'bg-white text-blue-700 shadow-2xs font-extrabold' : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                  >
-                    1ra Qna (1-15)
-                  </button>
-                  <button
-                    onClick={() => setSelectedQuincena(2)}
-                    className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${selectedQuincena === 2 ? 'bg-white text-blue-700 shadow-2xs font-extrabold' : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                  >
-                    2da Qna (16-Fin)
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 sm:flex items-center gap-2">
-                  {/* Mes */}
-                  <select
-                    value={selectedMes}
-                    onChange={(e) => setSelectedMes(Number(e.target.value))}
-                    className="w-full sm:w-auto bg-slate-50 border border-slate-200 text-slate-800 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 cursor-pointer shadow-2xs"
-                  >
-                    {['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'].map((m, idx) => (
-                      <option key={m} value={idx + 1}>{m}</option>
-                    ))}
-                  </select>
-
-                  {/* Año */}
-                  <select
-                    value={selectedAnio}
-                    onChange={(e) => setSelectedAnio(Number(e.target.value))}
-                    className="w-full sm:w-auto bg-slate-50 border border-slate-200 text-slate-800 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 cursor-pointer shadow-2xs"
-                  >
-                    {[2025, 2026, 2027].map(y => (
-                      <option key={y} value={y}>{y}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <span className="text-xs text-slate-500 font-medium sm:ml-1">
-                  Período: <strong className="text-slate-800 font-bold">{periodoInicio}</strong> al <strong className="text-slate-800 font-bold">{periodoFin}</strong>
-                </span>
-              </div>
-
-              {/* Navegación entre Quincena Actual, Pagos Especiales, Historial y Expedientes */}
-              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-1.5 bg-slate-100/90 p-1 rounded-2xl border border-slate-200/80 w-full xl:w-auto">
+            {/* Navegación principal del módulo en una sola fila limpia */}
+            <div className="mt-5 sm:mt-6 pt-4 border-t border-slate-100">
+              <div className="grid grid-cols-2 sm:inline-flex flex-wrap items-stretch sm:items-center gap-1.5 bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/80 w-full sm:w-auto">
                 <button
                   onClick={() => setActiveTab('quincena_actual')}
-                  className={`min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer text-center ${activeTab === 'quincena_actual' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                  className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer text-center whitespace-nowrap ${activeTab === 'quincena_actual' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
                   Quincena en Curso
                 </button>
                 <button
                   onClick={() => setActiveTab('pagos_especiales')}
-                  className={`min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center cursor-pointer text-center ${activeTab === 'pagos_especiales' ? 'bg-white text-amber-800 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                  className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center cursor-pointer text-center whitespace-nowrap ${activeTab === 'pagos_especiales' ? 'bg-white text-amber-800 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
                   <span>Pagos Especiales ({recibosEspecialesCount})</span>
                 </button>
                 <button
                   onClick={() => setActiveTab('historial')}
-                  className={`min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer text-center ${activeTab === 'historial' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                  className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer text-center whitespace-nowrap ${activeTab === 'historial' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
                   Historial ({recibosHistorial.length})
                 </button>
                 <button
                   onClick={() => setActiveTab('expedientes_personal')}
-                  className={`min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center cursor-pointer text-center ${activeTab === 'expedientes_personal' ? 'bg-white text-indigo-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                  className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center cursor-pointer text-center whitespace-nowrap ${activeTab === 'expedientes_personal' ? 'bg-white text-indigo-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
                   <span>Expedientes RRHH ({plantillaPersonal.length})</span>
@@ -1537,6 +1488,60 @@ Lo que se mantendrá 100% seguro e intacto:
 
           {activeTab === 'quincena_actual' && (
             <>
+              {/* Selector de Quincena, Mes y Año (exclusivo de Quincena en Curso) */}
+              <div className="bg-white rounded-3xl border border-slate-200/90 p-3.5 sm:p-4 shadow-2xs flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 w-full lg:w-auto">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 sm:mr-1">
+                    Período a liquidar:
+                  </span>
+                  {/* Quincena */}
+                  <div className="grid grid-cols-2 sm:inline-flex bg-slate-100/90 p-1 rounded-2xl border border-slate-200/80 w-full sm:w-auto">
+                    <button
+                      onClick={() => setSelectedQuincena(1)}
+                      className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${selectedQuincena === 1 ? 'bg-white text-blue-700 shadow-2xs font-extrabold' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                    >
+                      1ra Qna (1-15)
+                    </button>
+                    <button
+                      onClick={() => setSelectedQuincena(2)}
+                      className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${selectedQuincena === 2 ? 'bg-white text-blue-700 shadow-2xs font-extrabold' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                    >
+                      2da Qna (16-Fin)
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:flex items-center gap-2">
+                    {/* Mes */}
+                    <select
+                      value={selectedMes}
+                      onChange={(e) => setSelectedMes(Number(e.target.value))}
+                      className="w-full sm:w-auto bg-slate-50 border border-slate-200 text-slate-800 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 cursor-pointer shadow-2xs"
+                    >
+                      {['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'].map((m, idx) => (
+                        <option key={m} value={idx + 1}>{m}</option>
+                      ))}
+                    </select>
+
+                    {/* Año */}
+                    <select
+                      value={selectedAnio}
+                      onChange={(e) => setSelectedAnio(Number(e.target.value))}
+                      className="w-full sm:w-auto bg-slate-50 border border-slate-200 text-slate-800 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 cursor-pointer shadow-2xs"
+                    >
+                      {[2025, 2026, 2027].map(y => (
+                        <option key={y} value={y}>{y}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <span className="text-xs text-slate-500 font-medium lg:text-right">
+                  Período: <strong className="text-slate-800 font-bold">{periodoInicio}</strong> al <strong className="text-slate-800 font-bold">{periodoFin}</strong>
+                </span>
+              </div>
+
               {/* 2. KPIs y Métricas de la Quincena */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {/* KPI: Total Quincena en Bolívares */}
