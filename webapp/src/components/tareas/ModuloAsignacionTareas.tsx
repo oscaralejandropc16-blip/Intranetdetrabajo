@@ -488,6 +488,19 @@ export default function ModuloAsignacionTareas({ currentBossName }: ModuloAsigna
                         </span>
                       )}
 
+                      {(() => {
+                        if (t.estado === 'completada' || !t.fecha_limite) return null;
+                        const dueMs = Date.parse(`${t.fecha_limite}T23:59:59`);
+                        if (Number.isNaN(dueMs)) return null;
+                        const diffDays = Math.floor((Date.now() - dueMs) / 86400000);
+                        if (diffDays <= 0) return null;
+                        return (
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-rose-600 text-white shadow-2xs">
+                            Vencida hace {diffDays} {diffDays === 1 ? 'día' : 'días'}
+                          </span>
+                        );
+                      })()}
+
                       {/* Expediente relacionado */}
                       {t.expediente_asociado && (
                         <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-200 flex items-center gap-1">

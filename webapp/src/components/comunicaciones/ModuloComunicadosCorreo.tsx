@@ -57,63 +57,63 @@ const PLANTILLAS_CIRCULAR: Array<{
   subject: string;
   body: string;
 }> = [
-  {
-    id: 'asueto_decembrino',
-    kind: 'comunicado',
-    label: 'Asueto Decembrino 2026–2027',
-    subject: 'COMUNICADO OFICIAL: Guardias y Reanudación de Labores (Asueto Decembrino 2026–2027)',
-    body: [
-      'Estimado equipo de Román & Delgado C.A.:',
-      '',
-      'Durante el asueto decembrino el Despacho mantendrá labores durante los días lunes 21 y martes 22 de diciembre, lunes 28 y martes 29 de diciembre, reiniciando labores el día jueves 7 de enero de 2027.',
-      '',
-      'Con carácter obligatorio para todo el personal interno, Abogados y asistentes.',
-      '',
-      'Todo esto en virtud de la continuidad de servicios notariales, registrales, tribunales penales y tribunales civiles en funciones de guardia, garantizando la asistencia a nuestros clientes y empresas patrocinadas.'
-    ].join('\n')
-  },
-  {
-    id: 'llamado_oficina_piso8',
-    kind: 'llamado_atencion',
-    label: 'Llamado de Atención (Oficina Piso 8 / KANT)',
-    subject: 'LLAMADO DE ATENCIÓN OFICIAL: Uso Obligatorio de KANT, Manual Operativo y Seguridad Eléctrica (Piso 8)',
-    body: [
-      'Estimado equipo (Héctor Ramos, Luis Alejandro Castillo García y Mariela Isabel):',
-      '',
-      'Por instrucciones expresas de la Jefatura (Víctor Román y Luis Delgado), se emite el presente LLAMADO DE ATENCIÓN OFICIAL de estricto cumplimiento:',
-      '',
-      '1. Uso Obligatorio del Sistema KANT: Se ratifica la obligatoriedad del uso continuo y oportuno de la plataforma KANT para el registro de jornada, actuaciones y seguimiento operativo del despacho.',
-      '',
-      '2. Lectura y Suscripción del Manual de Operatividad: Se exige la lectura íntegra y formal suscripción del Manual de Operatividad de la oficina del Piso 8, C.C. Multicentro Paseo El Parral.',
-      '',
-      '3. Seguridad Eléctrica (Equipos y Luces Navideñas): Queda terminantemente prohibido dejar equipos conectados o luces navideñas encendidas al retirarse de la oficina, so pena de ocasionar un evento irregular que afecte el espacio físico propiedad de Víctor Román y Luis Delgado, así como al Centro Comercial Multicentro Paseo El Parral, donde además el Dr. Víctor Román se desempeña como Presidente de la Junta Directiva de Condominio.',
-      '',
-      'Agradecemos confirmar la lectura de este llamado directamente en su usuario de la plataforma KANT y cumplir de inmediato con lo dispuesto.'
-    ].join('\n')
-  },
-  {
-    id: 'reunion',
-    kind: 'comunicado',
-    label: 'Convocatoria / Reunión',
-    subject: 'CONVOCATORIA: Reunión de Coordinación Operativa • Román & Delgado',
-    body: [
-      'Estimado equipo de Román & Delgado C.A.:',
-      '',
-      'Se les convoca de carácter obligatorio a reunión de coordinación para revisar agenda de expedientes, guardias y asignaciones de la semana.',
-      '',
-      '- Fecha:',
-      '- Hora:',
-      '- Modalidad / Lugar:'
-    ].join('\n')
-  },
-  {
-    id: 'blanco',
-    kind: 'comunicado',
-    label: 'En Blanco',
-    subject: '',
-    body: ''
-  }
-];
+    {
+      id: 'asueto_decembrino',
+      kind: 'comunicado',
+      label: 'Asueto Decembrino 2026–2027',
+      subject: 'COMUNICADO OFICIAL: Guardias y Reanudación de Labores (Asueto Decembrino 2026–2027)',
+      body: [
+        'Estimado equipo de Román & Delgado C.A.:',
+        '',
+        'Durante el asueto decembrino el Despacho mantendrá labores durante los días lunes 21 y martes 22 de diciembre, lunes 28 y martes 29 de diciembre, reiniciando labores el día jueves 7 de enero de 2027.',
+        '',
+        'Con carácter obligatorio para todo el personal interno, Abogados y asistentes.',
+        '',
+        'Todo esto en virtud de la continuidad de servicios notariales, registrales, tribunales penales y tribunales civiles en funciones de guardia, garantizando la asistencia a nuestros clientes y empresas patrocinadas.'
+      ].join('\n')
+    },
+    {
+      id: 'llamado_oficina_piso8',
+      kind: 'llamado_atencion',
+      label: 'Llamado de Atención (Oficina Piso 8 / KANT)',
+      subject: 'LLAMADO DE ATENCIÓN OFICIAL: Uso Obligatorio de KANT, Manual Operativo y Seguridad Eléctrica (Piso 8)',
+      body: [
+        'Estimado equipo (Héctor Ramos, Luis Alejandro Castillo García y Mariela Isabel):',
+        '',
+        'Por instrucciones expresas de la Jefatura (Víctor Román y Luis Delgado), se emite el presente LLAMADO DE ATENCIÓN OFICIAL de estricto cumplimiento:',
+        '',
+        '1. Uso Obligatorio del Sistema KANT: Se ratifica la obligatoriedad del uso continuo y oportuno de la plataforma KANT para el registro de jornada, actuaciones y seguimiento operativo del despacho.',
+        '',
+        '2. Lectura y Suscripción del Manual de Operatividad: Se exige la lectura íntegra y formal suscripción del Manual de Operatividad de la oficina del Piso 8, C.C. Multicentro Paseo El Parral.',
+        '',
+        '3. Seguridad Eléctrica (Equipos y Luces Navideñas): Queda terminantemente prohibido dejar equipos conectados o luces navideñas encendidas al retirarse de la oficina, so pena de ocasionar un evento irregular que afecte el espacio físico propiedad de Víctor Román y Luis Delgado, así como al Centro Comercial Multicentro Paseo El Parral, donde además el Dr. Víctor Román se desempeña como Presidente de la Junta Directiva de Condominio.',
+        '',
+        'Agradecemos confirmar la lectura de este llamado directamente en su usuario de la plataforma KANT y cumplir de inmediato con lo dispuesto.'
+      ].join('\n')
+    },
+    {
+      id: 'reunion',
+      kind: 'comunicado',
+      label: 'Convocatoria / Reunión',
+      subject: 'CONVOCATORIA: Reunión de Coordinación Operativa • Román & Delgado',
+      body: [
+        'Estimado equipo de Román & Delgado C.A.:',
+        '',
+        'Se les convoca de carácter obligatorio a reunión de coordinación para revisar agenda de expedientes, guardias y asignaciones de la semana.',
+        '',
+        '- Fecha:',
+        '- Hora:',
+        '- Modalidad / Lugar:'
+      ].join('\n')
+    },
+    {
+      id: 'blanco',
+      kind: 'comunicado',
+      label: 'En Blanco',
+      subject: '',
+      body: ''
+    }
+  ];
 
 const EMAIL_VALID_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -1073,92 +1073,92 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
             {sentHistory.map((item) => {
               const ackState = ackMap[item.id];
               return (
-              <div
-                key={item.id}
-                className={`rounded-2xl border p-4 flex flex-col gap-3 ${item.kind === 'llamado_atencion' ? 'border-rose-200 bg-rose-50/40' : 'border-slate-200 bg-slate-50/70'}`}
-              >
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {item.kind === 'llamado_atencion' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-900 border border-rose-300 text-[10px] font-black">
-                          <AlertTriangle className="w-3 h-3" /> Llamado de Atención
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-black">
-                          <Check className="w-3 h-3" /> {item.deliveryChannel === 'only_kant' ? `${item.recipients.length} usuario(s) KANT` : `${item.recipients.length} correo(s)`}
-                        </span>
-                      )}
-                      {item.deliveryChannel === 'only_kant' && item.kind === 'llamado_atencion' && (
-                        <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full">
-                          Solo KANT
-                        </span>
-                      )}
-                      <span className="text-[11px] font-semibold text-slate-500">{item.sentAt}</span>
+                <div
+                  key={item.id}
+                  className={`rounded-2xl border p-4 flex flex-col gap-3 ${item.kind === 'llamado_atencion' ? 'border-rose-200 bg-rose-50/40' : 'border-slate-200 bg-slate-50/70'}`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {item.kind === 'llamado_atencion' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-900 border border-rose-300 text-[10px] font-black">
+                            <AlertTriangle className="w-3 h-3" /> Llamado de Atención
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-black">
+                            <Check className="w-3 h-3" /> {item.deliveryChannel === 'only_kant' ? `${item.recipients.length} usuario(s) KANT` : `${item.recipients.length} correo(s)`}
+                          </span>
+                        )}
+                        {item.deliveryChannel === 'only_kant' && item.kind === 'llamado_atencion' && (
+                          <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full">
+                            Solo KANT
+                          </span>
+                        )}
+                        <span className="text-[11px] font-semibold text-slate-500">{item.sentAt}</span>
+                      </div>
+                      <h4 className="font-black text-slate-900 text-sm break-words">{item.subject}</h4>
+                      <p className="text-xs text-slate-600 line-clamp-2 whitespace-pre-line">{item.bodyText}</p>
+                      <p className="text-[11px] font-mono text-slate-500 break-all">
+                        Para: {item.recipients.join(', ')}
+                      </p>
                     </div>
-                    <h4 className="font-black text-slate-900 text-sm break-words">{item.subject}</h4>
-                    <p className="text-xs text-slate-600 line-clamp-2 whitespace-pre-line">{item.bodyText}</p>
-                    <p className="text-[11px] font-mono text-slate-500 break-all">
-                      Para: {item.recipients.join(', ')}
-                    </p>
+
+                    <div className="flex flex-wrap sm:flex-col items-center sm:items-end gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleLoadKantAckStatus(item.id)}
+                        disabled={ackState?.loading}
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        title="Consultar en la nube quién confirmó lectura en su usuario de KANT"
+                      >
+                        {ackState?.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5 text-blue-600" />}
+                        <span>Acuse KANT</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSubject(item.subject);
+                          setBodyText(item.bodyText);
+                          setMessageKind(item.kind || 'comunicado');
+                          setActiveTemplateId('custom');
+                          setEditorMode('edit');
+                        }}
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Mail className="w-3.5 h-3.5" /> Reutilizar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteHistoryItem(item)}
+                        className="min-h-[36px] p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
+                        title="Eliminar registro"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="flex flex-wrap sm:flex-col items-center sm:items-end gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void handleLoadKantAckStatus(item.id)}
-                      disabled={ackState?.loading}
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      title="Consultar en la nube quién confirmó lectura en su usuario de KANT"
-                    >
-                      {ackState?.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5 text-blue-600" />}
-                      <span>Acuse KANT</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSubject(item.subject);
-                        setBodyText(item.bodyText);
-                        setMessageKind(item.kind || 'comunicado');
-                        setActiveTemplateId('custom');
-                        setEditorMode('edit');
-                      }}
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Mail className="w-3.5 h-3.5" /> Reutilizar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteHistoryItem(item)}
-                      className="min-h-[36px] p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
-                      title="Eliminar registro"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  {ackState && !ackState.loading && (
+                    <div className="pt-2.5 border-t border-slate-200/80 flex flex-wrap gap-2 text-[11px]">
+                      {ackState.items.length === 0 ? (
+                        <span className="text-slate-500 italic">Este envío no publicó notificación en usuarios de KANT.</span>
+                      ) : (
+                        ackState.items.map((ack) => (
+                          <span
+                            key={ack.targetUser}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-bold ${ack.read
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                              : 'bg-amber-50 border-amber-200 text-amber-800'
+                              }`}
+                          >
+                            {ack.read ? '✓ Lectura confirmada:' : '⏳ Pendiente:'} {ack.targetUser}
+                            {ack.read && ack.confirmedAt ? ` (${new Date(ack.confirmedAt).toLocaleString('es-VE', { dateStyle: 'short', timeStyle: 'short' })})` : ''}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  )}
                 </div>
-
-                {ackState && !ackState.loading && (
-                  <div className="pt-2.5 border-t border-slate-200/80 flex flex-wrap gap-2 text-[11px]">
-                    {ackState.items.length === 0 ? (
-                      <span className="text-slate-500 italic">Este envío no publicó notificación en usuarios de KANT.</span>
-                    ) : (
-                      ackState.items.map((ack) => (
-                        <span
-                          key={ack.targetUser}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-bold ${ack.read
-                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                            : 'bg-amber-50 border-amber-200 text-amber-800'
-                            }`}
-                        >
-                          {ack.read ? '✓ Lectura confirmada:' : '⏳ Pendiente:'} {ack.targetUser}
-                          {ack.read && ack.confirmedAt ? ` (${new Date(ack.confirmedAt).toLocaleString('es-VE', { dateStyle: 'short', timeStyle: 'short' })})` : ''}
-                        </span>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
               );
             })}
           </div>

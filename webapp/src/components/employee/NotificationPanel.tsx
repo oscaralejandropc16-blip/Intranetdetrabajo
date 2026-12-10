@@ -588,10 +588,18 @@ export default function NotificationPanel({ notifications, setNotifications, onN
                           </ul>
                         </div>
                       ) : (
-                        <div className="space-y-1.5">
-                          <p className="text-xs leading-relaxed break-words whitespace-pre-line font-medium text-slate-800 bg-white/85 p-3 rounded-xl border border-slate-200/70">
-                            {notif.message}
-                          </p>
+                        <div className="space-y-2 mt-1">
+                          <div className="text-xs leading-relaxed break-words font-medium text-slate-800 bg-white/90 p-3.5 rounded-xl border border-slate-200/80 space-y-2.5">
+                            {String(notif.message || '')
+                              .split(/\n{2,}/)
+                              .map((p) => p.trim())
+                              .filter(Boolean)
+                              .map((para, pIdx) => (
+                                <p key={pIdx} className="whitespace-pre-line">
+                                  {para}
+                                </p>
+                              ))}
+                          </div>
                           {notif.type === 'llamado_atencion' && notif.read && (
                             <p className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
                               <CheckCircle2 className="w-3.5 h-3.5" />

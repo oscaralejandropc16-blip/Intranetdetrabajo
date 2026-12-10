@@ -418,12 +418,19 @@ export default function BannerTareasEmpleado({
                 })() : '';
 
                 const esCompletada = t.estado === 'completada';
+                const diasVencida = (() => {
+                  if (esCompletada || !t.fecha_limite) return 0;
+                  const dueMs = Date.parse(`${t.fecha_limite}T23:59:59`);
+                  if (Number.isNaN(dueMs)) return 0;
+                  const diffDays = Math.floor((Date.now() - dueMs) / 86400000);
+                  return diffDays > 0 ? diffDays : 0;
+                })();
 
                 return (
                   <div
                     key={t.id}
-                    className={`bg-white rounded-3xl border transition-all duration-200 shadow-2xs hover:shadow-xs p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5 ${t.prioridad === 'urgente' && !esCompletada
-                      ? 'border-rose-200 bg-rose-50/15'
+                    className={`bg-white rounded-3xl border transition-all duration-200 shadow-2xs hover:shadow-xs p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5 ${(t.prioridad === 'urgente' || diasVencida > 0) && !esCompletada
+                      ? 'border-rose-300 bg-rose-50/25'
                       : esCompletada
                         ? 'border-emerald-200 bg-emerald-50/15'
                         : 'border-slate-200/90'
@@ -465,6 +472,12 @@ export default function BannerTareasEmpleado({
                         {esCompletada && (
                           <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Completada
+                          </span>
+                        )}
+
+                        {diasVencida > 0 && (
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-rose-600 text-white shadow-2xs">
+                            Vencida hace {diasVencida} {diasVencida === 1 ? 'día' : 'días'}
                           </span>
                         )}
 

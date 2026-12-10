@@ -1984,6 +1984,76 @@ export default function EmployeeDashboard() {
                     const isPago = topNotif.type === 'pago';
                     const isLlamado = topNotif.type === 'llamado_atencion';
 
+                    if (isLlamado) {
+                        const displayTitle =
+                            String(topNotif.title || '')
+                                .replace(/^LLAMADO DE ATENCIÓN OFICIAL\s*:?\s*/i, '')
+                                .trim() || topNotif.title;
+                        const messageParagraphs = String(topNotif.message || '')
+                            .split(/\n{2,}/)
+                            .map((p) => p.trim())
+                            .filter(Boolean);
+
+                        return (
+                            <div className="text-slate-900 p-4 sm:p-6 rounded-3xl shadow-md border border-l-4 border-rose-300 border-l-rose-600 bg-gradient-to-br from-rose-50/90 via-amber-50/30 to-white shadow-rose-950/10 space-y-4 animate-in slide-in-from-top-1">
+                                <div className="flex items-start gap-3.5">
+                                    <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm bg-gradient-to-br from-rose-700 to-red-600 shadow-rose-700/25">
+                                        <AlertCircle className="w-5 h-5" />
+                                    </div>
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                                            <span className="px-2.5 py-0.5 text-white text-[10px] font-extrabold uppercase tracking-wider rounded-full bg-rose-700">
+                                                Llamado de Atención Oficial
+                                            </span>
+                                            {topNotif.date && (
+                                                <span className="text-[11px] font-bold text-rose-800/80">
+                                                    Emitido: {topNotif.date}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <h3 className="text-sm sm:text-base font-black text-slate-900 leading-snug">
+                                            {displayTitle}
+                                        </h3>
+                                    </div>
+                                </div>
+
+                                <div className="bg-white/95 p-4 sm:p-5 rounded-2xl border border-rose-200/90 space-y-3 text-xs sm:text-[13px] text-slate-800 font-medium leading-relaxed shadow-2xs">
+                                    {messageParagraphs.length > 0 ? (
+                                        messageParagraphs.map((para, idx) => (
+                                            <p key={idx} className="whitespace-pre-line">
+                                                {para}
+                                            </p>
+                                        ))
+                                    ) : (
+                                        <p className="whitespace-pre-line">{topNotif.message}</p>
+                                    )}
+                                </div>
+
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-rose-200/70">
+                                    <span className="text-[11px] font-bold text-rose-900/80">
+                                        Emisor: <strong>{topNotif.sender || 'Jefatura (Román & Delgado)'}</strong>
+                                    </span>
+                                    <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
+                                        <button
+                                            type="button"
+                                            onClick={() => setActiveTab('notificaciones')}
+                                            className="px-3.5 py-2 bg-white hover:bg-rose-50 text-rose-800 border border-rose-200 font-bold text-xs rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                                        >
+                                            Buzón ({unreadFeedbacks.length})
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => markFeedbackRead(topNotif.id)}
+                                            className="px-4 py-2 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap bg-gradient-to-r from-rose-700 to-red-600 hover:brightness-110 shadow-rose-700/20"
+                                        >
+                                            <CheckCircle2 className="w-3.5 h-3.5" /> Confirmar Lectura y Suscripción
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    }
+
                     return (
                         <div
                             className={`text-slate-900 p-4 sm:p-5 rounded-2xl shadow-md border border-l-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3.5 animate-in slide-in-from-top-1 ${isLlamado
