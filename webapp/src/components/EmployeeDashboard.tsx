@@ -2004,7 +2004,7 @@ export default function EmployeeDashboard() {
                 <LiveStatusBar />
 
                 {/* BANNER INTELIGENTE DE LLAMADO DE ATENCIÓN / NOTIFICACIÓN DE JEFATURA / PAGO */}
-                {activeTab !== 'notificaciones' && unreadFeedbacks.length > 0 && (() => {
+                {activeTab === 'jornada' && unreadFeedbacks.length > 0 && (() => {
                     const topNotif =
                         unreadFeedbacks.find(n => n.type === 'llamado_atencion') ||
                         unreadFeedbacks[0];
@@ -2119,7 +2119,7 @@ export default function EmployeeDashboard() {
                                 </div>
                             </div>
                             <div className="flex flex-wrap items-center gap-2 shrink-0 self-end lg:self-center">
-                                {isPago && activeTab !== 'nomina' && (
+                                {isPago && (
                                     <button
                                         type="button"
                                         onClick={() => setActiveTab('nomina')}
