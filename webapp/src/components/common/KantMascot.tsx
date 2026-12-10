@@ -177,8 +177,8 @@ export default function KantMascot({
   const sizeClasses = {
     sm: 'h-9 w-9 sm:h-10 sm:w-10',
     md: 'h-14 w-14 sm:h-16 sm:w-16',
-    lg: 'h-36 sm:h-44 md:h-52 w-auto',
-    xl: 'h-52 sm:h-64 w-auto'
+    lg: 'h-20 sm:h-24 w-auto',
+    xl: 'h-32 sm:h-40 w-auto'
   }[size];
 
   return (

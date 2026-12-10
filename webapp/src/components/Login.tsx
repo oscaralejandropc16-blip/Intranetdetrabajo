@@ -96,20 +96,22 @@ export default function Login({ setAuthToken }: { setAuthToken: (token: string) 
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#0f2454] via-[#1e3a8a] to-[#1d4ed8] flex items-center justify-center p-4 sm:p-6 lg:p-8 relative overflow-hidden font-sans">
+    <div className="min-h-screen bg-gradient-to-br from-[#0f2454] via-[#1e3a8a] to-[#1d4ed8] flex items-center justify-center p-4 sm:p-6 relative overflow-y-auto font-sans">
       {/* Orbes decorativos Zafiro & Azul Hielo */}
-      <div className="pointer-events-none absolute -top-28 -left-24 w-96 h-96 rounded-full bg-sky-400/20 blur-3xl animate-float-slow" />
-      <div className="pointer-events-none absolute -bottom-28 -right-24 w-[28rem] h-[28rem] rounded-full bg-indigo-400/20 blur-3xl animate-float-slow" style={{ animationDelay: '1.2s' }} />
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -top-28 -left-24 w-96 h-96 rounded-full bg-sky-400/20 blur-3xl animate-float-slow" />
+        <div className="absolute -bottom-28 -right-24 w-[28rem] h-[28rem] rounded-full bg-indigo-400/20 blur-3xl animate-float-slow" style={{ animationDelay: '1.2s' }} />
+      </div>
 
-      <div className="w-full max-w-md z-10 animate-card-enter">
+      <div className="w-full max-w-md z-10 animate-card-enter my-auto py-2">
         
         {/* Header Section Ejecutivo con Logo Perrito KANT */}
-        <div className="text-center mb-6 flex flex-col items-center">
-          <div className="mb-3 relative p-2.5 rounded-3xl bg-white border-2 border-sky-200/80 shadow-xl shadow-blue-950/30">
+        <div className="text-center mb-4 sm:mb-5 flex flex-col items-center">
+          <div className="mb-2.5 relative p-2 rounded-2xl bg-white border-2 border-sky-200/80 shadow-xl shadow-blue-950/30">
             <KantMascot size="lg" userName={username} />
           </div>
           <div className="flex items-center justify-center gap-2">
-            <p className="font-display text-white font-extrabold tracking-tight text-2xl sm:text-[26px] flex items-center gap-1.5">
+            <p className="font-display text-white font-extrabold tracking-tight text-xl sm:text-2xl flex items-center gap-1.5">
               Plataforma <span className="text-sky-300 font-black">KANT</span>
             </p>
             <span className="relative flex h-2.5 w-2.5">
@@ -117,16 +119,16 @@ export default function Login({ setAuthToken }: { setAuthToken: (token: string) 
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400"></span>
             </span>
           </div>
-          <p className="text-xs text-blue-100 mt-1.5 font-semibold px-3.5 py-1 rounded-full bg-white/12 border border-white/20 backdrop-blur-md">
+          <p className="text-[11px] sm:text-xs text-blue-100 mt-1 font-semibold px-3 py-0.5 rounded-full bg-white/12 border border-white/20 backdrop-blur-md">
             Román & Delgado • Intranet Corporativa
           </p>
         </div>
 
         {/* Login Card Ejecutiva Blanco Nítido */}
-        <div className="bg-white border border-blue-200 p-7 sm:p-9 rounded-3xl shadow-2xl shadow-blue-950/35 relative overflow-hidden group transition-all duration-300">
+        <div className="bg-white border border-blue-200 p-5 sm:p-7 rounded-3xl shadow-2xl shadow-blue-950/35 relative overflow-hidden group transition-all duration-300">
           <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-sky-400 via-blue-600 to-indigo-600" />
           
-          <form onSubmit={handleLogin} className="space-y-5 relative z-10">
+          <form onSubmit={handleLogin} className="space-y-4 relative z-10">
             {error && (
               <div className="bg-rose-50 border border-rose-200 text-rose-700 p-3.5 rounded-2xl text-sm font-medium flex items-start gap-3 animate-in slide-in-from-top-2">
                 <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 text-rose-500" />
@@ -144,7 +146,7 @@ export default function Login({ setAuthToken }: { setAuthToken: (token: string) 
                   onChange={(e) => setUsername(e.target.value)}
                   required
                   placeholder="ID de empleado"
-                  className="w-full pl-12 pr-4 py-3.5 bg-slate-50 focus:bg-white border border-blue-200 hover:border-blue-300 rounded-2xl focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 outline-none transition-all text-slate-900 placeholder:text-slate-400 font-medium shadow-2xs"
+                  className="w-full pl-12 pr-4 py-3 bg-slate-50 focus:bg-white border border-blue-200 hover:border-blue-300 rounded-2xl focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 outline-none transition-all text-slate-900 placeholder:text-slate-400 font-medium shadow-2xs"
                 />
               </div>
             </div>
@@ -174,7 +176,7 @@ export default function Login({ setAuthToken }: { setAuthToken: (token: string) 
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   placeholder="••••••••"
-                  className="w-full pl-12 pr-4 py-3.5 bg-slate-50 focus:bg-white border border-blue-200 hover:border-blue-300 rounded-2xl focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 outline-none transition-all text-slate-900 placeholder:text-slate-400 font-medium tracking-widest shadow-2xs"
+                  className="w-full pl-12 pr-4 py-3 bg-slate-50 focus:bg-white border border-blue-200 hover:border-blue-300 rounded-2xl focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 outline-none transition-all text-slate-900 placeholder:text-slate-400 font-medium tracking-widest shadow-2xs"
                 />
               </div>
             </div>
@@ -182,7 +184,7 @@ export default function Login({ setAuthToken }: { setAuthToken: (token: string) 
             <button 
               type="submit" 
               disabled={loading}
-              className="shimmer-sweep w-full mt-3 bg-gradient-to-r from-[#1e40af] via-[#2563eb] to-[#1d4ed8] hover:from-blue-600 hover:to-indigo-600 text-white font-bold text-base py-4 rounded-2xl transition-all shadow-lg shadow-blue-700/30 hover:shadow-xl hover:shadow-blue-700/40 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center gap-2.5 group/btn cursor-pointer"
+              className="shimmer-sweep w-full mt-2 bg-gradient-to-r from-[#1e40af] via-[#2563eb] to-[#1d4ed8] hover:from-blue-600 hover:to-indigo-600 text-white font-bold text-sm sm:text-base py-3.5 rounded-2xl transition-all shadow-lg shadow-blue-700/30 hover:shadow-xl hover:shadow-blue-700/40 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center gap-2.5 group/btn cursor-pointer"
             >
               {loading ? (
                 <span className="flex items-center gap-2">
