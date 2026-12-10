@@ -2079,21 +2079,68 @@ export async function supabaseGetChatMessages(contact?: string, user?: string): 
   const currentUser = normalizeName(user || localStorage.getItem('rd_user_name') || '');
   const targetContact = normalizeName(contact || '');
 
-  let msgs = getCachedValue<any[]>('chat_messages:raw80', 8000);
+  let msgs = getCachedValue<any[]>('chat_messages:raw250', 8000);
   if (!msgs) {
-    msgs = await runDeduplicated('chat_messages:raw80', async () => {
+    msgs = await runDeduplicated('chat_messages:raw250', async () => {
       const { data, error } = await supabase
         .from('chat_messages')
         .select('id, sender_name, recipient_name, mensaje, adjunto_url, leido, created_at')
         .order('created_at', { ascending: false })
-        .limit(80);
+        .limit(250);
 
       if (error) return [];
-      return setCachedValue('chat_messages:raw80', mapChatRows(data || []));
+      return setCachedValue('chat_messages:raw250', mapChatRows(data || []));
     });
   }
 
   if (!targetContact) return msgs;
+
+  const isBossCur = checkIsJefatura(currentUser);
+  let deletedUsers: DeletedSystemUser[] = [];
+  try {
+    deletedUsers = await supabaseGetDeletedUsers();
+  } catch (e) {}
+
+  const isTargetDeleted =
+    targetContact.includes('carmen') ||
+    deletedUsers.some(d => {
+      const u = normalizeName(d.username || '');
+      const f = normalizeName(d.fullName || '');
+      return (u && (targetContact.includes(u) || u.includes(targetContact))) ||
+             (f && (targetContact.includes(f) || f.includes(targetContact)));
+    });
+
+  // Para cuentas dadas de baja vistas por Jefatura, asegurar recuperación de mensajes históricos aunque sean antiguos
+  if (isBossCur && isTargetDeleted) {
+    const searchToken = targetContact.includes('carmen')
+      ? 'carmen'
+      : (targetContact.split(/\s+/).find(t => t.length >= 3) || targetContact);
+    const archivedKey = `chat_messages:archived:${searchToken}`;
+    let archivedMsgs = getCachedValue<any[]>(archivedKey, 15000);
+    if (!archivedMsgs) {
+      archivedMsgs = await runDeduplicated(archivedKey, async () => {
+        const { data, error } = await supabase
+          .from('chat_messages')
+          .select('id, sender_name, recipient_name, mensaje, adjunto_url, leido, created_at')
+          .or(`sender_name.ilike.%${searchToken}%,recipient_name.ilike.%${searchToken}%`)
+          .order('created_at', { ascending: false })
+          .limit(120);
+        if (error) return [];
+        return setCachedValue(archivedKey, mapChatRows(data || []));
+      });
+    }
+
+    const combined = [...(archivedMsgs || []), ...msgs]
+      .filter((msg, idx, self) => msg && msg.id && idx === self.findIndex(t => t.id === msg.id));
+
+    return combined.filter((m: any) => {
+      const a = normalizeName(m.author);
+      const r = normalizeName(m.recipient);
+      const matchTargetAuthor = a.includes(searchToken) || a.includes(targetContact) || targetContact.includes(a);
+      const matchTargetRecipient = r.includes(searchToken) || r.includes(targetContact) || targetContact.includes(r);
+      return matchTargetAuthor || matchTargetRecipient;
+    });
+  }
 
   // Filtrar estrictamente para el chat entre currentUser y targetContact con normalización de acentos
   return msgs.filter((m: any) => {
@@ -2183,7 +2230,7 @@ export async function supabaseGetChatConversations(paramUser?: string): Promise<
     const contactsList = Array.from(contactsMap.values()).filter(c => !isDeletedContact(c.full_name));
 
     // 3. Reutilizar mensajes recientes cacheados o consultar
-    let allMsgsRaw = getCachedValue<any[]>('chat_messages:raw80', 10000);
+    let allMsgsRaw = getCachedValue<any[]>('chat_messages:raw250', 10000);
     let allMsgs: any[] = [];
     if (allMsgsRaw) {
       allMsgs = allMsgsRaw
@@ -2201,9 +2248,9 @@ export async function supabaseGetChatConversations(paramUser?: string): Promise<
         .from('chat_messages')
         .select('id, sender_name, recipient_name, mensaje, leido, created_at')
         .order('created_at', { ascending: false })
-        .limit(80);
+        .limit(250);
       allMsgs = messages || [];
-      setCachedValue('chat_messages:raw80', mapChatRows(allMsgs));
+      setCachedValue('chat_messages:raw250', mapChatRows(allMsgs));
     }
 
     const conversations: any[] = [];
@@ -2244,6 +2291,65 @@ export async function supabaseGetChatConversations(paramUser?: string): Promise<
         lastMessageIsMe: lastMsg ? normalizeName(lastMsg.sender_name).includes(currentLower) : false,
         totalMessages: relMsgs.length
       });
+    }
+
+    // 4. Solo para Jefatura: adjuntar conversaciones históricas de personal dado de baja (p.ej. Carmen Luisa)
+    if (isBossU) {
+      const archivedMap = new Map<string, { displayName: string; tokens: string[]; forceShow?: boolean }>();
+      archivedMap.set('carmen', { displayName: 'Carmen Luisa', tokens: ['carmen'], forceShow: true });
+
+      for (const d of deletedUsers) {
+        if (d.role === 'jefatura') continue;
+        const dUser = normalizeName(d.username || '');
+        const dFull = normalizeName(d.fullName || '');
+        const dEmail = normalizeName(d.email || '');
+        if (dUser.includes('carmen') || dFull.includes('carmen') || dEmail.includes('carmen')) {
+          continue;
+        }
+        const key = dUser || dFull;
+        if (!key || key === 'contador') continue;
+        const firstTok = (dFull || dUser).split(/\s+/).find(t => t.length >= 3) || key;
+        archivedMap.set(key, {
+          displayName: d.fullName || d.username,
+          tokens: Array.from(new Set([dUser, dFull, firstTok].filter(Boolean)))
+        });
+      }
+
+      for (const [archKey, archInfo] of archivedMap.entries()) {
+        let relMsgs = allMsgs.filter((m: any) => {
+          const a = normalizeName(m.sender_name);
+          const r = normalizeName(m.recipient_name);
+          return archInfo.tokens.some(tok => a.includes(tok) || r.includes(tok));
+        });
+
+        if (relMsgs.length === 0) {
+          const searchTok = archInfo.tokens[0] || archKey;
+          const { data: olderRows } = await supabase
+            .from('chat_messages')
+            .select('id, sender_name, recipient_name, mensaje, leido, created_at')
+            .or(`sender_name.ilike.%${searchTok}%,recipient_name.ilike.%${searchTok}%`)
+            .order('created_at', { ascending: false })
+            .limit(20);
+          if (Array.isArray(olderRows) && olderRows.length > 0) {
+            relMsgs = olderRows;
+          }
+        }
+
+        if (relMsgs.length > 0 || archInfo.forceShow) {
+          const lastMsg = relMsgs[0];
+          conversations.push({
+            employee: archInfo.displayName,
+            role: 'Ex-empleado • Historial (Baja)',
+            isArchived: true,
+            unreadCountJefe: 0,
+            unreadCountEmpleado: 0,
+            lastMessage: lastMsg ? lastMsg.mensaje : 'Historial de conversaciones',
+            lastMessageTime: lastMsg ? formatTime12h(new Date(lastMsg.created_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })) : '',
+            lastMessageIsMe: lastMsg ? normalizeName(lastMsg.sender_name).includes(currentLower) : false,
+            totalMessages: relMsgs.length
+          });
+        }
+      }
     }
 
     return setCachedValue(convCacheKey, conversations);

@@ -54,6 +54,7 @@ export interface LiveChatMessage {
 export interface ConversationItem {
   employee: string;
   role: string;
+  isArchived?: boolean;
   unreadCountJefe: number;
   unreadCountEmpleado: number;
   lastMessage: string;
@@ -223,7 +224,7 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
     const clean = (s?: string) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
     const targetClean = clean(rawName);
     const currClean = clean(effectiveCurrentUser);
-    if (!targetClean || isContactDeleted(rawName)) return '';
+    if (!targetClean || (!isJefatura && isContactDeleted(rawName))) return '';
     if (currClean && (currClean === targetClean || currClean.includes(targetClean) || targetClean.includes(currClean))) return '';
 
     const match = list.find(c => {
@@ -231,7 +232,7 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
       return empClean === targetClean || empClean.includes(targetClean) || targetClean.includes(empClean);
     });
     return match ? match.employee : rawName.trim();
-  }, [effectiveCurrentUser, isContactDeleted]);
+  }, [effectiveCurrentUser, isContactDeleted, isJefatura]);
 
   const [activeEmployee, setActiveEmployee] = useState<string>(() => {
     return resolveTargetContact(initialEmployee, DEFAULT_CONTACTS);
@@ -307,7 +308,7 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
         serverMsgs = response.data;
       }
 
-      // 2. Limpiar y combinar con cola local offline
+      // 2. Limpiar y combinar con cola local offline y respuestas heredadas locales
       const deletedList: string[] = JSON.parse(localStorage.getItem('rd_deleted_chat_messages') || '[]');
       const qRaw = localStorage.getItem('rd_all_employee_replies_queue');
       let localQ: LiveChatMessage[] = [];
@@ -326,8 +327,32 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
         } catch (e) { }
       }
 
+      const legacyReplies: LiveChatMessage[] = [];
+      try {
+        const legacyMapRaw = localStorage.getItem('rd_local_employee_replies');
+        if (legacyMapRaw) {
+          const legacyMap = JSON.parse(legacyMapRaw);
+          if (legacyMap && typeof legacyMap === 'object') {
+            Object.values(legacyMap).forEach((items: any) => {
+              if (!Array.isArray(items)) return;
+              items.forEach((item: any) => {
+                if (!item || !item.mensaje || !item.id || deletedList.includes(item.id)) return;
+                if (serverMsgs.some(s => s.id === item.id || (s.mensaje === item.mensaje && s.author === item.author))) return;
+                const repAuthor = item.author || 'Carmen Luisa';
+                const fromBoss = isUserBoss(repAuthor, item.author_role);
+                legacyReplies.push({
+                  ...item,
+                  author: repAuthor,
+                  recipient: item.recipient || (fromBoss ? activeEmployee : 'jefatura')
+                });
+              });
+            });
+          }
+        }
+      } catch (e) { }
+
       // 3. Filtrar eliminados y deduplicar estrictamente por ID único
-      const combined = [...serverMsgs, ...localQ]
+      const combined = [...serverMsgs, ...localQ, ...legacyReplies]
         .filter(m => m && m.id && !deletedList.includes(m.id) && (!m.mensaje || !deletedList.includes(m.mensaje.trim())))
         .filter((msg, idx, self) => idx === self.findIndex(t => t.id === msg.id));
 
@@ -753,6 +778,17 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
   const filteredMessages = useMemo(() => {
     const cleanCurrent = (effectiveCurrentUser || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
     const cleanActive = (activeEmployee || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const activeIsArchived = isContactDeleted(activeEmployee) || conversations.some(c => {
+      const cClean = (c.employee || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      return c.isArchived && (cClean === cleanActive || cClean.includes(cleanActive) || cleanActive.includes(cClean));
+    });
+
+    const matchesActiveTarget = (val: string) => {
+      if (!val || !cleanActive) return false;
+      if (val === cleanActive || val.includes(cleanActive) || cleanActive.includes(val)) return true;
+      if (cleanActive.includes('carmen') && val.includes('carmen')) return true;
+      return false;
+    };
 
     return messages
       .filter(m => {
@@ -764,6 +800,9 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
         const author = (m.author || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
         const recipient = (m.recipient || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
+        // 0. Historial completo para cuentas dadas de baja consultadas por Jefatura
+        const isArchivedBossMatch = isJefatura && activeIsArchived && (matchesActiveTarget(author) || matchesActiveTarget(recipient));
+
         // 1. Mensaje de mí para el contacto activo
         const isFromCurrentToActive =
           (author.includes(cleanCurrent) || cleanCurrent.includes(author)) &&
@@ -774,7 +813,7 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
           (author.includes(cleanActive) || cleanActive.includes(author)) &&
           (recipient.includes(cleanCurrent) || cleanCurrent.includes(recipient) || !recipient || (isUserBoss(cleanCurrent) && recipient.includes('jefatura')));
 
-        if (!isFromCurrentToActive && !isFromActiveToCurrent) {
+        if (!isArchivedBossMatch && !isFromCurrentToActive && !isFromActiveToCurrent) {
           return false;
         }
 
@@ -805,7 +844,7 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
         if (tA && tB && tA !== tB) return tA - tB;
         return (a.fecha || '').localeCompare(b.fecha || '');
       });
-  }, [activeEmployee, effectiveCurrentUser, filterMode, messages, searchQuery]);
+  }, [activeEmployee, conversations, effectiveCurrentUser, filterMode, isContactDeleted, isJefatura, messages, searchQuery]);
 
   // Scroll automático fluido al fondo al cambiar de conversación o recibir mensajes
   useEffect(() => {
@@ -874,10 +913,11 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
     }, 0);
   }, [conversations, isJefatura]);
 
-  // Filtrado de contactos excluyendo al usuario actualmente logueado y a los dados de baja
+  // Filtrado de contactos excluyendo al usuario logueado (manteniendo historial archivado solo para Jefatura)
   const filteredConversations = (conversations || []).filter(c => {
     if (!c || !c.employee) return false;
-    if (isContactDeleted(c.employee)) return false;
+    const isArchivedOrDeleted = Boolean(c.isArchived) || isContactDeleted(c.employee);
+    if (!isJefatura && isArchivedOrDeleted) return false;
     const empLower = (c.employee || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
     const currLower = (effectiveCurrentUser || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
     const isSelf = (empLower && currLower) ? (empLower.includes(currLower) || currLower.includes(empLower)) : false;
@@ -960,7 +1000,10 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
         {/* Lista de Chats / Empleados */}
         <div className="flex-1 overflow-y-auto divide-y divide-white/5">
           {filteredConversations.map((conv, cIdx) => {
-            const isActive = (activeEmployee || '').toLowerCase() === (conv.employee || '').toLowerCase();
+            const isArchived = Boolean(conv.isArchived) || isContactDeleted(conv.employee);
+            const activeNorm = (activeEmployee || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+            const convNorm = (conv.employee || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+            const isActive = Boolean(activeNorm) && activeNorm === convNorm;
             const contactUnread = isJefatura ? conv.unreadCountJefe : conv.unreadCountEmpleado;
 
             return (
@@ -979,23 +1022,30 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
                   }).catch(() => { });
                 }}
                 className={`w-full p-3 flex items-start gap-3 text-left transition-colors cursor-pointer relative ${isActive ? 'bg-[#2a3942]' : 'hover:bg-[#202c33]/60'
-                  }`}
+                  } ${isArchived ? 'opacity-85' : ''}`}
               >
                 <div className="relative shrink-0">
-                  <div className={`w-10 h-10 rounded-full border border-white/10 flex items-center justify-center text-white font-bold text-sm shadow-xs ${isUserBoss(conv.employee) ? 'bg-blue-600/30 text-blue-200' : 'bg-[#202c33]'
+                  <div className={`w-10 h-10 rounded-full border border-white/10 flex items-center justify-center text-white font-bold text-sm shadow-xs ${isArchived ? 'bg-rose-900/40 text-rose-200 border-rose-500/30' : isUserBoss(conv.employee) ? 'bg-blue-600/30 text-blue-200' : 'bg-[#202c33]'
                     }`}>
                     {(conv.employee || 'U').charAt(0).toUpperCase()}
                   </div>
                   <span
-                    className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-[#111b21] ${isUserBoss(conv.employee) ? 'bg-blue-400' : 'bg-emerald-400'
+                    className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-[#111b21] ${isArchived ? 'bg-rose-500' : isUserBoss(conv.employee) ? 'bg-blue-400' : 'bg-emerald-400'
                       }`}
-                    title={isUserBoss(conv.employee) ? 'Socio Director / Jefatura' : 'Equipo KANT'}
+                    title={isArchived ? 'Ex-empleado • Historial de solo lectura' : isUserBoss(conv.employee) ? 'Socio Director / Jefatura' : 'Equipo KANT'}
                   ></span>
                 </div>
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1 mb-0.5">
-                    <h4 className="text-xs font-bold text-white truncate">{conv.employee}</h4>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h4 className="text-xs font-bold text-white truncate">{conv.employee}</h4>
+                      {isArchived && (
+                        <span className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[9px] font-black uppercase shrink-0">
+                          Baja
+                        </span>
+                      )}
+                    </div>
                     {conv.lastMessageTime && (
                       <span className="text-[10px] text-slate-400 shrink-0">{conv.lastMessageTime.split(',')[1] || conv.lastMessageTime}</span>
                     )}
@@ -1384,50 +1434,60 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
               <div className="h-1 w-full pointer-events-none" />
             </div>
 
-            {/* QUICK REPLY PRESETS */}
-            <div className="bg-[#111b21] px-3 py-2 border-t border-white/5 flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-              <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider shrink-0 flex items-center gap-1 pl-1">
-                <Zap className="w-3 h-3 text-blue-400" /> Rápidas:
-              </span>
-              {quickPresets.map((preset, pIdx) => (
-                <button
-                  key={pIdx}
-                  onClick={() => handleSend(preset)}
-                  className="flex-shrink-0 px-2.5 py-1 rounded-full bg-[#202c33] hover:bg-emerald-600/30 hover:border-emerald-500/40 text-slate-300 hover:text-white border border-white/5 text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap"
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
+            {isContactDeleted(activeEmployee) ? (
+              <div className="bg-[#182229] px-4 py-3 border-t border-white/5 text-center">
+                <p className="text-xs font-semibold text-rose-300/90">
+                  Historial de solo lectura • {activeEmployee} fue dado de baja y no admite nuevos mensajes.
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* QUICK REPLY PRESETS */}
+                <div className="bg-[#111b21] px-3 py-2 border-t border-white/5 flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+                  <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider shrink-0 flex items-center gap-1 pl-1">
+                    <Zap className="w-3 h-3 text-blue-400" /> Rápidas:
+                  </span>
+                  {quickPresets.map((preset, pIdx) => (
+                    <button
+                      key={pIdx}
+                      onClick={() => handleSend(preset)}
+                      className="flex-shrink-0 px-2.5 py-1 rounded-full bg-[#202c33] hover:bg-emerald-600/30 hover:border-emerald-500/40 text-slate-300 hover:text-white border border-white/5 text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
 
-            {/* WHATSAPP-STYLE INPUT BAR */}
-            <div className="bg-[#1f2c34] p-3 sm:p-3.5 border-t border-white/5 flex items-center gap-2">
-              <input
-                type="text"
-                placeholder={activeEmployee ? `Escribe un mensaje a ${activeEmployee}...` : "Escribe tu mensaje..."}
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSend();
-                  }
-                }}
-                className="flex-1 bg-[#2a3942] text-white placeholder-slate-400 text-xs sm:text-sm px-4 py-2.5 rounded-2xl outline-none border border-transparent focus:border-emerald-500/50 transition-all font-normal"
-              />
+                {/* WHATSAPP-STYLE INPUT BAR */}
+                <div className="bg-[#1f2c34] p-3 sm:p-3.5 border-t border-white/5 flex items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder={activeEmployee ? `Escribe un mensaje a ${activeEmployee}...` : "Escribe tu mensaje..."}
+                    value={inputText}
+                    onChange={(e) => setInputText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        handleSend();
+                      }
+                    }}
+                    className="flex-1 bg-[#2a3942] text-white placeholder-slate-400 text-xs sm:text-sm px-4 py-2.5 rounded-2xl outline-none border border-transparent focus:border-emerald-500/50 transition-all font-normal"
+                  />
 
-              <button
-                onClick={() => handleSend()}
-                disabled={!inputText.trim() || isSending}
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md ${inputText.trim() && !isSending
-                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white scale-105 active:scale-95'
-                  : 'bg-[#2a3942] text-slate-500 cursor-not-allowed'
-                  }`}
-                title="Enviar mensaje"
-              >
-                <Send className="w-4 h-4 ml-0.5" />
-              </button>
-            </div>
+                  <button
+                    onClick={() => handleSend()}
+                    disabled={!inputText.trim() || isSending}
+                    className={`w-10 h-10 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md ${inputText.trim() && !isSending
+                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white scale-105 active:scale-95'
+                      : 'bg-[#2a3942] text-slate-500 cursor-not-allowed'
+                      }`}
+                    title="Enviar mensaje"
+                  >
+                    <Send className="w-4 h-4 ml-0.5" />
+                  </button>
+                </div>
+              </>
+            )}
           </>
         )}
 
