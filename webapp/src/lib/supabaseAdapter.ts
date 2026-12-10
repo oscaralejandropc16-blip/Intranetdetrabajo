@@ -3273,16 +3273,35 @@ export const DEFAULT_SYSTEM_USERS: SystemUser[] = [
   }
 ];
 
+function isAccidentalCastilloDuplicate(d: Partial<DeletedSystemUser>): boolean {
+  const dfull = normalizeName(d?.fullName);
+  const duname = String(d?.username || '').toLowerCase().trim();
+  return (
+    dfull === 'luis castillo' ||
+    dfull === 'castillo' ||
+    dfull === 'castillo l' ||
+    (duname === 'luiscastillo' && dfull !== 'luis alejandro castillo garcia')
+  );
+}
+
+function cleanDeletedUsersList(list: DeletedSystemUser[]): { cleaned: DeletedSystemUser[]; changed: boolean } {
+  const cleaned = (list || []).filter((d) => d && !isAccidentalCastilloDuplicate(d));
+  return { cleaned, changed: cleaned.length !== (list || []).length };
+}
+
 function isUserInDeletedList(u: Partial<SystemUser>, deletedList: DeletedSystemUser[]): boolean {
   const uname = String(u?.username || '').toLowerCase().trim();
   const uemail = String(u?.email || '').toLowerCase().trim();
   const ufull = normalizeName(u?.fullName);
   if (!uname || uname === 'contador') return true;
-  return deletedList.some((d) =>
-    (d.username && d.username.toLowerCase().trim() === uname) ||
-    (d.email && uemail && d.email.toLowerCase().trim() === uemail) ||
-    (d.fullName && ufull && normalizeName(d.fullName) === ufull)
-  );
+  return deletedList.some((d) => {
+    if (isAccidentalCastilloDuplicate(d)) return false;
+    return (
+      (d.username && d.username.toLowerCase().trim() === uname) ||
+      (d.email && uemail && d.email.toLowerCase().trim() === uemail) ||
+      (d.fullName && ufull && normalizeName(d.fullName) === ufull)
+    );
+  });
 }
 
 function filterActiveUsersAgainstDeleted(list: SystemUser[], deletedList: DeletedSystemUser[]): SystemUser[] {
@@ -3371,6 +3390,7 @@ export async function supabaseGetSystemUsers(forceRemote = false): Promise<Syste
               const reconciled = reconcileSystemUsers(parsed, deletedList);
               if (hasSystemUsersChanged(parsed, reconciled)) {
                 localStorage.setItem('rd_system_users_directory', JSON.stringify(reconciled));
+                void supabaseSaveSystemUsers(reconciled);
               }
               fetchRemoteSystemUsers(deletedList);
               return setCachedValue('system_users:all', reconciled);
@@ -3561,8 +3581,13 @@ export async function supabaseGetDeletedUsers(): Promise<DeletedSystemUser[]> {
         try {
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed)) {
+            const { cleaned, changed } = cleanDeletedUsersList(parsed);
+            if (changed) {
+              localStorage.setItem('rd_system_deleted_users_history', JSON.stringify(cleaned));
+              void supabaseSaveDeletedUsers(cleaned);
+            }
             fetchRemoteDeletedUsers();
-            return setCachedValue('deleted_users:all', parsed);
+            return setCachedValue('deleted_users:all', cleaned);
           }
         } catch (e) {}
       }
@@ -3577,9 +3602,13 @@ export async function supabaseGetDeletedUsers(): Promise<DeletedSystemUser[]> {
       if (!error && existing && existing.length > 0 && existing[0].contenido) {
         const parsed = JSON.parse(existing[0].contenido);
         if (Array.isArray(parsed)) {
-          localStorage.setItem('rd_system_deleted_users_history', JSON.stringify(parsed));
+          const { cleaned, changed } = cleanDeletedUsersList(parsed);
+          localStorage.setItem('rd_system_deleted_users_history', JSON.stringify(cleaned));
+          if (changed) {
+            void supabaseSaveDeletedUsers(cleaned);
+          }
           lastRemoteDeletedUsersFetchAt = Date.now();
-          return setCachedValue('deleted_users:all', parsed);
+          return setCachedValue('deleted_users:all', cleaned);
         }
       }
 
@@ -3610,8 +3639,12 @@ async function fetchRemoteDeletedUsers() {
     if (!error && data && data.length > 0 && data[0].contenido) {
       const parsed = JSON.parse(data[0].contenido);
       if (Array.isArray(parsed)) {
-        localStorage.setItem('rd_system_deleted_users_history', JSON.stringify(parsed));
-        setCachedValue('deleted_users:all', parsed);
+        const { cleaned, changed } = cleanDeletedUsersList(parsed);
+        localStorage.setItem('rd_system_deleted_users_history', JSON.stringify(cleaned));
+        setCachedValue('deleted_users:all', cleaned);
+        if (changed) {
+          void supabaseSaveDeletedUsers(cleaned);
+        }
       }
     }
   } catch (e) {}
