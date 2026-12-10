@@ -17,7 +17,9 @@ import {
   Wallet,
   Image as ImageIcon,
   Eye,
-  Download
+  Download,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { WhatsAppStyleChat, checkIsFromBoss } from '../chat/WhatsAppStyleChat';
 import { normalizeSupervisorName, supabaseGetRecibosNomina } from '../../lib/supabaseAdapter';
@@ -69,6 +71,11 @@ export default function NotificationPanel({ notifications, setNotifications, onN
   const [activeChatNotif, setActiveChatNotif] = useState<Notification | null>(null);
   const [captureModalImg, setCaptureModalImg] = useState<{ url: string; title: string } | null>(null);
   const [downloadingReciboId, setDownloadingReciboId] = useState<string | null>(null);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const toggleExpand = (id: string | number) => {
+    const k = String(id);
+    setExpandedIds(prev => ({ ...prev, [k]: !prev[k] }));
+  };
   const [localRepliesMap, setLocalRepliesMap] = useState<Record<string, any[]>>(() => {
     try {
       return JSON.parse(localStorage.getItem('rd_local_employee_replies') || '{}');
@@ -366,7 +373,18 @@ export default function NotificationPanel({ notifications, setNotifications, onN
           {paginatedList.map((notif) => {
             const isUnread = !notif.read;
             const notifKey = String(notif.id);
+            const isExpanded = Boolean(expandedIds[notifKey]);
             const notifDate = notif.date || '';
+            const displayTitle =
+              notif.type === 'llamado_atencion'
+                ? (String(notif.title || '').replace(/^LLAMADO DE ATENCIÓN OFICIAL\s*:?\s*/i, '').trim() || notif.title)
+                : notif.title;
+            const summaryPreview =
+              notif.type === 'pago'
+                ? `Bs. ${(notif.montoVes ?? 0) > 0 ? notif.montoVes?.toLocaleString('es-VE', { minimumFractionDigits: 2 }) : 'Acreditado'}${(notif.montoUsd ?? 0) > 0 ? ` (Ref: $ ${notif.montoUsd?.toFixed(2)})` : ''} • ${notif.banco || 'Banco'}${notif.referenciaPago ? ` • Ref: ${notif.referenciaPago}` : ''}`
+                : Array.isArray(notif.detalles) && notif.detalles.length > 0
+                  ? `${notif.detalles.length} cambio(s): ${notif.detalles.join(' • ')}`
+                  : String(notif.message || '').replace(/\s+/g, ' ').trim();
 
             // Obtener todas las respuestas combinando mapa local y cola global
             let globalQueueReplies: any[] = [];
@@ -457,12 +475,19 @@ export default function NotificationPanel({ notifications, setNotifications, onN
                       )}
                     </div>
 
-                    <h4 className="text-sm sm:text-base font-black tracking-tight text-slate-900 break-words">
-                      {notif.type === 'llamado_atencion'
-                        ? (String(notif.title || '').replace(/^LLAMADO DE ATENCIÓN OFICIAL\s*:?\s*/i, '').trim() || notif.title)
-                        : notif.title}
+                    <h4
+                      onClick={() => toggleExpand(notif.id)}
+                      className="text-sm sm:text-base font-black tracking-tight text-slate-900 break-words cursor-pointer hover:text-blue-800 transition-colors"
+                    >
+                      {displayTitle}
                     </h4>
 
+                    {!isExpanded ? (
+                      <p className={`text-xs leading-relaxed line-clamp-2 break-words ${notif.type === 'pago' ? 'font-bold text-emerald-800' : 'text-slate-600 font-medium'}`}>
+                        {summaryPreview}
+                      </p>
+                    ) : (
+                      <>
                     {/* Mensaje Principal o Detalles */}
                       {notif.type === 'pago' ? (
                         <div className="mt-2 p-3.5 rounded-2xl bg-gradient-to-br from-emerald-50 via-emerald-50/70 to-teal-50 border border-emerald-300 text-xs text-emerald-950 space-y-3 shadow-xs">
@@ -611,61 +636,88 @@ export default function NotificationPanel({ notifications, setNotifications, onN
                           )}
                         </div>
                       )}
+                      </>
+                    )}
 
                   </div>
                 </div>
 
                 {/* Pie de tarjeta limpio: Emisor y Botones */}
-                <div className="pt-3 border-t border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="pt-2.5 border-t border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                     Emisor: <span className="text-slate-800 font-extrabold">{normalizeSupervisorName(notif.sender, notif.date) || 'Luis Delgado'} (Jefatura)</span>
                   </p>
 
-                  {/* Botones de Acción: Chat Unificado y Marcar Leído */}
+                  {/* Botones de Acción: Leer más / Ocultar, Chat y Marcar Leído */}
                   <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto shrink-0">
                     <button
                       type="button"
-                      onClick={() => setActiveChatNotif(notif)}
-                      className="px-3.5 py-2 bg-[#075E54] hover:bg-[#128C7E] text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                      title="Abrir hilo de conversación oficial con Jefatura"
+                      onClick={() => toggleExpand(notif.id)}
+                      className={`px-3.5 py-2 font-bold text-xs rounded-xl border transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${!isExpanded && notif.type === 'llamado_atencion' && isUnread
+                        ? 'bg-rose-700 hover:bg-rose-800 text-white border-rose-700'
+                        : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
                     >
-                      <MessageSquare className="w-3.5 h-3.5 text-emerald-300" />
-                      <span>Abrir Conversación</span>
-                      {replies.length > 0 && (
-                        <span className="px-1.5 py-0.2 bg-emerald-400 text-slate-950 font-black rounded-full text-[9px]">
-                          {replies.length}
-                        </span>
+                      {isExpanded ? (
+                        <>
+                          <ChevronUp className="w-3.5 h-3.5" />
+                          <span>Ocultar</span>
+                        </>
+                      ) : (
+                        <>
+                          <ChevronDown className="w-3.5 h-3.5" />
+                          <span>Leer más</span>
+                        </>
                       )}
                     </button>
 
-                    {isUnread ? (
-                      <button
-                        type="button"
-                        onClick={() => handleMarkAsRead(notif.id)}
-                        className={`px-3.5 py-2 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${notif.type === 'llamado_atencion'
-                          ? 'bg-rose-700 hover:bg-rose-800 text-white'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                          }`}
-                        title={notif.type === 'llamado_atencion' ? 'Confirmar lectura y suscripción' : 'Marcar bitácora como atendida'}
-                      >
-                        <CheckCircle2 className={`w-3.5 h-3.5 ${notif.type === 'llamado_atencion' ? 'text-white' : 'text-emerald-600'}`} />
-                        <span>{notif.type === 'llamado_atencion' ? 'Confirmar Lectura' : 'Leído'}</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleMarkAsUnread(notif.id)}
-                        className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 rounded-xl transition-colors cursor-pointer"
-                        title="Volver a marcar como pendiente"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                      </button>
+                    {isExpanded && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setActiveChatNotif(notif)}
+                          className="px-3.5 py-2 bg-[#075E54] hover:bg-[#128C7E] text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                          title="Abrir hilo de conversación oficial con Jefatura"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5 text-emerald-300" />
+                          <span>Abrir Conversación</span>
+                          {replies.length > 0 && (
+                            <span className="px-1.5 py-0.2 bg-emerald-400 text-slate-950 font-black rounded-full text-[9px]">
+                              {replies.length}
+                            </span>
+                          )}
+                        </button>
+
+                        {isUnread ? (
+                          <button
+                            type="button"
+                            onClick={() => handleMarkAsRead(notif.id)}
+                            className={`px-3.5 py-2 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${notif.type === 'llamado_atencion'
+                              ? 'bg-rose-700 hover:bg-rose-800 text-white'
+                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                              }`}
+                            title={notif.type === 'llamado_atencion' ? 'Confirmar lectura y suscripción' : 'Marcar bitácora como atendida'}
+                          >
+                            <CheckCircle2 className={`w-3.5 h-3.5 ${notif.type === 'llamado_atencion' ? 'text-white' : 'text-emerald-600'}`} />
+                            <span>{notif.type === 'llamado_atencion' ? 'Confirmar Lectura' : 'Leído'}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleMarkAsUnread(notif.id)}
+                            className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 rounded-xl transition-colors cursor-pointer"
+                            title="Volver a marcar como pendiente"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
 
-                {/* HILO DE RESPUESTAS RECIENTES (PREVIEW RÁPIDO) */}
-                {replies.length > 0 && (
+                {/* HILO DE RESPUESTAS RECIENTES (SOLO AL EXPANDIR) */}
+                {isExpanded && replies.length > 0 && (
                   <div className="mt-3 pt-3 border-t border-slate-200/80 space-y-2">
                     <p className="text-[10px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-1">
                       <CornerDownRight className="w-3.5 h-3.5 text-emerald-600" /> Última actividad en esta Bitácora:

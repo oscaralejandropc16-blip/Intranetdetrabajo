@@ -268,6 +268,7 @@ export default function EmployeeDashboard() {
     const [pendingTasks, setPendingTasks] = useState<any[]>([]);
     const [allFutureTasks, setAllFutureTasks] = useState<any[]>([]);
     const [notifications, setNotifications] = useState<any[]>([]);
+    const [expandedBannerId, setExpandedBannerId] = useState<string | null>(null);
     const [draftComment, setDraftComment] = useState<string | null>(null);
     const [draftSupervisor, setDraftSupervisor] = useState<string | null>(null);
     const [globalExpedientes, setGlobalExpedientes] = useState<any[]>(() => getStoredExpedientes());
@@ -2012,6 +2013,7 @@ export default function EmployeeDashboard() {
                     const isLlamado = topNotif.type === 'llamado_atencion';
 
                     if (isLlamado) {
+                        const isBannerOpen = expandedBannerId === String(topNotif.id);
                         const displayTitle =
                             String(topNotif.title || '')
                                 .replace(/^LLAMADO DE ATENCIÓN OFICIAL\s*:?\s*/i, '')
@@ -2022,10 +2024,10 @@ export default function EmployeeDashboard() {
                             .filter(Boolean);
 
                         return (
-                            <div className="text-slate-900 p-4 sm:p-6 rounded-3xl shadow-md border border-l-4 border-rose-300 border-l-rose-600 bg-gradient-to-br from-rose-50/90 via-amber-50/30 to-white shadow-rose-950/10 space-y-4 animate-in slide-in-from-top-1">
-                                <div className="flex items-start gap-3.5">
-                                    <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm bg-gradient-to-br from-rose-700 to-red-600 shadow-rose-700/25">
-                                        <AlertCircle className="w-5 h-5" />
+                            <div className="text-slate-900 p-4 sm:p-5 rounded-2xl shadow-md border border-l-4 border-rose-300 border-l-rose-600 bg-gradient-to-br from-rose-50/90 via-amber-50/30 to-white shadow-rose-950/10 space-y-3 animate-in slide-in-from-top-1">
+                                <div className="flex items-start gap-3">
+                                    <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm bg-gradient-to-br from-rose-700 to-red-600 shadow-rose-700/25">
+                                        <AlertCircle className="w-4 h-4" />
                                     </div>
                                     <div className="min-w-0 flex-1 space-y-1">
                                         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -2038,43 +2040,62 @@ export default function EmployeeDashboard() {
                                                 </span>
                                             )}
                                         </div>
-                                        <h3 className="text-sm sm:text-base font-black text-slate-900 leading-snug break-words">
+                                        <h3
+                                            onClick={() => setExpandedBannerId(isBannerOpen ? null : String(topNotif.id))}
+                                            className="text-sm sm:text-base font-black text-slate-900 leading-snug break-words cursor-pointer hover:text-rose-800 transition-colors"
+                                        >
                                             {displayTitle}
                                         </h3>
+                                        {!isBannerOpen && (
+                                            <p className="text-xs text-slate-600 font-medium line-clamp-2 break-words">
+                                                {String(topNotif.message || '').replace(/\s+/g, ' ').trim()}
+                                            </p>
+                                        )}
                                     </div>
                                 </div>
 
-                                <div className="bg-white/95 p-4 sm:p-5 rounded-2xl border border-rose-200/90 space-y-3 text-xs sm:text-[13px] text-slate-800 font-medium leading-relaxed shadow-2xs min-w-0">
-                                    {messageParagraphs.length > 0 ? (
-                                        messageParagraphs.map((para, idx) => (
-                                            <p key={idx} className="whitespace-pre-line break-words">
-                                                {para}
-                                            </p>
-                                        ))
-                                    ) : (
-                                        <p className="whitespace-pre-line break-words">{topNotif.message}</p>
-                                    )}
-                                </div>
+                                {isBannerOpen && (
+                                    <div className="bg-white/95 p-4 sm:p-5 rounded-2xl border border-rose-200/90 space-y-3 text-xs sm:text-[13px] text-slate-800 font-medium leading-relaxed shadow-2xs min-w-0">
+                                        {messageParagraphs.length > 0 ? (
+                                            messageParagraphs.map((para, idx) => (
+                                                <p key={idx} className="whitespace-pre-line break-words">
+                                                    {para}
+                                                </p>
+                                            ))
+                                        ) : (
+                                            <p className="whitespace-pre-line break-words">{topNotif.message}</p>
+                                        )}
+                                    </div>
+                                )}
 
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-rose-200/70">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-rose-200/70">
                                     <span className="text-[11px] font-bold text-rose-900/80 break-words">
                                         Emisor: <strong>{topNotif.sender || 'Jefatura (Román & Delgado)'}</strong>
                                     </span>
                                     <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
                                         <button
                                             type="button"
-                                            onClick={() => setActiveTab('notificaciones')}
+                                            onClick={() => setExpandedBannerId(isBannerOpen ? null : String(topNotif.id))}
                                             className="px-3.5 py-2 bg-white hover:bg-rose-50 text-rose-800 border border-rose-200 font-bold text-xs rounded-xl transition-colors cursor-pointer whitespace-nowrap"
                                         >
-                                            Buzón ({unreadFeedbacks.length})
+                                            {isBannerOpen ? 'Ocultar' : 'Leer más'}
                                         </button>
                                         <button
                                             type="button"
-                                            onClick={() => markFeedbackRead(topNotif.id)}
-                                            className="px-4 py-2 text-white font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm whitespace-normal sm:whitespace-nowrap text-center bg-gradient-to-r from-rose-700 to-red-600 hover:brightness-110 shadow-rose-700/20"
+                                            onClick={() => setActiveTab('notificaciones')}
+                                            className="px-3.5 py-2 bg-white hover:bg-rose-50 text-slate-700 border border-slate-200 font-bold text-xs rounded-xl transition-colors cursor-pointer whitespace-nowrap"
                                         >
-                                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> <span>Confirmar Lectura y Suscripción</span>
+                                            Buzón ({unreadFeedbacks.length})
                                         </button>
+                                        {isBannerOpen && (
+                                            <button
+                                                type="button"
+                                                onClick={() => markFeedbackRead(topNotif.id)}
+                                                className="px-4 py-2 text-white font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm whitespace-normal sm:whitespace-nowrap text-center bg-gradient-to-r from-rose-700 to-red-600 hover:brightness-110 shadow-rose-700/20"
+                                            >
+                                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> <span>Confirmar Lectura y Suscripción</span>
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
                             </div>
