@@ -336,6 +336,9 @@ export default function AdminDashboard() {
     setAdminProgramaciones(books.programaciones);
     setAdminActuaciones(books.actuaciones);
     setAdminIngresos(books.ingresos);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
   const [showAttendanceModal, setShowAttendanceModal] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
@@ -1794,6 +1797,7 @@ export default function AdminDashboard() {
       navigation={navGroups}
       activeView={activeView}
       onNavigate={(view) => {
+        setSelectedReport(null);
         setActiveView(view as any);
         if (view === 'chat') setChatToast(null);
         if (view === 'nomina' && isSistemas) setNominaSubView('recibos');
@@ -1868,6 +1872,8 @@ export default function AdminDashboard() {
       )}
 
       {/* Main Content Area */}
+      {!selectedReport ? (
+      <>
       {activeView === 'bitacoras' && (
         <div className="bg-white rounded-3xl shadow-md shadow-blue-950/8 border border-blue-200">
 
@@ -3189,14 +3195,28 @@ export default function AdminDashboard() {
       {activeView === 'usuarios' && isSistemas && (
         <ModuloControlUsuarios />
       )}
+      </>
+      ) : (
+        /* Vista Completa de Revisión e Inspección de Bitácora (Sin Pop-up) */
+        <div className="space-y-4 animate-in fade-in duration-200">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedReport(null)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-blue-50 text-[#1e3a8a] border border-blue-200 rounded-xl text-xs font-extrabold shadow-xs transition-all cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              <span>Volver al listado</span>
+            </button>
+            <span className="text-[11px] font-bold text-slate-500 hidden sm:inline">
+              Inspección y edición en pantalla completa
+            </span>
+          </div>
 
-      {/* Modal de Revisión y Edición con Diseño Corporativo Zafiro */}
-      {selectedReport && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-md flex items-center justify-center z-[60] p-2 sm:p-6 animate-in fade-in duration-200 overflow-y-auto">
-          <div className="bg-white border border-blue-200 rounded-2xl sm:rounded-3xl shadow-2xl shadow-blue-950/25 w-full max-w-4xl overflow-hidden flex flex-col max-h-[96vh] sm:max-h-[90vh] animate-in zoom-in-95 duration-300">
+          <div className="bg-white border border-blue-200 rounded-2xl sm:rounded-3xl shadow-md shadow-blue-950/8 w-full overflow-hidden flex flex-col">
 
-            {/* Modal Header */}
-            <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] p-4 sm:p-7 flex justify-between items-start text-white relative overflow-hidden border-b border-blue-800/60">
+            {/* Header de Inspección */}
+            <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] p-5 sm:p-7 flex justify-between items-start gap-3 text-white relative overflow-hidden border-b border-blue-800/60">
               <div className="absolute top-0 right-0 w-64 h-64 bg-sky-400/15 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 pointer-events-none"></div>
               <div className="relative z-10">
                 <div className="flex items-center gap-3 sm:gap-4 mb-2">
@@ -3254,13 +3274,19 @@ export default function AdminDashboard() {
                   </div>
                 </div>
               </div>
-              <button onClick={() => setSelectedReport(null)} className="relative z-10 p-1.5 sm:p-2 bg-white/15 hover:bg-white/25 rounded-full text-white border border-white/25 transition-colors cursor-pointer">
-                <X className="w-5 h-5 sm:w-6 sm:h-6" />
+              <button
+                type="button"
+                onClick={() => setSelectedReport(null)}
+                className="relative z-10 px-3 py-1.5 bg-white/15 hover:bg-white/25 rounded-xl text-white border border-white/25 transition-colors cursor-pointer inline-flex items-center gap-1 text-xs font-bold shrink-0"
+                title="Volver al listado"
+              >
+                <X className="w-4 h-4" />
+                <span className="hidden sm:inline">Cerrar</span>
               </button>
             </div>
 
-            {/* Modal Body */}
-            <div className="p-3.5 sm:p-8 overflow-y-auto flex-1 space-y-4 sm:space-y-8 bg-slate-50/50">
+            {/* Cuerpo completo de Bitácora */}
+            <div className="p-4 sm:p-6 lg:p-8 space-y-5 sm:space-y-6 bg-slate-50/50">
 
               {/* Info General (Cards) */}
               <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
@@ -3913,9 +3939,9 @@ export default function AdminDashboard() {
                 <button 
                   type="button"
                   onClick={() => setSelectedReport(null)} 
-                  className="flex-1 sm:flex-none px-8 py-3.5 rounded-xl font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors text-sm cursor-pointer"
+                  className="flex-1 sm:flex-none px-6 py-3 rounded-xl font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors text-sm cursor-pointer inline-flex items-center justify-center gap-1.5"
                 >
-                  Cerrar
+                  <ChevronLeft className="w-4 h-4" /> Volver
                 </button>
 
                 {!isReportApproved ? (
