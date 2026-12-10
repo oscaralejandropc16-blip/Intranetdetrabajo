@@ -1489,6 +1489,7 @@ export default function EmployeeDashboard() {
         }
     }, [isLegalOrBoss, activeTab]);
     const [unreadChatLive, setUnreadChatLive] = useState(0);
+    const [liveChatTarget, setLiveChatTarget] = useState<string>('');
     const [chatToast, setChatToast] = useState<{
         isOpen: boolean;
         sender: string;
@@ -1975,6 +1976,7 @@ export default function EmployeeDashboard() {
             navigation={navGroups}
             activeView={activeTab}
             onNavigate={(tab) => {
+                setLiveChatTarget('');
                 setActiveTab(tab as any);
                 if (tab === 'chat') setChatToast(null);
             }}
@@ -2540,6 +2542,7 @@ export default function EmployeeDashboard() {
                             <LiveChatModule
                                 isJefatura={false}
                                 currentUser={currentUserName || localStorage.getItem('rd_user_name') || ''}
+                                initialEmployee={liveChatTarget || undefined}
                                 onUnreadCountChange={setUnreadChatLive}
                             />
                         </div>
@@ -2579,6 +2582,11 @@ export default function EmployeeDashboard() {
                                 setNotifications={setNotifications}
                                 onNavigate={setActiveTab}
                                 onMarkAsRead={markFeedbackRead}
+                                onOpenChat={(target) => {
+                                    setLiveChatTarget(target);
+                                    setActiveTab('chat');
+                                    setChatToast(null);
+                                }}
                             />
                         </div>
                     )}
@@ -2615,6 +2623,7 @@ export default function EmployeeDashboard() {
                             <div className="mt-3 flex items-center gap-2">
                                 <button
                                     onClick={() => {
+                                        setLiveChatTarget(chatToast.sender || '');
                                         setActiveTab('chat');
                                         setChatToast(null);
                                     }}

@@ -21,7 +21,7 @@ import {
   ChevronDown,
   ChevronUp
 } from 'lucide-react';
-import { WhatsAppStyleChat, checkIsFromBoss } from '../chat/WhatsAppStyleChat';
+import { checkIsFromBoss } from '../chat/WhatsAppStyleChat';
 import { normalizeSupervisorName, supabaseGetRecibosNomina } from '../../lib/supabaseAdapter';
 import { exportarReciboNominaPDF } from '../../lib/pdfExportNomina';
 
@@ -58,17 +58,16 @@ interface NotificationPanelProps {
   setNotifications: React.Dispatch<React.SetStateAction<Notification[]>>;
   onNavigate?: (tab: any) => void;
   onMarkAsRead?: (id: string | number) => void;
+  onOpenChat?: (targetUser: string) => void;
 }
 
-export default function NotificationPanel({ notifications, setNotifications, onNavigate, onMarkAsRead }: NotificationPanelProps) {
+export default function NotificationPanel({ notifications, setNotifications, onNavigate, onMarkAsRead, onOpenChat }: NotificationPanelProps) {
   const [filterTab, setFilterTab] = useState<'unread' | 'read' | 'all'>('unread');
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [itemsPerPage, setItemsPerPage] = useState<number>(5);
 
-  // Estados para el chat tipo WhatsApp y respuestas
-  const [activeChatNotif, setActiveChatNotif] = useState<Notification | null>(null);
   const [captureModalImg, setCaptureModalImg] = useState<{ url: string; title: string } | null>(null);
   const [downloadingReciboId, setDownloadingReciboId] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
@@ -675,12 +674,19 @@ export default function NotificationPanel({ notifications, setNotifications, onN
                       <>
                         <button
                           type="button"
-                          onClick={() => setActiveChatNotif(notif)}
+                          onClick={() => {
+                            const targetBoss = normalizeSupervisorName(notif.sender, notif.date) || 'Luis Delgado';
+                            if (onOpenChat) {
+                              onOpenChat(targetBoss);
+                            } else if (onNavigate) {
+                              onNavigate('chat');
+                            }
+                          }}
                           className="px-3.5 py-2 bg-[#075E54] hover:bg-[#128C7E] text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                          title="Abrir hilo de conversación oficial con Jefatura"
+                          title="Ir al Chat en Vivo WhatsApp con Jefatura"
                         >
                           <MessageSquare className="w-3.5 h-3.5 text-emerald-300" />
-                          <span>Abrir Conversación</span>
+                          <span>Ir al Chat en Vivo</span>
                           {replies.length > 0 && (
                             <span className="px-1.5 py-0.2 bg-emerald-400 text-slate-950 font-black rounded-full text-[9px]">
                               {replies.length}
@@ -819,86 +825,6 @@ export default function NotificationPanel({ notifications, setNotifications, onN
             </div>
           )}
         </div>
-      )}
-
-      {/* MODAL CHAT TIPO WHATSAPP PARA EMPLEADOS */}
-      {activeChatNotif && (
-        <WhatsAppStyleChat
-          isOpen={true}
-          onClose={() => setActiveChatNotif(null)}
-          currentUser={localStorage.getItem('rd_user_name') || 'Carmen Luisa'}
-          isJefatura={false}
-          targetUser={normalizeSupervisorName(activeChatNotif.sender, activeChatNotif.date) || 'Luis Delgado'}
-          reportContext={{ date: activeChatNotif.date || new Date().toISOString().split('T')[0], id: activeChatNotif.post_id }}
-          activeThreadId={String(activeChatNotif.id)}
-          initialMessages={[
-            // 1. Mensaje original de Jefatura como primera burbuja
-            ...(activeChatNotif.message ? [{
-              id: `orig_${activeChatNotif.id}`,
-              author: normalizeSupervisorName(activeChatNotif.sender, activeChatNotif.date) || 'Luis Delgado',
-              author_role: 'jefatura' as const,
-              mensaje: activeChatNotif.message,
-              fecha: activeChatNotif.date || 'Instrucción Original',
-              atendido: false
-            }] : []),
-            // 2. Respuestas enviadas por ambas partes
-            ...((() => {
-              const notifKey = String(activeChatNotif.id);
-              const targetDate = activeChatNotif.date || '';
-              const targetPostId = activeChatNotif.post_id ? String(activeChatNotif.post_id) : '';
-              let globalReplies: any[] = [];
-              try {
-                const qRaw = localStorage.getItem('rd_all_employee_replies_queue');
-                if (qRaw) {
-                  const qList = JSON.parse(qRaw);
-                  if (Array.isArray(qList)) {
-                    globalReplies = qList.filter((item: any) => {
-                      const sameNotif = item.notif_id && (String(item.notif_id) === notifKey || String(item.notif_id).includes(targetDate));
-                      const samePost = item.post_id && targetPostId && String(item.post_id) === targetPostId;
-                      const sameDate = item.fecha_bitacora && targetDate && item.fecha_bitacora === targetDate;
-                      return sameNotif || samePost || sameDate;
-                    });
-                  }
-                }
-              } catch (e) { }
-              const deletedList = (() => {
-                try { return JSON.parse(localStorage.getItem('rd_deleted_chat_messages') || '[]'); } catch (e) { return []; }
-              })();
-
-              return [
-                ...(localRepliesMap[notifKey] || []),
-                ...globalReplies
-              ].filter(m => !deletedList.includes(m.id));
-            })()).map(r => ({
-              id: r.id || `rep_${Date.now()}`,
-              author: r.author || 'Carmen Luisa',
-              author_role: r.author_role || (checkIsFromBoss(r.author, r.author_role) ? ('jefatura' as const) : ('empleado' as const)),
-              mensaje: r.mensaje,
-              fecha: r.fecha,
-              atendido: r.atendido
-            }))
-          ].filter((rep, idx, self) => idx === self.findIndex(t => (t.id && t.id === rep.id) || (t.mensaje === rep.mensaje && t.fecha === rep.fecha)))}
-          onMessageSent={(newMsg) => {
-            const notifKey = String(activeChatNotif.id);
-            const updated = {
-              ...localRepliesMap,
-              [notifKey]: [...(localRepliesMap[notifKey] || []), newMsg]
-            };
-            setLocalRepliesMap(updated);
-            localStorage.setItem('rd_local_employee_replies', JSON.stringify(updated));
-          }}
-          onMessageDeleted={(delId, delText) => {
-            const notifKey = String(activeChatNotif.id);
-            const currentList = localRepliesMap[notifKey] || [];
-            const filtered = currentList.filter((m: any) => m.id !== delId && m.mensaje !== delText);
-            const updated = {
-              ...localRepliesMap,
-              [notifKey]: filtered
-            };
-            setLocalRepliesMap(updated);
-            localStorage.setItem('rd_local_employee_replies', JSON.stringify(updated));
-          }}
-        />
       )}
 
       {/* MODAL DE PREVISUALIZACIÓN DE CAPTURE BANCARIO */}

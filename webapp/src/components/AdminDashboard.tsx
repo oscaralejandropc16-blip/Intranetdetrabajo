@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, Filter, AlertCircle, FileText, CheckCircle2, MessageSquare, X, Clock, Calendar as CalendarIcon, CheckCircle, Activity, MapPin, BookOpen, History, Send, Download, ChevronDown, ChevronUp, Zap, Loader2, Trash2, ShieldCheck, Lock, Paperclip, Scale, RotateCcw, ChevronLeft, ChevronRight, Receipt, FolderSearch, Wallet, Cpu, Eye, Briefcase, CheckSquare, FileCheck2, Mail } from 'lucide-react';
+import { Search, Filter, AlertCircle, FileText, CheckCircle2, MessageSquare, X, Clock, Calendar as CalendarIcon, CheckCircle, Activity, MapPin, BookOpen, History, Send, Download, ChevronDown, ChevronUp, Zap, Loader2, Trash2, ShieldCheck, Lock, Paperclip, Scale, ChevronLeft, ChevronRight, Receipt, FolderSearch, Wallet, Cpu, Eye, Briefcase, CheckSquare, FileCheck2, Mail } from 'lucide-react';
 import { format, subDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import api, { uploadPdfInChunks, submitToServer, dataUrlToFile } from '../lib/api';
@@ -23,7 +23,6 @@ import ModuloRequisicionesPago from './recibos/ModuloRequisicionesPago';
 import LiveStatusBar from './common/LiveStatusBar';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { WhatsAppStyleChat, checkIsFromBoss } from './chat/WhatsAppStyleChat';
 import LiveChatModule, { playNotificationSound } from './chat/LiveChatModule';
 import AttendanceReportModal from './common/AttendanceReportModal';
 import { normalizeSupervisorName, formatTime12h, checkIsSistemas, sortHistoryDesc, supabaseBootstrapAdmin, supabaseUploadFile, splitAndNormalizeBitacoraBooks } from '../lib/supabaseAdapter';
@@ -142,60 +141,8 @@ export default function AdminDashboard() {
     return list;
   };
 
-  const [repliesFilter, setRepliesFilter] = useState<'pendientes' | 'atendidos' | 'todos'>('pendientes');
-  const [chatConfig, setChatConfig] = useState<{
-    isOpen: boolean;
-    targetUser: string;
-    reportContext?: any;
-    initialMessages: any[];
-  }>({
-    isOpen: false,
-    targetUser: 'Empleado',
-    initialMessages: []
-  });
+  const [liveChatTarget, setLiveChatTarget] = useState<string>('');
   const [employeeMessages, setEmployeeMessages] = useState<any[]>(() => getLocalEmployeeMessages());
-
-  const markEmployeeReplyRead = async (replyId: string) => {
-    // 1. Guardar persistentemente en rd_jefe_attended_replies
-    try {
-      const existing = JSON.parse(localStorage.getItem('rd_jefe_attended_replies') || '[]');
-      const updated = Array.from(new Set([...existing, String(replyId)]));
-      localStorage.setItem('rd_jefe_attended_replies', JSON.stringify(updated));
-    } catch (e) {}
-
-    // 2. Actualizar estado reactivo en pantalla
-    setEmployeeMessages(prev => prev.map(m => {
-      if (String(m.id) === String(replyId)) {
-        return { ...m, leido_por_jefe: true, atendido: true, leido: true };
-      }
-      return m;
-    }));
-
-    // 3. Actualizar en cola local
-    try {
-      const q = JSON.parse(localStorage.getItem('rd_all_employee_replies_queue') || '[]');
-      const updatedQ = q.map((item: any) => String(item.id) === String(replyId) ? { ...item, leido_por_jefe: true, atendido: true, leido: true } : item);
-      localStorage.setItem('rd_all_employee_replies_queue', JSON.stringify(updatedQ));
-    } catch (e) {}
-
-    // 4. Actualizar en mapa local
-    try {
-      const mapRaw = localStorage.getItem('rd_local_employee_replies');
-      if (mapRaw) {
-        const parsedMap = JSON.parse(mapRaw);
-        Object.keys(parsedMap).forEach(k => {
-          if (Array.isArray(parsedMap[k])) {
-            parsedMap[k] = parsedMap[k].map((item: any) => String(item.id) === String(replyId) ? { ...item, leido_por_jefe: true, atendido: true, leido: true } : item);
-          }
-        });
-        localStorage.setItem('rd_local_employee_replies', JSON.stringify(parsedMap));
-      }
-    } catch (e) {}
-
-    try {
-      await submitToServer('/rd-intranet/v1/marcar-mensaje-leido-jefe', { reply_id: replyId, atendido: true });
-    } catch (e) {}
-  };
 
   const markEmployeeRepliesGroupRead = async (messages: any[], author?: string) => {
     const ids = (messages || []).map(m => String(m.id)).filter(Boolean);
@@ -248,82 +195,24 @@ export default function AdminDashboard() {
   };
 
   const handleOpenChatForReply = (msg: any, extraMessages?: any[]) => {
-    const targetUser = (msg.author_role === 'empleado' || (msg.author && msg.author.toLowerCase().includes('carmen'))) ? 'Carmen Luisa' : (msg.author || 'Carmen Luisa');
-    const dateKey = msg.fecha_bitacora || msg.date || '';
-
-    const userMsgs = employeeMessages.filter(m => {
-      const a = (m.author || '').toLowerCase().trim();
-      const t = targetUser.toLowerCase().trim();
-      const sameUser = a === t || a.includes(t) || t.includes(a);
-      const sameDate = !dateKey || !m.fecha_bitacora || m.fecha_bitacora === dateKey;
-      return sameUser && sameDate;
-    });
-
-    const reportMatch = reports.find(r => (dateKey && r.date === dateKey) || (r.id == msg.post_id) || ((r.user || '').toLowerCase().includes(targetUser.toLowerCase()) && r.date === dateKey));
-
-    const finalMsgs = extraMessages && extraMessages.length > 0 ? extraMessages : (userMsgs.length > 0 ? userMsgs : [msg]);
-
-    setChatConfig({
-      isOpen: true,
-      targetUser,
-      reportContext: reportMatch || { date: dateKey || format(new Date(), 'yyyy-MM-dd'), id: msg.post_id },
-      initialMessages: finalMsgs
-    });
-  };
-
-  const handleOpenReportForReply = (msg: any) => {
-    if (!msg) return;
-    const authorClean = (msg.author || '').toLowerCase().trim();
-    const dateClean = msg.fecha_bitacora || '';
-    const postId = Number(msg.post_id) || 0;
-
-    let targetRep: any = null;
-
-    // 1. Coincidencia por Post ID
-    if (postId > 0) {
-      targetRep = reports.find(r => Number(r.id) === postId);
+    const rawAuthor = msg?.author || '';
+    const targetUser = (msg?.author_role === 'empleado' || rawAuthor.toLowerCase().includes('carmen'))
+      ? 'Carmen Luisa'
+      : rawAuthor;
+    const pendingForAuthor = (extraMessages && extraMessages.length > 0)
+      ? extraMessages
+      : employeeMessages.filter(m => {
+          const a = (m.author || '').toLowerCase().trim();
+          const t = targetUser.toLowerCase().trim();
+          return a && t && (a === t || a.includes(t) || t.includes(a));
+        });
+    if (pendingForAuthor.length > 0) {
+      markEmployeeRepliesGroupRead(pendingForAuthor, targetUser);
     }
-
-    // 2. Coincidencia por Usuario y Fecha exacta
-    if (!targetRep && authorClean && dateClean) {
-      targetRep = reports.find(r => {
-        const rUser = (r.user || '').toLowerCase().trim();
-        return (rUser === authorClean || rUser.includes(authorClean) || authorClean.includes(rUser)) && r.date === dateClean;
-      });
-    }
-
-    // 3. Coincidencia por Usuario (la bitácora más reciente de ese empleado)
-    if (!targetRep && authorClean) {
-      const userReports = reports.filter(r => {
-        const rUser = (r.user || '').toLowerCase().trim();
-        return rUser === authorClean || rUser.includes(authorClean) || authorClean.includes(rUser);
-      });
-      if (userReports.length > 0) {
-        userReports.sort((a, b) => b.date.localeCompare(a.date));
-        targetRep = userReports[0];
-      }
-    }
-
-    // 4. Si no tiene bitácora guardada aún, abrir un contenedor virtual
-    if (!targetRep) {
-      targetRep = {
-        id: postId || `virtual_${Date.now()}`,
-        user: msg.author || 'Carmen Luisa',
-        date: dateClean || format(new Date(), 'yyyy-MM-dd'),
-        status: 'Enviado',
-        progress: 100,
-        clockIn: '08:00',
-        clockOut: '17:00',
-        actuaciones: [],
-        ingresos: [],
-        programaciones: [],
-        evidences: [],
-        comentario_admin: '',
-        respuestas_hilo: [msg]
-      };
-    }
-
-    openReportModal(targetRep);
+    setSelectedReport(null);
+    setLiveChatTarget(targetUser);
+    setChatToast(null);
+    setActiveView('chat');
   };
 
   const openReportModal = (report: any) => {
@@ -350,7 +239,7 @@ export default function AdminDashboard() {
   const currentLoggedUserName = localStorage.getItem('rd_user_name') || '';
   const isSistemas = checkIsSistemas(currentLoggedUserName);
 
-  const [activeView, setActiveView] = useState<'bitacoras' | 'chat' | 'buzon' | 'comunicados' | 'agenda' | 'expedientes' | 'gastos' | 'recibos_honorarios' | 'requisiciones_pago' | 'mis_libros' | 'historial' | 'biblioteca' | 'nomina' | 'usuarios' | 'bolsa_empleo' | 'tareas_asignadas'>(() => {
+  const [activeView, setActiveView] = useState<'bitacoras' | 'chat' | 'comunicados' | 'agenda' | 'expedientes' | 'gastos' | 'recibos_honorarios' | 'requisiciones_pago' | 'mis_libros' | 'historial' | 'biblioteca' | 'nomina' | 'usuarios' | 'bolsa_empleo' | 'tareas_asignadas'>(() => {
     const isSistemasUser = checkIsSistemas(localStorage.getItem('rd_user_name'));
     const saved = sessionStorage.getItem('rd_admin_active_view');
     // Jefatura (Víctor / Luis) JAMÁS debe entrar a la vista de usuarios & roles
@@ -358,6 +247,7 @@ export default function AdminDashboard() {
     if (!isSistemasUser && saved === 'historial') return 'mis_libros';
     if (isSistemasUser && (!saved || saved === 'mis_libros' || saved === 'historial')) return 'usuarios';
     if (saved === 'agenda') return 'bitacoras';
+    if (saved === 'buzon') return 'chat';
     return (saved as any) || (isSistemasUser ? 'usuarios' : 'bitacoras');
   });
 
@@ -367,6 +257,10 @@ export default function AdminDashboard() {
     if (!isSistemas && activeView === 'usuarios') {
       setActiveView('bitacoras');
       sessionStorage.setItem('rd_admin_active_view', 'bitacoras');
+    }
+    if ((activeView as string) === 'buzon') {
+      setActiveView('chat');
+      sessionStorage.setItem('rd_admin_active_view', 'chat');
     }
     if (activeView === 'historial') {
       setActiveView('mis_libros');
@@ -1581,89 +1475,6 @@ export default function AdminDashboard() {
 
 
 
-  // Agrupar mensajes del buzón por Bitácora y Empleado (100% consistente y sin mensajes de prueba)
-  const deletedMsgList: string[] = (() => {
-    try { return JSON.parse(localStorage.getItem('rd_deleted_chat_messages') || '[]'); } catch(e) { return []; }
-  })();
-
-  const cleanEmployeeMessages = employeeMessages.filter(msg => {
-    const txt = (msg.mensaje || '').trim();
-    if (txt.includes('Tengo una duda con respecto a este punto') || txt === 'probando') return false;
-    if (deletedMsgList.includes(msg.id) || deletedMsgList.includes(msg.mensaje)) return false;
-    return true;
-  });
-
-  const groupedConversationsMap: Record<string, {
-    key: string;
-    fecha_bitacora: string;
-    author: string;
-    lastMessage: any;
-    messages: any[];
-    hasPending: boolean;
-    allAtendido: boolean;
-    totalCount: number;
-    post_id?: any;
-  }> = {};
-
-  cleanEmployeeMessages.forEach(msg => {
-    let dateKey = msg.fecha_bitacora || '';
-    if (!dateKey && msg.fecha && msg.fecha.includes('2026-')) {
-      const match = msg.fecha.match(/\d{4}-\d{2}-\d{2}/);
-      if (match) dateKey = match[0];
-    }
-    if (!dateKey && msg.post_id) {
-      const matchedRep = reports.find(r => String(r.id) === String(msg.post_id));
-      if (matchedRep) dateKey = matchedRep.date;
-    }
-    if (!dateKey) {
-      dateKey = format(new Date(), 'yyyy-MM-dd');
-    }
-
-    let employeeOwner = 'Carmen Luisa';
-    const isBoss = checkIsFromBoss(msg.author, msg.author_role);
-
-    if (!isBoss && (msg.author || '').trim() !== '') {
-      employeeOwner = msg.author;
-    } else if (msg.post_id) {
-      const matchedRep = reports.find(r => String(r.id) === String(msg.post_id));
-      if (matchedRep && matchedRep.user) employeeOwner = matchedRep.user;
-    } else if (dateKey) {
-      const matchedRep = reports.find(r => r.date === dateKey);
-      if (matchedRep && matchedRep.user) employeeOwner = matchedRep.user;
-    }
-
-    const groupKey = `${employeeOwner.toLowerCase().trim()}_${dateKey}`;
-
-    if (!groupedConversationsMap[groupKey]) {
-      groupedConversationsMap[groupKey] = {
-        key: groupKey,
-        fecha_bitacora: dateKey,
-        author: employeeOwner,
-        lastMessage: msg,
-        messages: [],
-        hasPending: false,
-        allAtendido: true,
-        totalCount: 0,
-        post_id: msg.post_id
-      };
-    }
-
-    groupedConversationsMap[groupKey].messages.push(msg);
-    groupedConversationsMap[groupKey].totalCount += 1;
-
-    // Solo es pendiente si es un mensaje de un empleado que NO ha sido marcado como atendido ni leído
-    if (!msg.atendido && !msg.leido_por_jefe && !isBoss) {
-      groupedConversationsMap[groupKey].hasPending = true;
-      groupedConversationsMap[groupKey].allAtendido = false;
-    }
-
-    groupedConversationsMap[groupKey].lastMessage = msg;
-  });
-
-  const allChatGroups = Object.values(groupedConversationsMap);
-  const pendingChatGroups = allChatGroups.filter(g => g.hasPending);
-  const attendedChatGroups = allChatGroups.filter(g => !g.hasPending);
-
   // Contador de gastos pendientes sincronizado por consulta HEAD (0 bytes de payload)
 
   const navGroups: NavGroup[] = [
@@ -1703,14 +1514,6 @@ export default function AdminDashboard() {
           icon: <MessageSquare className="w-5 h-5 text-emerald-400" />,
           badge: unreadChatLive > 0 ? unreadChatLive : undefined,
           badgeColor: 'emerald',
-        },
-        {
-          id: 'buzon',
-          label: 'Buzón & Dudas',
-          shortLabel: 'Buzón',
-          icon: <MessageSquare className="w-5 h-5 text-teal-400" />,
-          badge: pendingChatGroups.length > 0 ? pendingChatGroups.length : undefined,
-          badgeColor: 'blue',
         },
         {
           id: 'comunicados',
@@ -1798,6 +1601,7 @@ export default function AdminDashboard() {
       activeView={activeView}
       onNavigate={(view) => {
         setSelectedReport(null);
+        setLiveChatTarget('');
         setActiveView(view as any);
         if (view === 'chat') setChatToast(null);
         if (view === 'nomina' && isSistemas) setNominaSubView('recibos');
@@ -2248,192 +2052,13 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* VISTA: BUZÓN & CONVERSACIONES DE JEFATURA */}
-      {activeView === 'buzon' && (
-        <div className="bg-white rounded-3xl shadow-md shadow-blue-950/8 border border-blue-200 p-4 sm:p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-blue-100">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#172554] to-[#1d4ed8] flex items-center justify-center text-white shrink-0 shadow-sm shadow-blue-900/20">
-                <MessageSquare className="w-5 h-5" />
-              </div>
-              <h3 className="text-lg sm:text-xl font-bold text-slate-900">
-                Buzón & Dudas del Equipo
-              </h3>
-            </div>
-
-            {/* Subfiltros de estado */}
-            <div className="flex items-center gap-1.5 p-1 bg-blue-100/85 rounded-2xl border border-blue-200 self-stretch sm:self-auto shadow-2xs">
-              <button
-                type="button"
-                onClick={() => setRepliesFilter('pendientes')}
-                className={`flex-1 sm:flex-none px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  repliesFilter === 'pendientes' ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm font-black' : 'text-slate-600 hover:text-blue-700'
-                }`}
-              >
-                Pendientes ({pendingChatGroups.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setRepliesFilter('atendidos')}
-                className={`flex-1 sm:flex-none px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  repliesFilter === 'atendidos' ? 'bg-teal-700 text-white shadow-sm font-black' : 'text-slate-600 hover:text-blue-700'
-                }`}
-              >
-                Atendidos ({attendedChatGroups.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setRepliesFilter('todos')}
-                className={`flex-1 sm:flex-none px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  repliesFilter === 'todos' ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm font-black' : 'text-slate-600 hover:text-blue-700'
-                }`}
-              >
-                Todos ({allChatGroups.length})
-              </button>
-            </div>
-          </div>
-
-          {/* Lista de Conversaciones Agrupadas por Bitácora y Empleado */}
-          {(() => {
-            const filteredGroups = repliesFilter === 'pendientes'
-              ? pendingChatGroups
-              : repliesFilter === 'atendidos'
-                ? attendedChatGroups
-                : allChatGroups;
-
-            if (filteredGroups.length === 0) {
-              return (
-                <div className="py-16 text-center text-slate-400 space-y-3 bg-slate-50/60 rounded-3xl border border-slate-200/60">
-                  <div className="w-12 h-12 rounded-2xl bg-white flex items-center justify-center mx-auto text-slate-400 shadow-xs border border-slate-200">
-                    <MessageSquare className="w-6 h-6 text-emerald-500" />
-                  </div>
-                  <p className="text-sm font-bold text-slate-700">
-                    {repliesFilter === 'pendientes' 
-                      ? '¡Todo al día! No tienes conversaciones ni dudas pendientes de tus empleados.'
-                      : 'No hay conversaciones en este registro.'}
-                  </p>
-                  <p className="text-xs text-slate-400">
-                    Cuando un empleado envíe mensajes o dudas sobre una bitácora, aparecerán agrupadas aquí.
-                  </p>
-                </div>
-              );
-            }
-
-            return (
-              <div className="grid grid-cols-1 gap-4">
-                {filteredGroups.map((group) => {
-                  const isUnread = group.hasPending;
-                  return (
-                    <div
-                      key={group.key}
-                      className={`p-4 sm:p-5 rounded-2xl border transition-all flex flex-col md:flex-row items-start md:items-center justify-between gap-4 group ${
-                        isUnread
-                          ? 'bg-emerald-50/70 border-emerald-300 shadow-xs'
-                          : 'bg-white border-slate-200 hover:border-slate-300 shadow-2xs'
-                      }`}
-                    >
-                      <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                        <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center font-bold text-sm uppercase shrink-0 shadow-sm shadow-blue-500/20">
-                          {String(group.author || 'EM').substring(0, 2)}
-                        </div>
-                        <div className="space-y-1.5 min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-extrabold text-slate-900 text-sm capitalize">{group.author}</span>
-                            <span className="text-[11px] text-slate-600 font-bold bg-slate-100 px-2.5 py-0.5 rounded-lg flex items-center gap-1 border border-slate-200">
-                              <CalendarIcon className="w-3 h-3 text-blue-500" /> Bitácora {group.fecha_bitacora}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-100 text-blue-800 border border-blue-200">
-                              {group.totalCount} {group.totalCount === 1 ? 'mensaje' : 'mensajes'}
-                            </span>
-                            {group.hasPending ? (
-                              <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800 border border-indigo-200 animate-pulse">
-                                Pendiente
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-teal-100 text-teal-800 border border-teal-200 flex items-center gap-1">
-                                <CheckCircle2 className="w-3 h-3 text-teal-600" /> Atendido
-                              </span>
-                            )}
-                          </div>
-                          
-                          {/* Último mensaje del hilo */}
-                          <div className="bg-white/90 p-2.5 rounded-xl border border-slate-200/80 text-xs sm:text-sm text-slate-800 font-medium leading-relaxed">
-                            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-0.5">
-                              Último mensaje recibido:
-                            </span>
-                            "{group.lastMessage?.mensaje || 'Sin texto'}"
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Botones de acción del hilo */}
-                      <div className="flex items-center gap-2 self-end md:self-center shrink-0 flex-wrap sm:flex-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenChatForReply(group.lastMessage, group.messages)}
-                          className="px-4 py-2 bg-[#075E54] hover:bg-[#128C7E] text-white font-black text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                          title="Abrir conversación tipo WhatsApp con este empleado"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5 text-emerald-300" />
-                          <span>Abrir Chat ({group.totalCount})</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleOpenReportForReply(group.lastMessage)}
-                          className="px-3.5 py-2 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                          title="Inspeccionar la bitácora oficial de este día"
-                        >
-                          <FileText className="w-3.5 h-3.5" />
-                          <span>Ver Bitácora</span>
-                        </button>
-
-                        {group.hasPending ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              markEmployeeRepliesGroupRead(group.messages, group.author);
-                            }}
-                            className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
-                            title="Marcar todos los mensajes de esta bitácora como atendidos"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>Atendido</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              try {
-                                const att = JSON.parse(localStorage.getItem('rd_jefe_attended_replies') || '[]');
-                                const groupIds = group.messages.map(m => String(m.id));
-                                const updated = att.filter((id: string) => !groupIds.includes(String(id)));
-                                localStorage.setItem('rd_jefe_attended_replies', JSON.stringify(updated));
-                              } catch (e) {}
-                              setEmployeeMessages(prev => prev.map(m => group.messages.some(gm => String(gm.id) === String(m.id)) ? { ...m, atendido: false, leido_por_jefe: false } : m));
-                            }}
-                            className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 rounded-xl transition-colors cursor-pointer"
-                            title="Reabrir conversación para marcarla como pendiente"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })()}
-        </div>
-      )}
-
       {/* VISTA: CHAT EN VIVO WHATSAPP (MULTI-EMPLEADO CON DOBLE CHECK AZUL) */}
       {activeView === 'chat' && (
         <div className="animate-in fade-in duration-200">
           <LiveChatModule 
             isJefatura={true}
             currentUser={localStorage.getItem('rd_user_name') || 'Luis Delgado'}
+            initialEmployee={liveChatTarget || undefined}
             onUnreadCountChange={setUnreadChatLive}
           />
         </div>
@@ -3253,10 +2878,10 @@ export default function AdminDashboard() {
                           handleOpenChatForReply(msg);
                         }}
                         className="px-2.5 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl border border-emerald-400/50 transition-all flex items-center gap-1 shadow-xs cursor-pointer"
-                        title="Abrir chat tipo WhatsApp vinculado a esta bitácora"
+                        title="Ir al Chat en Vivo WhatsApp con este colaborador"
                       >
                         <MessageSquare className="w-3.5 h-3.5 text-emerald-100" />
-                        <span>Chat Bitácora</span>
+                        <span>Chat en Vivo</span>
                       </button>
                       {selectedReport.pdf_url && !String(selectedReport.pdf_url).includes('supabase.co/storage') && (
                         <a
@@ -3861,7 +3486,7 @@ export default function AdminDashboard() {
                           })}
                           className="px-3 py-1.5 bg-[#075E54] hover:bg-[#128C7E] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
                         >
-                          <MessageSquare className="w-3.5 h-3.5 text-emerald-300" /> Abrir Chat WhatsApp
+                          <MessageSquare className="w-3.5 h-3.5 text-emerald-300" /> Ir al Chat en Vivo
                         </button>
                       </div>
                       <div className="space-y-2 max-h-60 overflow-y-auto">
@@ -4084,23 +3709,6 @@ export default function AdminDashboard() {
           </div>
         </div>
       )}
-      {/* MODAL CHAT TIPO WHATSAPP */}
-      <WhatsAppStyleChat
-        isOpen={chatConfig.isOpen}
-        onClose={() => setChatConfig({ ...chatConfig, isOpen: false })}
-        currentUser={localStorage.getItem('rd_user_name') || 'Luis Delgado'}
-        isJefatura={true}
-        targetUser={chatConfig.targetUser}
-        reportContext={chatConfig.reportContext}
-        initialMessages={chatConfig.initialMessages}
-        onMessageSent={(newMsg) => {
-          setEmployeeMessages(prev => [newMsg, ...prev]);
-        }}
-        onMarkAtendido={(msgId) => {
-          markEmployeeReplyRead(msgId);
-        }}
-      />
-
       {/* MODAL REPORTE OFICIAL DE ASISTENCIA Y CONTROL HORARIO */}
       <AttendanceReportModal
         isOpen={showAttendanceModal}
@@ -4133,6 +3741,7 @@ export default function AdminDashboard() {
             <div className="mt-3 flex items-center gap-2">
               <button
                 onClick={() => {
+                  setLiveChatTarget(chatToast.sender || '');
                   setActiveView('chat');
                   setChatToast(null);
                 }}

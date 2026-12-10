@@ -160,6 +160,16 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
       totalMessages: 0
     },
     {
+      employee: 'Luis Alejandro Castillo García',
+      role: 'Abogado / Empleado',
+      unreadCountJefe: 0,
+      unreadCountEmpleado: 0,
+      lastMessage: 'Canal oficial disponible',
+      lastMessageTime: '',
+      lastMessageIsMe: false,
+      totalMessages: 0
+    },
+    {
       employee: 'oscarpc20',
       role: 'Empleado (Pruebas)',
       unreadCountJefe: 0,
@@ -208,17 +218,39 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
   // Inicializar contacto activo asegurando que no sea el mismo usuario ni un usuario dado de baja
   const [conversations, setConversations] = useState<ConversationItem[]>(DEFAULT_CONTACTS);
 
+  const resolveTargetContact = useCallback((rawName: string | undefined, list: ConversationItem[]) => {
+    if (!rawName || !rawName.trim()) return '';
+    const clean = (s?: string) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const targetClean = clean(rawName);
+    const currClean = clean(effectiveCurrentUser);
+    if (!targetClean || isContactDeleted(rawName)) return '';
+    if (currClean && (currClean === targetClean || currClean.includes(targetClean) || targetClean.includes(currClean))) return '';
+
+    const match = list.find(c => {
+      const empClean = clean(c.employee);
+      return empClean === targetClean || empClean.includes(targetClean) || targetClean.includes(empClean);
+    });
+    return match ? match.employee : rawName.trim();
+  }, [effectiveCurrentUser, isContactDeleted]);
+
   const [activeEmployee, setActiveEmployee] = useState<string>(() => {
-    const curClean = (effectiveCurrentUser || '').toLowerCase().trim();
-    if (initialEmployee && !curClean.includes(initialEmployee.toLowerCase().trim())) {
-      const initClean = initialEmployee.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-      if (!initClean.includes('carmen') && !initClean.includes('contador')) {
-        return initialEmployee;
+    return resolveTargetContact(initialEmployee, DEFAULT_CONTACTS);
+  });
+
+  const lastInitialPropRef = useRef<string>(initialEmployee || '');
+  useEffect(() => {
+    const nextInit = initialEmployee || '';
+    if (nextInit !== lastInitialPropRef.current) {
+      lastInitialPropRef.current = nextInit;
+      if (nextInit) {
+        const resolved = resolveTargetContact(nextInit, conversations);
+        if (resolved) {
+          setActiveEmployee(resolved);
+          activeEmployeeRef.current = resolved;
+        }
       }
     }
-    // Por defecto ningún chat abierto: el usuario debe seleccionar de la lista a quién escribirle
-    return '';
-  });
+  }, [initialEmployee, conversations, resolveTargetContact]);
 
   const [messages, setMessages] = useState<LiveChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
@@ -455,12 +487,18 @@ export const LiveChatModule: React.FC<LiveChatModuleProps> = ({
         }
 
         // Si el usuario ya tenía una conversación activa abierta, verificar que siga en la lista
-        const curActive = (activeEmployeeRef.current || '').toLowerCase().trim();
-        if (curActive) {
-          const exists = res.data.some((c: any) => (c.employee || '').toLowerCase().trim() === curActive);
-          if (!exists) {
+        const curActiveClean = (activeEmployeeRef.current || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+        if (curActiveClean) {
+          const matched = res.data.find((c: any) => {
+            const cClean = (c.employee || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+            return cClean === curActiveClean || cClean.includes(curActiveClean) || curActiveClean.includes(cClean);
+          });
+          if (!matched) {
             setActiveEmployee('');
             activeEmployeeRef.current = '';
+          } else if (matched.employee !== activeEmployeeRef.current) {
+            setActiveEmployee(matched.employee);
+            activeEmployeeRef.current = matched.employee;
           }
         }
       }
