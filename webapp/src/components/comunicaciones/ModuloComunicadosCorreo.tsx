@@ -9,6 +9,7 @@ import {
 import { supabase } from '../../lib/supabase';
 import { buildComunicadoEmailPayload, enviarComunicadoPorCorreo } from '../../lib/emailClient';
 import type { PlantillaEmpleadoNomina } from '../../types/nomina';
+import PaginationBar, { usePagination } from '../common/PaginationBar';
 
 type MessageKind = 'comunicado' | 'llamado_atencion';
 type DeliveryChannel = 'email_and_kant' | 'only_kant';
@@ -181,6 +182,7 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
 
   const [sentHistory, setSentHistory] = useState<SentCircularRecord[]>([]);
   const [ackMap, setAckMap] = useState<Record<string, { loading: boolean; items: KantAckItem[] }>>({});
+  const historyPagination = usePagination(sentHistory, 5);
 
   const loadDirectoryAndHistory = async () => {
     setIsLoadingTeam(true);
@@ -1089,7 +1091,7 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
           </div>
         ) : (
           <div className="space-y-3">
-            {sentHistory.map((item) => {
+            {historyPagination.paginatedItems.map((item) => {
               const ackState = ackMap[item.id];
               return (
                 <div
@@ -1182,6 +1184,14 @@ export default function ModuloComunicadosCorreo({ currentBossName }: ModuloComun
             })}
           </div>
         )}
+        <PaginationBar
+          totalItems={historyPagination.totalItems}
+          currentPage={historyPagination.page}
+          pageSize={historyPagination.pageSize}
+          onPageChange={historyPagination.setPage}
+          onPageSizeChange={historyPagination.setPageSize}
+          itemLabel="comunicados"
+        />
       </div>
     </div>
   );

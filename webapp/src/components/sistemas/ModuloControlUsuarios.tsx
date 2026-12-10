@@ -18,6 +18,7 @@ import {
   type DeletedSystemUser
 } from '../../lib/supabaseAdapter';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
+import PaginationBar, { usePagination } from '../common/PaginationBar';
 
 const PROTECTED_USERNAMES = new Set(['victor', 'luis', 'oscar', 'oscarpc']);
 
@@ -190,6 +191,8 @@ export default function ModuloControlUsuarios() {
       (d.deletedBy && d.deletedBy.toLowerCase().includes(q))
     );
   }, [deletedUsers, deletedSearchQuery]);
+
+  const deletedPagination = usePagination(filteredDeletedUsers, 5);
 
   // Filtrado
   const filteredUsers = useMemo(() => {
@@ -1087,6 +1090,16 @@ Efectos:
                     </tbody>
                   </table>
                 </div>
+                <div className="px-4 pb-4">
+                  <PaginationBar
+                    totalItems={deletedPagination.totalItems}
+                    currentPage={deletedPagination.page}
+                    pageSize={deletedPagination.pageSize}
+                    onPageChange={deletedPagination.setPage}
+                    onPageSizeChange={deletedPagination.setPageSize}
+                    itemLabel="bajas"
+                  />
+                </div>
               </>
             )}
           </div>
@@ -1122,7 +1135,10 @@ Efectos:
               <input
                 type="text"
                 value={deletedSearchQuery}
-                onChange={(e) => setDeletedSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setDeletedSearchQuery(e.target.value);
+                  deletedPagination.resetPage();
+                }}
                 placeholder="Buscar en eliminados..."
                 className="w-full pl-10 pr-4 py-2.5 bg-white border border-rose-200 rounded-xl text-xs font-bold text-slate-900 placeholder-slate-400 outline-none focus:border-rose-500 transition-all"
               />
@@ -1153,7 +1169,7 @@ Efectos:
               <>
                 {/* VISTA MÓVIL HISTORIAL */}
                 <div className="md:hidden divide-y divide-slate-100">
-                  {filteredDeletedUsers.map((d) => (
+                  {deletedPagination.paginatedItems.map((d) => (
                     <div key={d.id} className="p-4 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -1204,7 +1220,7 @@ Efectos:
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
-                      {filteredDeletedUsers.map((d) => {
+                      {deletedPagination.paginatedItems.map((d) => {
                         const initials = d.fullName
                           .split(' ')
                           .map(p => p[0])
@@ -1284,6 +1300,16 @@ Efectos:
                       })}
                     </tbody>
                   </table>
+                </div>
+                <div className="px-4 pb-4">
+                  <PaginationBar
+                    totalItems={deletedPagination.totalItems}
+                    currentPage={deletedPagination.page}
+                    pageSize={deletedPagination.pageSize}
+                    onPageChange={deletedPagination.setPage}
+                    onPageSizeChange={deletedPagination.setPageSize}
+                    itemLabel="bajas"
+                  />
                 </div>
               </>
             )}

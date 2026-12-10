@@ -13,6 +13,7 @@ import {
 import { supabaseGetRecibosNomina, checkIsSistemas } from '../../lib/supabaseAdapter';
 import { exportarReciboNominaPDF } from '../../lib/pdfExportNomina';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
+import PaginationBar, { usePagination } from '../common/PaginationBar';
 
 export default function ModuloNominaEmpleado() {
   const currentUserName = localStorage.getItem('rd_user_name') || 'Carmen Luisa';
@@ -73,6 +74,8 @@ export default function ModuloNominaEmpleado() {
         (r.mes && String(r.mes).includes(q));
     });
   }, [recibos, searchQuery]);
+
+  const recibosPagination = usePagination(filteredRecibos, 6);
 
   // Descarga de PDF
   const handleDescargar = async (recibo: ReciboNomina) => {
@@ -232,7 +235,10 @@ export default function ModuloNominaEmpleado() {
                                   type="text"
                                   placeholder="Buscar por fecha, mes o recibo..."
                                   value={searchQuery}
-                                  onChange={(e) => setSearchQuery(e.target.value)}
+                                  onChange={(e) => {
+                                    setSearchQuery(e.target.value);
+                                    recibosPagination.resetPage();
+                                  }}
                                   className="w-full bg-slate-50 border border-slate-200 rounded-2xl pl-10 pr-4 py-2 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500 transition-all"
                                 />
                               </div>
@@ -248,7 +254,7 @@ export default function ModuloNominaEmpleado() {
                               </div>
                             ) : (
                               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                                {filteredRecibos.map(recibo => (
+                                {recibosPagination.paginatedItems.map(recibo => (
                                   <div
                                     key={recibo.id}
                                     className="bg-slate-50 hover:bg-white rounded-2xl border border-slate-200 p-5 transition-all shadow-sm hover:shadow-md flex flex-col justify-between"
@@ -339,6 +345,15 @@ export default function ModuloNominaEmpleado() {
                                 ))}
                               </div>
                             )}
+                            <PaginationBar
+                              totalItems={recibosPagination.totalItems}
+                              currentPage={recibosPagination.page}
+                              pageSize={recibosPagination.pageSize}
+                              onPageChange={recibosPagination.setPage}
+                              onPageSizeChange={recibosPagination.setPageSize}
+                              itemLabel="recibos"
+                              pageSizeOptions={[6, 12, 24, 48]}
+                            />
                           </div>
 
                           {/* Modal de Previsualización de Capture */}

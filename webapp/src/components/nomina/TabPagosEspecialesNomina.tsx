@@ -11,6 +11,7 @@ import {
   X
 } from 'lucide-react';
 import ReciboCaptureAction, { type CapturePreviewPayload } from './ReciboCaptureAction';
+import PaginationBar, { usePagination } from '../common/PaginationBar';
 import {
   CATEGORIAS_PAGO_ESPECIAL,
   EMPLEADOS_NOMINA_DEFAULT,
@@ -687,6 +688,8 @@ export default function TabPagosEspecialesNomina({
     [pagosEspecialesList]
   );
 
+  const especialPagination = usePagination(pagosEspecialesList, 5);
+
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Cabecera Ejecutiva */}
@@ -1333,7 +1336,10 @@ export default function TabPagosEspecialesNomina({
               <input
                 type="text"
                 value={searchEspecial}
-                onChange={(e) => setSearchEspecial(e.target.value)}
+                onChange={(e) => {
+                  setSearchEspecial(e.target.value);
+                  especialPagination.resetPage();
+                }}
                 placeholder="Buscar por nombre, Nº o ref..."
                 className="w-full pl-9 pr-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 text-xs font-medium focus:outline-none focus:border-blue-500"
               />
@@ -1341,7 +1347,10 @@ export default function TabPagosEspecialesNomina({
 
             <select
               value={filterCategoria}
-              onChange={(e) => setFilterCategoria(e.target.value)}
+              onChange={(e) => {
+                setFilterCategoria(e.target.value);
+                especialPagination.resetPage();
+              }}
               className="w-full sm:w-auto px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 bg-white focus:outline-none focus:border-blue-500"
             >
               <option value="todas">Todas las categorías</option>
@@ -1361,7 +1370,7 @@ export default function TabPagosEspecialesNomina({
           <>
             {/* Vista Móvil en Tarjetas */}
             <div className="md:hidden space-y-3">
-              {pagosEspecialesList.map((r) => {
+              {especialPagination.paginatedItems.map((r) => {
                 const titulo = getReciboNominaTitulo(r);
                 const periodo = getReciboPeriodoTexto(r);
                 return (
@@ -1453,56 +1462,56 @@ export default function TabPagosEspecialesNomina({
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-[10px] font-black uppercase tracking-wider text-slate-400">
-                    <th className="py-3 px-3">Nº Recibo</th>
-                    <th className="py-3 px-3">Beneficiario</th>
-                    <th className="py-3 px-3">Tipo / Concepto</th>
-                    <th className="py-3 px-3">Período / Fecha</th>
-                    <th className="py-3 px-3">Banco / Ref.</th>
-                    <th className="py-3 px-3 text-right">Monto Neto</th>
-                    <th className="py-3 px-3 text-right">Acciones</th>
+                    <th className="py-3 px-2">Nº Recibo</th>
+                    <th className="py-3 px-2">Beneficiario</th>
+                    <th className="py-3 px-2">Tipo / Concepto</th>
+                    <th className="py-3 px-2">Período / Fecha</th>
+                    <th className="py-3 px-2">Banco / Ref.</th>
+                    <th className="py-3 px-2 text-right">Monto Neto</th>
+                    <th className="py-3 px-2 text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {pagosEspecialesList.map((r) => {
+                  {especialPagination.paginatedItems.map((r) => {
                     const titulo = getReciboNominaTitulo(r);
                     const periodo = getReciboPeriodoTexto(r);
                     return (
                       <tr key={r.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-3.5 px-3 font-mono font-bold text-blue-700 whitespace-nowrap">
+                        <td className="py-3.5 px-2 font-mono font-bold text-blue-700 whitespace-nowrap text-[11px]">
                           {r.numeroRecibo}
                         </td>
-                        <td className="py-3.5 px-3">
-                          <div className="font-extrabold text-slate-900 flex flex-wrap items-center gap-1.5">
-                            <span>{r.empleadoNombre}</span>
+                        <td className="py-3.5 px-2 max-w-[170px]">
+                          <div className="font-extrabold text-slate-900 flex flex-wrap items-center gap-1">
+                            <span className="leading-snug">{r.empleadoNombre}</span>
                             {r.excolaborador && (
                               <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[9px] font-black uppercase">
                                 Excolaborador
                               </span>
                             )}
                           </div>
-                          <span className="text-[11px] text-slate-500 font-mono">{r.cedula}</span>
+                          <span className="text-[11px] text-slate-500 font-mono block">{r.cedula}</span>
                         </td>
-                        <td className="py-3.5 px-3">
-                          <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-black text-[10px]">
+                        <td className="py-3.5 px-2 max-w-[190px]">
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-black text-[10px] leading-tight">
                             {titulo}
                           </span>
-                          <span className="text-[11px] text-slate-500 block mt-0.5 truncate max-w-[220px]">
+                          <span className="text-[11px] text-slate-500 block mt-0.5 truncate max-w-[180px]">
                             {r.conceptos?.[0]?.concepto}
                           </span>
                         </td>
-                        <td className="py-3.5 px-3 whitespace-nowrap">
-                          <span className="font-bold text-slate-800 block">{periodo}</span>
+                        <td className="py-3.5 px-2">
+                          <span className="font-bold text-slate-800 block leading-snug">{periodo}</span>
                           {r.fechaPago && (
                             <span className="text-[10px] text-emerald-700 font-semibold block">Pagado: {r.fechaPago}</span>
                           )}
                         </td>
-                        <td className="py-3.5 px-3 whitespace-nowrap">
-                          <span className="font-bold text-slate-800 block">{r.banco} • {r.tipoPago}</span>
+                        <td className="py-3.5 px-2">
+                          <span className="font-bold text-slate-800 block leading-snug">{r.banco} • {r.tipoPago}</span>
                           {r.referenciaPago && (
                             <span className="text-[10px] font-mono text-slate-500 block">Ref: {r.referenciaPago}</span>
                           )}
                         </td>
-                        <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                        <td className="py-3.5 px-2 text-right whitespace-nowrap">
                           <span className="font-black text-slate-900 font-mono block">
                             Bs. {(r.netoPagarVes || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
@@ -1510,8 +1519,8 @@ export default function TabPagosEspecialesNomina({
                             Ref. $ {(r.netoPagarUsd || 0).toFixed(2)}
                           </span>
                         </td>
-                        <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
+                        <td className="py-3.5 px-2 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
                             <ReciboCaptureAction
                               recibo={r}
                               uploadingId={uploadingCaptureId}
@@ -1522,7 +1531,7 @@ export default function TabPagosEspecialesNomina({
                             <button
                               type="button"
                               onClick={() => onDescargarPdf(r)}
-                              className="p-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 cursor-pointer"
+                              className="p-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 cursor-pointer"
                               title="Descargar Recibo PDF"
                             >
                               <Download className="w-3.5 h-3.5" />
@@ -1530,7 +1539,7 @@ export default function TabPagosEspecialesNomina({
                             <button
                               type="button"
                               onClick={() => onEnviarWhatsApp(r)}
-                              className="p-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 cursor-pointer"
+                              className="p-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 cursor-pointer"
                               title="Enviar por WhatsApp"
                             >
                               <MessageSquare className="w-3.5 h-3.5" />
@@ -1539,7 +1548,7 @@ export default function TabPagosEspecialesNomina({
                               type="button"
                               onClick={() => onEnviarEmail(r)}
                               disabled={sendingEmailId === r.id}
-                              className="p-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 cursor-pointer disabled:opacity-60"
+                              className="p-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 cursor-pointer disabled:opacity-60"
                               title="Enviar PDF al Correo Electrónico"
                             >
                               {sendingEmailId === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
@@ -1547,7 +1556,7 @@ export default function TabPagosEspecialesNomina({
                             <button
                               type="button"
                               onClick={() => onEliminarRecibo(r)}
-                              className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
+                              className="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
                               title="Anular Recibo Especial"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1560,6 +1569,15 @@ export default function TabPagosEspecialesNomina({
                 </tbody>
               </table>
             </div>
+
+            <PaginationBar
+              totalItems={especialPagination.totalItems}
+              currentPage={especialPagination.page}
+              pageSize={especialPagination.pageSize}
+              onPageChange={especialPagination.setPage}
+              onPageSizeChange={especialPagination.setPageSize}
+              itemLabel="pagos"
+            />
           </>
         )}
       </div>

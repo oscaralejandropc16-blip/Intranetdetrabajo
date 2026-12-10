@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { X, FileText, Calendar, Clock, Download, CheckCircle, ShieldCheck, Loader2, MapPin } from 'lucide-react';
 import { exportarReporteAsistenciaPDF, calcDuration, type BitacoraAsistenciaItem } from '../../lib/pdfExportAsistencia';
 import { supabase } from '../../lib/supabase';
+import PaginationBar, { usePagination } from './PaginationBar';
 
 interface AttendanceReportModalProps {
   isOpen: boolean;
@@ -85,6 +86,8 @@ export default function AttendanceReportModal({
       return true; // todos
     });
   }, [bitacoras, periodPreset, customStart, customEnd]);
+
+  const attendancePagination = usePagination(filteredBitacoras, 10);
 
   // Cálculos estadísticos
   const stats = useMemo(() => {
@@ -190,7 +193,10 @@ export default function AttendanceReportModal({
               </label>
               <select
                 value={selectedEmployee}
-                onChange={(e) => setSelectedEmployee(e.target.value)}
+                onChange={(e) => {
+                  setSelectedEmployee(e.target.value);
+                  attendancePagination.resetPage();
+                }}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all cursor-pointer"
               >
                 <option value="Carmen Luisa">Carmen Luisa Delgado</option>
@@ -207,7 +213,10 @@ export default function AttendanceReportModal({
               </label>
               <select
                 value={periodPreset}
-                onChange={(e) => setPeriodPreset(e.target.value as any)}
+                onChange={(e) => {
+                  setPeriodPreset(e.target.value as any);
+                  attendancePagination.resetPage();
+                }}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all cursor-pointer"
               >
                 <option value="ultimos_2_meses">Últimos 2 Meses (Agosto y Septiembre 2026)</option>
@@ -307,7 +316,7 @@ export default function AttendanceReportModal({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredBitacoras.map((b, idx) => {
+                    {attendancePagination.paginatedItems.map((b, idx) => {
                       const dur = calcDuration(b.hora_entrada || b.clockIn, b.hora_salida || b.clockOut);
                       const inLoc = b.ubicacion_entrada || b.ubicacionEntrada || '';
                       const isGps = inLoc.includes('GPS Verificado');
@@ -381,6 +390,15 @@ export default function AttendanceReportModal({
                 </table>
               )}
             </div>
+            <PaginationBar
+              totalItems={attendancePagination.totalItems}
+              currentPage={attendancePagination.page}
+              pageSize={attendancePagination.pageSize}
+              onPageChange={attendancePagination.setPage}
+              onPageSizeChange={attendancePagination.setPageSize}
+              itemLabel="registros"
+              pageSizeOptions={[10, 20, 50]}
+            />
           </div>
         </div>
 

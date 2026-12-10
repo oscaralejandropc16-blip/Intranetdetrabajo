@@ -17,6 +17,7 @@ import {
 import { supabaseUploadFile } from '../../lib/supabaseAdapter';
 import { prepareFileForUpload } from '../../lib/fileUploadUtils';
 import { exportarReciboNominaPDF } from '../../lib/pdfExportNomina';
+import PaginationBar, { usePagination } from '../common/PaginationBar';
 
 interface ModalExpedienteEmpleadoProps {
   empleado: PlantillaEmpleadoNomina;
@@ -155,6 +156,9 @@ export default function ModalExpedienteEmpleado({
     r.empleadoNombre.toLowerCase().trim() === empleado.nombre.toLowerCase().trim() ||
     (r.cedula && empleado.cedula && r.cedula.trim() === empleado.cedula.trim())
   );
+  const novedadesList = formData.novedades || [];
+  const novedadesPagination = usePagination(novedadesList, 5);
+  const pagosPagination = usePagination(recibosEmpleado, 5);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto">
@@ -632,35 +636,45 @@ export default function ModalExpedienteEmpleado({
                     No se han registrado novedades para este trabajador aún.
                   </div>
                 ) : (
-                  <div className="space-y-3">
-                    {formData.novedades.map(nov => (
-                      <div key={nov.id} className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs flex items-start justify-between gap-3">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${nov.tipo === 'aumento' ? 'bg-emerald-100 text-emerald-800' :
-                              nov.tipo === 'felicitacion' ? 'bg-purple-100 text-purple-800' :
-                                nov.tipo === 'reposo' || nov.tipo === 'permiso' ? 'bg-blue-100 text-blue-800' :
-                                  'bg-slate-100 text-slate-800'
-                              }`}>
-                              {nov.tipo}
-                            </span>
-                            <span className="text-[11px] font-bold text-slate-400">{nov.fecha}</span>
-                            <span className="text-[11px] text-slate-400">• Por: {nov.registradoPor}</span>
+                  <>
+                    <div className="space-y-3">
+                      {novedadesPagination.paginatedItems.map(nov => (
+                        <div key={nov.id} className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs flex items-start justify-between gap-3">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${nov.tipo === 'aumento' ? 'bg-emerald-100 text-emerald-800' :
+                                nov.tipo === 'felicitacion' ? 'bg-purple-100 text-purple-800' :
+                                  nov.tipo === 'reposo' || nov.tipo === 'permiso' ? 'bg-blue-100 text-blue-800' :
+                                    'bg-slate-100 text-slate-800'
+                                }`}>
+                                {nov.tipo}
+                              </span>
+                              <span className="text-[11px] font-bold text-slate-400">{nov.fecha}</span>
+                              <span className="text-[11px] text-slate-400">• Por: {nov.registradoPor}</span>
+                            </div>
+                            <h5 className="font-extrabold text-sm text-slate-900">{nov.titulo}</h5>
+                            <p className="text-xs text-slate-600 font-medium whitespace-pre-wrap">{nov.descripcion}</p>
                           </div>
-                          <h5 className="font-extrabold text-sm text-slate-900">{nov.titulo}</h5>
-                          <p className="text-xs text-slate-600 font-medium whitespace-pre-wrap">{nov.descripcion}</p>
+                          <button
+                            type="button"
+                            onClick={() => handleEliminarNovedad(nov.id)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
+                            title="Eliminar novedad"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleEliminarNovedad(nov.id)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
-                          title="Eliminar novedad"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                    <PaginationBar
+                      totalItems={novedadesPagination.totalItems}
+                      currentPage={novedadesPagination.page}
+                      pageSize={novedadesPagination.pageSize}
+                      onPageChange={novedadesPagination.setPage}
+                      onPageSizeChange={novedadesPagination.setPageSize}
+                      itemLabel="novedades"
+                    />
+                  </>
                 )}
               </div>
             </div>
@@ -689,7 +703,7 @@ export default function ModalExpedienteEmpleado({
                 <>
                   {/* Vista Móvil de Pagos del Trabajador */}
                   <div className="md:hidden space-y-3">
-                    {recibosEmpleado.map(r => (
+                    {pagosPagination.paginatedItems.map(r => (
                       <div key={r.id} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5 text-xs">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
@@ -740,7 +754,7 @@ export default function ModalExpedienteEmpleado({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {recibosEmpleado.map(r => (
+                        {pagosPagination.paginatedItems.map(r => (
                           <tr key={r.id} className="hover:bg-slate-50/70 transition-colors">
                             <td className="py-3 px-4 font-mono font-bold text-slate-800">{r.numeroRecibo}</td>
                             <td className="py-3 px-4 font-semibold text-slate-700">
@@ -775,6 +789,14 @@ export default function ModalExpedienteEmpleado({
                       </tbody>
                     </table>
                   </div>
+                  <PaginationBar
+                    totalItems={pagosPagination.totalItems}
+                    currentPage={pagosPagination.page}
+                    pageSize={pagosPagination.pageSize}
+                    onPageChange={pagosPagination.setPage}
+                    onPageSizeChange={pagosPagination.setPageSize}
+                    itemLabel="recibos"
+                  />
                 </>
               )}
             </div>

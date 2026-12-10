@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { X, Calendar, Clock, User, Building, FileText, Plus, CheckCircle2, History, Send, BadgeCheck, Trash2 } from 'lucide-react';
 import type { ExpedienteJudicial, ActuacionHistorial } from '../../types/expedientes';
 import { sortHistoryDesc } from '../../lib/supabaseAdapter';
 import SystemAlertModal from '../common/SystemAlertModal';
+import PaginationBar, { usePagination } from '../common/PaginationBar';
 import CalendarioLapsosProcesales from './CalendarioLapsosProcesales';
 
 interface DetalleExpedienteModalProps {
@@ -26,6 +27,12 @@ export default function DetalleExpedienteModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  const sortedActuaciones = useMemo(
+    () => [...expediente.actuaciones].sort(sortHistoryDesc),
+    [expediente.actuaciones]
+  );
+  const actuacionesPagination = usePagination(sortedActuaciones, 5);
 
   const handleAddActuacion = (e: React.FormEvent) => {
     e.preventDefault();
@@ -296,46 +303,56 @@ export default function DetalleExpedienteModal({
                     No hay actuaciones registradas en la bitácora aún.
                   </div>
                 ) : (
-                  <div className="relative border-l-2 border-slate-200 ml-4 pl-6 space-y-5">
-                    {[...expediente.actuaciones].sort(sortHistoryDesc).map((act) => (
-                      <div key={act.id} className="relative group">
-                        {/* Punto del Timeline */}
-                        <div className="absolute -left-[31px] top-2 w-4 h-4 rounded-full bg-white border-2 border-blue-600 group-hover:bg-blue-600 transition-colors shadow-2xs"></div>
+                  <>
+                    <div className="relative border-l-2 border-slate-200 ml-4 pl-6 space-y-5">
+                      {actuacionesPagination.paginatedItems.map((act) => (
+                        <div key={act.id} className="relative group">
+                          {/* Punto del Timeline */}
+                          <div className="absolute -left-[31px] top-2 w-4 h-4 rounded-full bg-white border-2 border-blue-600 group-hover:bg-blue-600 transition-colors shadow-2xs"></div>
 
-                        <div className="bg-white border border-slate-200/90 p-4 rounded-2xl space-y-2 hover:border-blue-400/60 transition-all shadow-2xs">
-                          <div className="flex items-center justify-between flex-wrap gap-2">
-                            <div className="flex items-center gap-2 text-xs text-slate-500">
-                              <span className="font-bold text-blue-600 flex items-center gap-1">
-                                <Calendar className="w-3.5 h-3.5" /> {act.fecha}
-                              </span>
-                              {act.hora && (
-                                <span className="flex items-center gap-1 text-slate-500 font-medium">
-                                  <Clock className="w-3.5 h-3.5" /> {act.hora}
+                          <div className="bg-white border border-slate-200/90 p-4 rounded-2xl space-y-2 hover:border-blue-400/60 transition-all shadow-2xs">
+                            <div className="flex items-center justify-between flex-wrap gap-2">
+                              <div className="flex items-center gap-2 text-xs text-slate-500">
+                                <span className="font-bold text-blue-600 flex items-center gap-1">
+                                  <Calendar className="w-3.5 h-3.5" /> {act.fecha}
                                 </span>
-                              )}
-                              {act.registradoPor && (
-                                <span className="text-slate-400">| Por: <strong className="text-slate-700">{act.registradoPor}</strong></span>
-                              )}
+                                {act.hora && (
+                                  <span className="flex items-center gap-1 text-slate-500 font-medium">
+                                    <Clock className="w-3.5 h-3.5" /> {act.hora}
+                                  </span>
+                                )}
+                                {act.registradoPor && (
+                                  <span className="text-slate-400">| Por: <strong className="text-slate-700">{act.registradoPor}</strong></span>
+                                )}
+                              </div>
+
+                              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
+                                Resultante: {act.estatusResultante}
+                              </span>
                             </div>
 
-                            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
-                              Resultante: {act.estatusResultante}
-                            </span>
-                          </div>
-
-                          <p className="text-sm font-semibold text-slate-900 leading-relaxed">
-                            {act.actuacion}
-                          </p>
-
-                          {act.observaciones && (
-                            <p className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200 italic">
-                              "{act.observaciones}"
+                            <p className="text-sm font-semibold text-slate-900 leading-relaxed">
+                              {act.actuacion}
                             </p>
-                          )}
+
+                            {act.observaciones && (
+                              <p className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200 italic">
+                                "{act.observaciones}"
+                              </p>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                    <PaginationBar
+                      totalItems={actuacionesPagination.totalItems}
+                      currentPage={actuacionesPagination.page}
+                      pageSize={actuacionesPagination.pageSize}
+                      onPageChange={actuacionesPagination.setPage}
+                      onPageSizeChange={actuacionesPagination.setPageSize}
+                      itemLabel="actuaciones"
+                    />
+                  </>
                 )}
               </div>
             </div>
