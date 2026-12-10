@@ -2070,11 +2070,11 @@ export default function EmployeeDashboard() {
                                     </div>
                                 )}
 
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-rose-200/70">
-                                    <span className="text-[11px] font-bold text-rose-900/80 break-words">
-                                        Emisor: <strong>{topNotif.sender || 'Jefatura (Román & Delgado)'}</strong>
-                                    </span>
-                                    <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 pt-3 border-t border-rose-200/70">
+                                    <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+                                        <span className="text-[11px] font-bold text-rose-900/80 break-words mr-1">
+                                            Emisor: <strong>{topNotif.sender || 'Jefatura (Román & Delgado)'}</strong>
+                                        </span>
                                         <button
                                             type="button"
                                             onClick={() => setExpandedBannerId(isBannerOpen ? null : String(topNotif.id))}
@@ -2089,16 +2089,18 @@ export default function EmployeeDashboard() {
                                         >
                                             Buzón ({unreadFeedbacks.length})
                                         </button>
-                                        {isBannerOpen && (
+                                    </div>
+                                    {isBannerOpen && (
+                                        <div className="flex items-center justify-end sm:pl-4 sm:border-l sm:border-rose-200/80 w-full sm:w-auto pt-1 sm:pt-0">
                                             <button
                                                 type="button"
                                                 onClick={() => markFeedbackRead(topNotif.id)}
-                                                className="px-4 py-2 text-white font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm whitespace-normal sm:whitespace-nowrap text-center bg-gradient-to-r from-rose-700 to-red-600 hover:brightness-110 shadow-rose-700/20"
+                                                className="w-full sm:w-auto px-4 py-2.5 text-white font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm whitespace-normal sm:whitespace-nowrap text-center bg-gradient-to-r from-rose-700 to-red-600 hover:brightness-110 shadow-rose-700/20"
                                             >
                                                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> <span>Confirmar Lectura y Suscripción</span>
                                             </button>
-                                        )}
-                                    </div>
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         );
@@ -2145,7 +2147,10 @@ export default function EmployeeDashboard() {
                                 {isPago && (
                                     <button
                                         type="button"
-                                        onClick={() => setActiveTab('nomina')}
+                                        onClick={() => {
+                                            markFeedbackRead(topNotif.id);
+                                            setActiveTab('nomina');
+                                        }}
                                         className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                                     >
                                         <Wallet className="w-3.5 h-3.5 text-emerald-600" />

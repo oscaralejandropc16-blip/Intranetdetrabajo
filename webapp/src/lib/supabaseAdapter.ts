@@ -4612,40 +4612,76 @@ export async function supabaseConfirmNotifRead(
   confirmedBy: string
 ): Promise<{ confirmedAt: string }> {
   const fallbackIso = new Date().toISOString();
+  const notifIdStr = String(notifId || '').trim();
   try {
-    localStorage.setItem(`rd_notif_read_${notifId}`, 'true');
+    localStorage.setItem(`rd_notif_read_${notifIdStr}`, 'true');
+    localStorage.setItem(`rd_notif_confirmed_${notifIdStr}`, fallbackIso);
+    const localRaw = localStorage.getItem('rd_local_employee_notifications');
+    if (localRaw) {
+      const list = JSON.parse(localRaw);
+      if (Array.isArray(list)) {
+        const updatedList = list.map((item: any) =>
+          item && String(item.id) === notifIdStr
+            ? { ...item, read: true, confirmedAt: item.confirmedAt || fallbackIso }
+            : item
+        );
+        localStorage.setItem('rd_local_employee_notifications', JSON.stringify(updatedList));
+      }
+    }
   } catch { }
 
-  if (!cloudRowId) {
-    return { confirmedAt: fallbackIso };
-  }
-
   try {
-    const { data, error } = await supabase
-      .from('investigaciones_kant')
-      .select('id, contenido')
-      .eq('id', cloudRowId)
-      .limit(1);
-
-    if (!error && Array.isArray(data) && data[0]) {
-      const parsed = typeof data[0].contenido === 'string'
-        ? JSON.parse(data[0].contenido || '{}')
-        : (data[0].contenido || {});
-      const confirmedAt = parsed.confirmedAt || fallbackIso;
-      const updated = {
-        ...parsed,
-        read: true,
-        confirmedBy: parsed.confirmedBy || confirmedBy || parsed.target_user || 'Personal',
-        confirmedAt
-      };
-      await supabase
+    let rows: any[] = [];
+    if (cloudRowId) {
+      const { data, error } = await supabase
         .from('investigaciones_kant')
-        .update({ contenido: JSON.stringify(updated) })
-        .eq('id', cloudRowId);
+        .select('id, contenido')
+        .eq('id', cloudRowId)
+        .limit(1);
+      if (!error && Array.isArray(data) && data.length > 0) {
+        rows = data;
+      }
+    }
+
+    if (rows.length === 0 && notifIdStr) {
+      const { data, error } = await supabase
+        .from('investigaciones_kant')
+        .select('id, contenido')
+        .eq('categoria', 'notificacion_empleado')
+        .ilike('contenido', `%${notifIdStr}%`)
+        .limit(5);
+      if (!error && Array.isArray(data)) {
+        rows = data;
+      }
+    }
+
+    let finalConfirmedAt = fallbackIso;
+    for (const row of rows) {
       try {
-        localStorage.setItem(`rd_notif_confirmed_${notifId}`, confirmedAt);
+        const parsed = typeof row.contenido === 'string'
+          ? JSON.parse(row.contenido || '{}')
+          : (row.contenido || {});
+        if (notifIdStr && parsed?.id && String(parsed.id) !== notifIdStr) continue;
+        const confirmedAt = parsed.confirmedAt || fallbackIso;
+        finalConfirmedAt = confirmedAt;
+        const updated = {
+          ...parsed,
+          read: true,
+          confirmedBy: parsed.confirmedBy || confirmedBy || parsed.target_user || 'Personal',
+          confirmedAt
+        };
+        await supabase
+          .from('investigaciones_kant')
+          .update({ contenido: JSON.stringify(updated) })
+          .eq('id', row.id);
       } catch { }
-      return { confirmedAt };
+    }
+
+    if (rows.length > 0) {
+      try {
+        localStorage.setItem(`rd_notif_confirmed_${notifIdStr}`, finalConfirmedAt);
+      } catch { }
+      return { confirmedAt: finalConfirmedAt };
     }
   } catch { }
 

@@ -146,11 +146,15 @@ export default function NotificationPanel({ notifications, setNotifications, onN
   };
 
   const handleMarkAllAsRead = () => {
+    const unreadItems = notifications.filter(n => !n.read);
     const newNotifs = notifications.map(n => {
       localStorage.setItem(`rd_notif_read_${n.id}`, 'true');
       return { ...n, read: true };
     });
     setNotifications(newNotifs);
+    if (onMarkAsRead) {
+      unreadItems.forEach(n => onMarkAsRead(n.id));
+    }
   };
 
   const unreadCount = notifications.filter(n => !n.read).length;
@@ -642,36 +646,23 @@ export default function NotificationPanel({ notifications, setNotifications, onN
                 </div>
 
                 {/* Pie de tarjeta limpio: Emisor y Botones */}
-                <div className="pt-2.5 border-t border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                    Emisor: <span className="text-slate-800 font-extrabold">{normalizeSupervisorName(notif.sender, notif.date) || 'Luis Delgado'} (Jefatura)</span>
-                  </p>
-
-                  {/* Botones de Acción: Leer más / Ocultar, Chat y Marcar Leído */}
-                  <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => toggleExpand(notif.id)}
-                      className={`px-3.5 py-2 font-bold text-xs rounded-xl border transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${!isExpanded && notif.type === 'llamado_atencion' && isUnread
-                        ? 'bg-rose-700 hover:bg-rose-800 text-white border-rose-700'
-                        : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
-                        }`}
-                    >
-                      {isExpanded ? (
-                        <>
-                          <ChevronUp className="w-3.5 h-3.5" />
-                          <span>Ocultar</span>
-                        </>
-                      ) : (
-                        <>
-                          <ChevronDown className="w-3.5 h-3.5" />
-                          <span>Leer más</span>
-                        </>
-                      )}
-                    </button>
+                <div className="pt-3 border-t border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mr-1">
+                      Emisor: <span className="text-slate-800 font-extrabold">{normalizeSupervisorName(notif.sender, notif.date) || 'Luis Delgado'} (Jefatura)</span>
+                    </p>
 
                     {isExpanded && (
                       <>
+                        <button
+                          type="button"
+                          onClick={() => toggleExpand(notif.id)}
+                          className="px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                        >
+                          <ChevronUp className="w-3.5 h-3.5" />
+                          <span>Ocultar</span>
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => {
@@ -693,31 +684,46 @@ export default function NotificationPanel({ notifications, setNotifications, onN
                             </span>
                           )}
                         </button>
-
-                        {isUnread ? (
-                          <button
-                            type="button"
-                            onClick={() => handleMarkAsRead(notif.id)}
-                            className={`px-3.5 py-2 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${notif.type === 'llamado_atencion'
-                              ? 'bg-rose-700 hover:bg-rose-800 text-white'
-                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                              }`}
-                            title={notif.type === 'llamado_atencion' ? 'Confirmar lectura y suscripción' : 'Marcar bitácora como atendida'}
-                          >
-                            <CheckCircle2 className={`w-3.5 h-3.5 ${notif.type === 'llamado_atencion' ? 'text-white' : 'text-emerald-600'}`} />
-                            <span>{notif.type === 'llamado_atencion' ? 'Confirmar Lectura' : 'Leído'}</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleMarkAsUnread(notif.id)}
-                            className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 rounded-xl transition-colors cursor-pointer"
-                            title="Volver a marcar como pendiente"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          </button>
-                        )}
                       </>
+                    )}
+                  </div>
+
+                  {/* Acción primaria derecha: Leer más (si está colapsado) o Confirmar Lectura (separado del resto) */}
+                  <div className={`flex items-center justify-end gap-3 w-full sm:w-auto shrink-0 ${isExpanded ? 'sm:pl-4 sm:border-l sm:border-slate-200 pt-1 sm:pt-0' : ''}`}>
+                    {!isExpanded ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(notif.id)}
+                        className={`px-3.5 py-2 font-bold text-xs rounded-xl border transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${notif.type === 'llamado_atencion' && isUnread
+                          ? 'bg-rose-700 hover:bg-rose-800 text-white border-rose-700'
+                          : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                          }`}
+                      >
+                        <ChevronDown className="w-3.5 h-3.5" />
+                        <span>Leer más</span>
+                      </button>
+                    ) : isUnread ? (
+                      <button
+                        type="button"
+                        onClick={() => handleMarkAsRead(notif.id)}
+                        className={`w-full sm:w-auto px-4 py-2 font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs ${notif.type === 'llamado_atencion'
+                          ? 'bg-rose-700 hover:bg-rose-800 text-white'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                          }`}
+                        title={notif.type === 'llamado_atencion' ? 'Confirmar lectura y suscripción' : 'Marcar bitácora como atendida'}
+                      >
+                        <CheckCircle2 className={`w-3.5 h-3.5 ${notif.type === 'llamado_atencion' ? 'text-white' : 'text-emerald-600'}`} />
+                        <span>{notif.type === 'llamado_atencion' ? 'Confirmar Lectura' : 'Leído'}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleMarkAsUnread(notif.id)}
+                        className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 rounded-xl transition-colors cursor-pointer"
+                        title="Volver a marcar como pendiente"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      </button>
                     )}
                   </div>
                 </div>

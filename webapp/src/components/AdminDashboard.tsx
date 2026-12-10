@@ -25,7 +25,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import LiveChatModule, { playNotificationSound } from './chat/LiveChatModule';
 import AttendanceReportModal from './common/AttendanceReportModal';
-import { normalizeSupervisorName, formatTime12h, checkIsSistemas, sortHistoryDesc, supabaseBootstrapAdmin, supabaseUploadFile, splitAndNormalizeBitacoraBooks } from '../lib/supabaseAdapter';
+import { normalizeSupervisorName, formatTime12h, checkIsSistemas, sortHistoryDesc, supabaseBootstrapAdmin, supabaseUploadFile, splitAndNormalizeBitacoraBooks, supabaseConfirmNotifRead } from '../lib/supabaseAdapter';
 import { ensureAttachedFilesUploaded } from '../lib/fileUploadUtils';
 import { cleanLocationForPdf } from '../lib/locationUtils';
 import { AppShell, type NavGroup } from './ui/AppShell';
@@ -281,16 +281,40 @@ export default function AdminDashboard() {
   const applyCloudPaymentNotifs = useCallback((cloudNotifs: any[] | null | undefined) => {
     const curUser = (localStorage.getItem('rd_user_name') || '').toLowerCase().trim();
     if (!checkIsSistemas(curUser)) return;
+
+    const cloudKnownIds = new Set<string>();
+    if (Array.isArray(cloudNotifs)) {
+      for (const inv of cloudNotifs) {
+        if (!inv?.contenido) continue;
+        try {
+          const parsed = typeof inv.contenido === 'string' ? JSON.parse(inv.contenido) : inv.contenido;
+          if (parsed && parsed.id) {
+            cloudKnownIds.add(String(parsed.id));
+            if (parsed.type === 'pago') {
+              const target = (parsed.target_user || '').toLowerCase().trim();
+              const isMine = !target || target.includes('oscar') || curUser.includes(target) || target.includes(curUser);
+              const isRead = Boolean(parsed.read) || localStorage.getItem(`rd_notif_read_${parsed.id}`) === 'true';
+              if (isMine && !isRead) {
+                setPaymentNotif({ ...parsed, cloudRowId: inv.id });
+                return;
+              }
+            }
+          }
+        } catch (e) {}
+      }
+    }
+
     try {
       const notifsRaw = localStorage.getItem('rd_local_employee_notifications');
       if (notifsRaw) {
         const list = JSON.parse(notifsRaw);
         if (Array.isArray(list)) {
           const myPayment = list.find((item: any) => {
-            if (!item || item.type !== 'pago') return false;
+            if (!item || !item.id || item.type !== 'pago') return false;
+            if (cloudKnownIds.has(String(item.id))) return false;
             const target = (item.target_user || '').toLowerCase().trim();
             const isMine = !target || target.includes('oscar') || curUser.includes(target) || target.includes(curUser);
-            const isRead = item.read || localStorage.getItem(`rd_notif_read_${item.id}`) === 'true';
+            const isRead = Boolean(item.read) || localStorage.getItem(`rd_notif_read_${item.id}`) === 'true';
             return isMine && !isRead;
           });
           if (myPayment) {
@@ -301,32 +325,16 @@ export default function AdminDashboard() {
       }
     } catch (e) {}
 
-    if (Array.isArray(cloudNotifs)) {
-      for (const inv of cloudNotifs) {
-        if (inv.contenido) {
-          try {
-            const parsed = typeof inv.contenido === 'string' ? JSON.parse(inv.contenido) : inv.contenido;
-            if (parsed && parsed.id && parsed.type === 'pago') {
-              const target = (parsed.target_user || '').toLowerCase().trim();
-              const isMine = !target || target.includes('oscar') || curUser.includes(target) || target.includes(curUser);
-              const isRead = parsed.read || localStorage.getItem(`rd_notif_read_${parsed.id}`) === 'true';
-              if (isMine && !isRead) {
-                setPaymentNotif(parsed);
-                return;
-              }
-            }
-          } catch (e) {}
-        }
-      }
-    }
     setPaymentNotif(null);
   }, []);
 
-  const markPaymentRead = (notifId: string) => {
-    try {
-      localStorage.setItem(`rd_notif_read_${notifId}`, 'true');
-    } catch (e) {}
+  const markPaymentRead = (notifOrId: any) => {
+    const notifId = typeof notifOrId === 'object' && notifOrId !== null ? String(notifOrId.id || '') : String(notifOrId || '');
+    const cloudRowId = typeof notifOrId === 'object' && notifOrId !== null ? notifOrId.cloudRowId : undefined;
     setPaymentNotif(null);
+    if (!notifId) return;
+    const confirmedBy = localStorage.getItem('rd_user_name') || 'Óscar (Sistemas TI)';
+    void supabaseConfirmNotifRead(cloudRowId, notifId, confirmedBy);
   };
   const [unreadChatLive, setUnreadChatLive] = useState(0);
   const [chatToast, setChatToast] = useState<{
@@ -1656,16 +1664,16 @@ export default function AdminDashboard() {
           <div className="flex items-center gap-2 shrink-0 self-end lg:self-center">
             <button
               onClick={() => {
+                markPaymentRead(paymentNotif);
                 setActiveView('nomina');
                 setNominaSubView('recibos');
-                markPaymentRead(paymentNotif.id);
               }}
               className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs rounded-xl shadow-sm shadow-emerald-600/20 transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
             >
               <Eye className="w-3.5 h-3.5" /> Ver Mi Recibo
             </button>
             <button
-              onClick={() => markPaymentRead(paymentNotif.id)}
+              onClick={() => markPaymentRead(paymentNotif)}
               className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 border border-slate-200 font-bold text-xs rounded-xl transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap"
               title="Cerrar aviso"
             >
