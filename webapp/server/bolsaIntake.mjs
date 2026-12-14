@@ -3,6 +3,19 @@ import { runWithConnection } from './neonHandler.mjs';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const MAX_CV_BYTES = Math.floor(4.5 * 1024 * 1024);
+const MAX_RAW_BODY_BYTES = 8 * 1024 * 1024;
+
+function errorResult(status, corsOrigin, code, message) {
+  return {
+    status,
+    corsOrigin,
+    body: {
+      success: false,
+      data: { message },
+      error: { code, message }
+    }
+  };
+}
 
 function cleanField(val, maxLen = 180) {
   return String(val || '')
@@ -91,6 +104,129 @@ export function buildBolsaAckEmail({ nombre, cargo, telefono }) {
   return { subject, text, html };
 }
 
+/**
+ * Parsea el cuerpo HTTP crudo soportando JSON, FormData (WordPress #rd-fast-career-form)
+ * y application/x-www-form-urlencoded.
+ */
+export async function parseBolsaRawBody({ contentType = '', rawBuffer }) {
+  const ct = String(contentType || '').toLowerCase();
+  const buf = Buffer.isBuffer(rawBuffer)
+    ? rawBuffer
+    : Buffer.from(String(rawBuffer || ''), 'utf8');
+
+  if (ct.includes('multipart/form-data')) {
+    const formData = await new Response(buf, {
+      headers: { 'content-type': String(contentType) }
+    }).formData();
+
+    const parsed = {};
+    const preferredFileKeys = new Set(['cv_file', 'cvFile', 'archivo', 'cv']);
+    let pickedFile = null;
+    let pickedPreferred = false;
+
+    for (const [key, value] of formData.entries()) {
+      if (typeof value === 'string') {
+        parsed[key] = value;
+        continue;
+      }
+      if (value && typeof value === 'object' && typeof value.arrayBuffer === 'function' && value.size > 0) {
+        const isPref = preferredFileKeys.has(key);
+        if (!pickedFile || (isPref && !pickedPreferred)) {
+          if (value.size > MAX_CV_BYTES) {
+            const err = new Error('El archivo de CV supera el tamaño máximo permitido (4,5 MB).');
+            err.status = 400;
+            err.code = 'CV_TOO_LARGE';
+            throw err;
+          }
+          const ab = await value.arrayBuffer();
+          pickedFile = {
+            filename: cleanField(value.name || 'CV.pdf', 140) || 'CV.pdf',
+            contentType: cleanField(value.type || 'application/pdf', 90) || 'application/pdf',
+            base64: Buffer.from(ab).toString('base64')
+          };
+          pickedPreferred = isPref;
+        }
+      }
+    }
+
+    if (pickedFile) {
+      parsed.cvFile = pickedFile;
+    }
+    return parsed;
+  }
+
+  const textBody = buf.toString('utf8');
+  if (ct.includes('application/x-www-form-urlencoded')) {
+    return Object.fromEntries(new URLSearchParams(textBody));
+  }
+
+  return textBody;
+}
+
+/**
+ * Lee y decodifica el request HTTP de Vercel/Node preservando req.body si ya fue pre-parseado.
+ */
+export async function parseBolsaHttpRequestBody(req, maxBytes = MAX_RAW_BODY_BYTES) {
+  const contentType = req?.headers?.['content-type'] || req?.headers?.['Content-Type'] || '';
+  if (req?.body !== undefined && req?.body !== null) {
+    if (Buffer.isBuffer(req.body)) {
+      if (req.body.length > maxBytes) {
+        const err = new Error('La solicitud supera el tamaño máximo permitido.');
+        err.status = 413;
+        err.code = 'PAYLOAD_TOO_LARGE';
+        throw err;
+      }
+      return await parseBolsaRawBody({ contentType, rawBuffer: req.body });
+    }
+    if (typeof req.body === 'object') {
+      return req.body;
+    }
+    if (typeof req.body === 'string') {
+      const strBuf = Buffer.from(req.body, 'utf8');
+      if (strBuf.length > maxBytes) {
+        const err = new Error('La solicitud supera el tamaño máximo permitido.');
+        err.status = 413;
+        err.code = 'PAYLOAD_TOO_LARGE';
+        throw err;
+      }
+      return await parseBolsaRawBody({ contentType, rawBuffer: strBuf });
+    }
+  }
+
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const part = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += part.length;
+    if (total > maxBytes) {
+      const err = new Error('El archivo o cuerpo de la postulación supera el límite permitido en servidor (máx. 4,5 MB en envío directo).');
+      err.status = 413;
+      err.code = 'PAYLOAD_TOO_LARGE';
+      throw err;
+    }
+    chunks.push(part);
+  }
+
+  const rawBuffer = Buffer.concat(chunks);
+  if (!rawBuffer.length) return {};
+  return await parseBolsaRawBody({ contentType, rawBuffer });
+}
+
+function resolveIncomingCvFile(src, nombre) {
+  if (src?.cvFile && typeof src.cvFile === 'object' && src.cvFile.base64) {
+    return src.cvFile;
+  }
+  const flatB64 = src?.cv_base64 || src?.cvBase64 || '';
+  if (typeof flatB64 === 'string' && flatB64.trim()) {
+    return {
+      filename: src.cv_filename || src.cvFilename || `${nombre}_CV.pdf`,
+      contentType: src.cv_content_type || src.cvContentType || 'application/pdf',
+      base64: flatB64
+    };
+  }
+  return null;
+}
+
 export async function handleBolsaPostulacionRequest({
   method,
   body,
@@ -108,11 +244,7 @@ export async function handleBolsaPostulacionRequest({
   }
 
   if (m !== 'POST') {
-    return {
-      status: 405,
-      corsOrigin,
-      body: { data: null, error: { code: 'METHOD_NOT_ALLOWED', message: 'Usa POST.' } }
-    };
+    return errorResult(405, corsOrigin, 'METHOD_NOT_ALLOWED', 'Usa POST.');
   }
 
   let raw = body;
@@ -120,54 +252,39 @@ export async function handleBolsaPostulacionRequest({
     try {
       raw = JSON.parse(raw || '{}');
     } catch {
-      return {
-        status: 400,
-        corsOrigin,
-        body: { data: null, error: { code: 'BAD_JSON', message: 'JSON inválido.' } }
-      };
+      return errorResult(400, corsOrigin, 'BAD_JSON', 'JSON inválido.');
     }
   }
   raw = raw || {};
 
-  // Soportar tanto formulario directo como payload tipo webhook { record: {...} }
+  // Soportar formulario directo, FormData WordPress o webhook { record: {...} }
   const src = raw.record && typeof raw.record === 'object' ? raw.record : raw;
 
-  // Protección silenciosa anti-spam honeypot
-  if (cleanField(src._gotcha || src.website || '', 60)) {
-    return { status: 200, corsOrigin, body: { data: { ok: true, ignored: true }, error: null } };
+  // Protección silenciosa anti-spam honeypot (KANT y WordPress rd_hp_check)
+  if (cleanField(src._gotcha || src.website || src.rd_hp_check || '', 60)) {
+    return { status: 200, corsOrigin, body: { success: true, data: { ok: true, ignored: true }, error: null } };
   }
 
-  const nombre = cleanField(src.nombre || src.name || src.fullName, 140);
+  const nombre = cleanField(src.nombre || src.name || src.fullName || src.full_name, 140);
   const email = cleanField(src.email || src.correo, 160).toLowerCase();
-  const telefono = cleanField(src.telefono || src.phone || src.whatsapp || 'No indicado', 50);
-  const cargo = cleanField(src.cargo || src.area || src.puesto || 'Pasante Jurídico / General', 120);
-  let cvUrl = cleanField(src.cv_url || src.cvUrl || '', 500);
-  const alreadyInserted = Boolean(raw.alreadyInserted || raw.record || raw.mode === 'notify');
+  const telefono = cleanField(src.telefono || src.phone || src.whatsapp || src.celular || 'No indicado', 50) || 'No indicado';
+  const cargo = cleanField(src.cargo || src.area || src.puesto || src.especialidad || 'Pasante Jurídico / General', 120) || 'Pasante Jurídico / General';
+  let cvUrl = cleanField(src.cv_url || src.cvUrl || src.file_url || src.url_cv || '', 1000);
+  const alreadyInserted = raw.alreadyInserted === true || raw.mode === 'notify';
+  const skipEmail = raw.skipEmail === true || raw.skip_email === true || src.skipEmail === true || src.skip_email === true;
 
   if (!nombre || nombre.length < 2) {
-    return {
-      status: 400,
-      corsOrigin,
-      body: { data: null, error: { code: 'INVALID_NAME', message: 'Indica tu nombre completo.' } }
-    };
+    return errorResult(400, corsOrigin, 'INVALID_NAME', 'Indica tu nombre completo.');
   }
 
   if (!EMAIL_RE.test(email)) {
-    return {
-      status: 400,
-      corsOrigin,
-      body: { data: null, error: { code: 'INVALID_EMAIL', message: 'Indica un correo electrónico válido.' } }
-    };
+    return errorResult(400, corsOrigin, 'INVALID_EMAIL', 'Indica un correo electrónico válido.');
   }
 
   const dbUrl = String(env.DATABASE_URL || '').trim();
   const execDb = runDbImpl || (dbUrl ? (fn) => runWithConnection(dbUrl, fn) : null);
   if (!execDb) {
-    return {
-      status: 500,
-      corsOrigin,
-      body: { data: null, error: { code: 'DB_NOT_CONFIGURED', message: 'Base de datos no configurada.' } }
-    };
+    return errorResult(500, corsOrigin, 'DB_NOT_CONFIGURED', 'Base de datos no configurada.');
   }
 
   let candidateId = src.id || null;
@@ -176,7 +293,7 @@ export async function handleBolsaPostulacionRequest({
   try {
     await execDb(async (sql) => {
       // Guardar archivo adjunto de CV en archivos_storage si viene en base64
-      const cvFile = src.cvFile;
+      const cvFile = resolveIncomingCvFile(src, nombre);
       if (cvFile && typeof cvFile === 'object' && cvFile.base64) {
         const cleanB64 = String(cvFile.base64 || '')
           .replace(/^data:[^;]+;base64,/i, '')
@@ -204,7 +321,7 @@ export async function handleBolsaPostulacionRequest({
 
       if (!alreadyInserted) {
         const dupRows = await sql.query(
-          `SELECT id FROM public.candidatos_bolsa
+          `SELECT id, cv_url FROM public.candidatos_bolsa
            WHERE LOWER(email) = $1 AND LOWER(cargo) = $2
              AND created_at > now() - interval '15 minutes'
            LIMIT 1`,
@@ -213,15 +330,22 @@ export async function handleBolsaPostulacionRequest({
 
         if (dupRows && dupRows.length > 0) {
           candidateId = dupRows[0].id;
+          if (!cvUrl && dupRows[0].cv_url) {
+            cvUrl = dupRows[0].cv_url;
+          }
           wasDuplicate = true;
           return;
         }
+
+        const initialNotes = skipEmail
+          ? 'Recibido desde sitio web romanydelgado.com (acuse gestionado por web)'
+          : 'Acuse automático pendiente de envío';
 
         const inserted = await sql.query(
           `INSERT INTO public.candidatos_bolsa (nombre, email, telefono, cargo, cv_url, estado, notas)
            VALUES ($1, $2, $3, $4, $5, 'nuevo', $6)
            RETURNING id`,
-          [nombre, email, telefono, cargo, cvUrl || '', 'Acuse automático pendiente de envío']
+          [nombre, email, telefono, cargo, cvUrl || '', initialNotes]
         );
         if (inserted && inserted[0]?.id) {
           candidateId = inserted[0].id;
@@ -229,14 +353,12 @@ export async function handleBolsaPostulacionRequest({
       }
     });
   } catch (err) {
-    return {
-      status: err?.message?.includes('4,5 MB') ? 400 : 500,
+    return errorResult(
+      err?.message?.includes('4,5 MB') ? 400 : 500,
       corsOrigin,
-      body: {
-        data: null,
-        error: { code: 'INTAKE_ERROR', message: err?.message || 'No se pudo registrar la postulación.' }
-      }
-    };
+      'INTAKE_ERROR',
+      err?.message || 'No se pudo registrar la postulación.'
+    );
   }
 
   if (wasDuplicate) {
@@ -244,7 +366,33 @@ export async function handleBolsaPostulacionRequest({
       status: 200,
       corsOrigin,
       body: {
-        data: { id: candidateId, emailSent: false, duplicate: true, message: 'Tu postulación reciente ya fue registrada.' },
+        success: true,
+        data: {
+          id: candidateId,
+          cvUrl,
+          emailSent: false,
+          duplicate: true,
+          message: 'Tu postulación reciente ya fue registrada.'
+        },
+        error: null
+      }
+    };
+  }
+
+  if (skipEmail) {
+    return {
+      status: 200,
+      corsOrigin,
+      body: {
+        success: true,
+        data: {
+          id: candidateId,
+          cvUrl,
+          emailSent: false,
+          skippedEmail: true,
+          from: 'web',
+          emailError: null
+        },
         error: null
       }
     };
@@ -282,6 +430,7 @@ export async function handleBolsaPostulacionRequest({
     status: 200,
     corsOrigin,
     body: {
+      success: true,
       data: {
         id: candidateId,
         cvUrl,
