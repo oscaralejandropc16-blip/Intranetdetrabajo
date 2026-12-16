@@ -188,8 +188,8 @@ function MobileBottomNav({
 
   return (
     <>
-      {/* Bottom bar */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-2xl border-t border-blue-200 safe-area-pb shadow-[0_-6px_24px_rgba(23,37,84,0.08)]">
+      {/* Bottom bar (por debajo de modales z-50/z-[60]) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-2xl border-t border-blue-200 safe-area-pb shadow-[0_-6px_24px_rgba(23,37,84,0.08)]">
         <div className="flex items-stretch h-[60px]">
           {pinnedItems.map(item => {
             const isActive = item.id === activeView;
@@ -252,10 +252,10 @@ function MobileBottomNav({
       {showMore && (
         <>
           <div
-            className="md:hidden fixed inset-0 z-40 bg-slate-900/45 backdrop-blur-xs animate-in fade-in duration-150"
+            className="md:hidden fixed inset-0 z-[35] bg-slate-900/45 backdrop-blur-xs animate-in fade-in duration-150"
             onClick={() => setShowMore(false)}
           />
-          <div className="md:hidden fixed bottom-[60px] left-0 right-0 z-50 bg-white rounded-t-3xl shadow-2xl shadow-blue-950/20 border-t border-blue-200 animate-in slide-in-from-bottom duration-200 safe-area-pb max-h-[65vh] overflow-y-auto">
+          <div className="md:hidden fixed bottom-[60px] left-0 right-0 z-[36] bg-white rounded-t-3xl shadow-2xl shadow-blue-950/20 border-t border-blue-200 animate-in slide-in-from-bottom duration-200 safe-area-pb max-h-[65dvh] overflow-y-auto overscroll-contain">
             <div className="flex justify-center pt-3 pb-1">
               <div className="w-10 h-1 bg-blue-200 rounded-full" />
             </div>

@@ -299,6 +299,22 @@
    MODERN UI / MOBILE UX UTILITIES (KANT REDESIGN)
    =================================================== */
 
+/* Bloqueo global de scroll de fondo en iOS/Android cuando hay cualquier modal abierto */
+html.kant-modal-open,
+html.kant-modal-open body {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+.fixed.inset-0 [class*="overflow-y-auto"],
+.fixed.inset-0 [class*="overflow-auto"],
+.fixed.inset-0.overflow-y-auto,
+[role="dialog"][aria-modal="true"] [class*="overflow-y-auto"] {
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
 /* Safe area insets para dispositivos móviles modernos (iPhone notch / home bar) */
 .safe-area-pb {
   padding-bottom: max(1rem, env(safe-area-inset-bottom, 16px));

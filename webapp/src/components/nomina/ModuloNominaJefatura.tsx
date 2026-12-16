@@ -2816,31 +2816,32 @@ Lo que se mantendrá 100% seguro e intacto:
 
       {/* 6. MODAL UNIFICADO: PAGAR & EMITIR NÓMINA (CON BS. DESTACADO, CAPTURE Y REFERENCIA) */}
       {editingRecibo && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-md flex items-center justify-center z-50 p-3 sm:p-6 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl shadow-2xl shadow-blue-950/25 w-full max-w-3xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200 border border-blue-200">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-md flex items-center justify-center z-[60] p-2.5 sm:p-6 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl shadow-2xl shadow-blue-950/25 w-full max-w-3xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90vh] animate-in zoom-in-95 duration-200 border border-blue-200">
             {/* Modal Header */}
-            <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] p-5 sm:p-6 text-white border-b border-blue-800/60 flex justify-between items-start">
-              <div>
-                <div className="inline-flex items-center gap-1.5 px-3 py-0.5 bg-white/15 text-sky-100 border border-white/25 rounded-full text-[10px] font-bold uppercase tracking-wider mb-2">
-                  <CheckCheck className="w-3.5 h-3.5 text-sky-200" /> Liquidación, Pago y Emisión de Nómina
+            <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] p-4 sm:p-6 text-white border-b border-blue-800/60 flex justify-between items-start gap-3 shrink-0">
+              <div className="min-w-0">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-white/15 text-sky-100 border border-white/25 rounded-full text-[10px] font-bold uppercase tracking-wider mb-1.5">
+                  <CheckCheck className="w-3.5 h-3.5 text-sky-200 shrink-0" /> Liquidación, Pago y Emisión de Nómina
                 </div>
-                <h3 className="text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2">
-                  <Wallet className="w-6 h-6 text-sky-200" /> {editingRecibo.empleadoNombre}
+                <h3 className="text-lg sm:text-2xl font-extrabold text-white flex items-center gap-2 truncate">
+                  <Wallet className="w-5 h-5 sm:w-6 sm:h-6 text-sky-200 shrink-0" />
+                  <span className="truncate">{editingRecibo.empleadoNombre}</span>
                 </h3>
-                <p className="text-xs text-blue-100/85 font-medium mt-1">
+                <p className="text-[11px] sm:text-xs text-blue-100/85 font-medium mt-0.5 truncate">
                   C.I. {editingRecibo.cedula} • {editingRecibo.cargo} • Recibo Nº {editingRecibo.numeroRecibo}
                 </p>
               </div>
               <button
                 onClick={() => setEditingRecibo(null)}
-                className="p-2 bg-white/15 hover:bg-white/25 border border-white/25 rounded-full text-white transition-colors cursor-pointer"
+                className="p-2 bg-white/15 hover:bg-white/25 border border-white/25 rounded-full text-white transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
                               {/* Modal Body */}
-                              <div className="p-6 overflow-y-auto space-y-6">
+                              <div className="p-4 sm:p-6 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-5 sm:space-y-6">
 
                                 {/* SELECTOR DE MODALIDAD DE COBRO: QUINCENAL (50%) VS MENSUAL COMPLETO (100% • EL ÚLTIMO) */}
                                 <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5">
@@ -3369,52 +3370,53 @@ Lo que se mantendrá 100% seguro e intacto:
                               </div>
 
                               {/* Modal Footer (Optimizado para Pantallas de iPhone y Escritorio) */}
-                              <div className="bg-slate-50 p-4 px-4 sm:px-6 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
-                                <div className="flex flex-wrap items-center gap-3">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingRecibo(null)}
-                                    className="px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-200 font-bold text-xs transition-colors cursor-pointer text-center"
-                                  >
-                                    Cancelar
-                                  </button>
-
-                                  <label className="flex items-center gap-2 cursor-pointer select-none px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition-colors">
+                              <div className="bg-slate-50 p-3 sm:p-4 sm:px-6 border-t border-slate-200 flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-2 sm:gap-3 shrink-0">
+                                <div className="grid grid-cols-2 sm:flex flex-wrap items-center gap-2">
+                                  <label className="flex items-center justify-center sm:justify-start gap-1.5 cursor-pointer select-none px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition-colors">
                                     <input
                                       type="checkbox"
                                       checked={autoOpenWhatsApp}
                                       onChange={(e) => setAutoOpenWhatsApp(e.target.checked)}
-                                      className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300 cursor-pointer"
+                                      className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300 cursor-pointer shrink-0"
                                     />
-                                    <span className="text-[11px] font-bold text-emerald-800 flex items-center gap-1.5">
-                                      <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-                                      Abrir WhatsApp
+                                    <span className="text-[11px] font-bold text-emerald-800 flex items-center gap-1 truncate">
+                                      <MessageCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                      <span className="truncate">Abrir WhatsApp</span>
                                     </span>
                                   </label>
 
-                                  <label className="flex items-center gap-2 cursor-pointer select-none px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-200 hover:bg-sky-100 transition-colors">
+                                  <label className="flex items-center justify-center sm:justify-start gap-1.5 cursor-pointer select-none px-2.5 py-1.5 rounded-xl bg-sky-50 border border-sky-200 hover:bg-sky-100 transition-colors">
                                     <input
                                       type="checkbox"
                                       checked={autoSendEmail}
                                       onChange={(e) => setAutoSendEmail(e.target.checked)}
-                                      className="w-4 h-4 rounded text-sky-600 focus:ring-sky-500 border-slate-300 cursor-pointer"
+                                      className="w-4 h-4 rounded text-sky-600 focus:ring-sky-500 border-slate-300 cursor-pointer shrink-0"
                                     />
-                                    <span className="text-[11px] font-bold text-sky-800 flex items-center gap-1.5">
-                                      <Mail className="w-3.5 h-3.5 text-sky-600" />
-                                      Enviar PDF automático al correo
+                                    <span className="text-[11px] font-bold text-sky-800 flex items-center gap-1 truncate">
+                                      <Mail className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                      <span className="truncate">Enviar PDF correo</span>
                                     </span>
                                   </label>
                                 </div>
 
-                                <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
-                                  <button
-                                    type="button"
-                                    onClick={handleSaveBorrador}
-                                    disabled={isSaving}
-                                    className="w-full sm:w-auto px-4 py-3 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl font-bold text-xs transition-colors cursor-pointer disabled:opacity-50 text-center"
-                                  >
-                                    Guardar Borrador
-                                  </button>
+                                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full lg:w-auto">
+                                  <div className="grid grid-cols-2 sm:flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingRecibo(null)}
+                                      className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 font-bold text-xs transition-colors cursor-pointer text-center"
+                                    >
+                                      Cancelar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={handleSaveBorrador}
+                                      disabled={isSaving}
+                                      className="px-3.5 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl font-bold text-xs transition-colors cursor-pointer disabled:opacity-50 text-center"
+                                    >
+                                      Guardar Borrador
+                                    </button>
+                                  </div>
 
                                   {(() => {
                                     const isRefValida = editingRecibo.tipoPago === 'Efectivo' || (editingRecibo.referenciaPago && editingRecibo.referenciaPago.trim().length > 0);
@@ -3424,12 +3426,12 @@ Lo que se mantendrá 100% seguro e intacto:
                                         type="button"
                                         onClick={() => handleEmitirYMarcarPagado(editingRecibo)}
                                         disabled={isSaving || !isRefValida}
-                                        className={`w-full sm:w-auto px-6 py-3.5 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all shadow-md active:scale-95 ${isRefValida && !isSaving
+                                        className={`w-full sm:w-auto px-5 py-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all shadow-md active:scale-95 ${isRefValida && !isSaving
                                             ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/30 cursor-pointer'
                                             : 'bg-slate-300 text-slate-500 cursor-not-allowed opacity-80 shadow-none'
                                           }`}
                                       >
-                                        <CheckCheck className="w-4 h-4" />
+                                        <CheckCheck className="w-4 h-4 shrink-0" />
                                         <span>{isRefValida ? 'Confirmar Pago & Descargar Recibo PDF' : 'Falta Nº de Referencia para Emitir'}</span>
                                       </button>
                                     );
@@ -3442,9 +3444,9 @@ Lo que se mantendrá 100% seguro e intacto:
 
       {/* Modal de Previsualización de Capture de Jefatura */}
       {previewCaptureModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="bg-white border border-blue-200 rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl shadow-blue-950/25 flex flex-col max-h-[90vh]">
-            <div className="p-4 px-6 border-b border-blue-800/60 flex items-center justify-between text-white bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8]">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-6 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="bg-white border border-blue-200 rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl shadow-blue-950/25 flex flex-col max-h-[92dvh] sm:max-h-[90vh]">
+            <div className="p-4 px-6 border-b border-blue-800/60 flex items-center justify-between text-white bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] shrink-0">
               <div className="flex items-center gap-2">
                 <ImageIcon className="w-5 h-5 text-sky-200" />
                 <h3 className="font-extrabold text-sm sm:text-base truncate text-white">{previewCaptureModal.title}</h3>
@@ -3457,7 +3459,7 @@ Lo que se mantendrá 100% seguro e intacto:
                 <X className="w-5 h-5" />
               </button>
             </div>
-                                      <div className="p-4 overflow-y-auto flex flex-col items-center justify-center bg-slate-50 min-h-[250px] gap-3">
+                                      <div className="p-4 flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col items-center justify-center bg-slate-50 gap-3">
                                         {previewCaptureModal.justUploaded && (
                                           <div className="w-full p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold flex items-center gap-2">
                                             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -3521,14 +3523,14 @@ Lo que se mantendrá 100% seguro e intacto:
 
       {/* Modal de Agregar / Editar Trabajador en Plantilla */}
       {workerModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200">
           <div
-            className="bg-white rounded-3xl shadow-2xl shadow-blue-950/25 border border-blue-200 w-full max-w-lg overflow-hidden flex flex-col animate-in zoom-in-95 duration-200"
+            className="bg-white rounded-3xl shadow-2xl shadow-blue-950/25 border border-blue-200 w-full max-w-lg max-h-[92dvh] overflow-hidden flex flex-col animate-in zoom-in-95 duration-200"
             role="dialog"
             aria-modal="true"
           >
             {/* Header */}
-            <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white p-5 flex items-center justify-between border-b border-blue-800/60">
+            <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white p-4 sm:p-5 flex items-center justify-between border-b border-blue-800/60 shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center text-white">
                   <UserPlus className="w-5 h-5 text-sky-200" />
@@ -3551,8 +3553,8 @@ Lo que se mantendrá 100% seguro e intacto:
             </div>
 
                                                 {/* Formulario */}
-                                                <form onSubmit={handleGuardarTrabajador}>
-                                                  <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+                                                <form onSubmit={handleGuardarTrabajador} className="flex flex-col flex-1 min-h-0">
+                                                  <div className="p-5 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain">
                                                     {/* Nombre Completo */}
                                                     <div>
                                                       <label className="text-xs font-bold uppercase tracking-wider text-slate-700 block mb-1">
@@ -3859,7 +3861,7 @@ Lo que se mantendrá 100% seguro e intacto:
                                                   </div>
 
                                                   {/* Modal Footer */}
-                                                  <div className="bg-slate-50 p-4 border-t border-slate-200 flex justify-between items-center gap-3">
+                                                  <div className="bg-slate-50 p-3.5 sm:p-4 border-t border-slate-200 flex flex-wrap justify-between items-center gap-2.5 shrink-0">
                                                     {editingWorker ? (
                                                       <button
                                                         type="button"
@@ -3912,9 +3914,9 @@ Lo que se mantendrá 100% seguro e intacto:
           onClick={(e) => {
             if (e.target === e.currentTarget) setNotificacionModal(null);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200"
+          className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200"
         >
-          <div className="bg-white border border-blue-200 rounded-3xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl shadow-blue-950/25 overflow-hidden animate-in zoom-in-95 duration-200">
+          <div className="bg-white border border-blue-200 rounded-3xl max-w-md w-full max-h-[92dvh] sm:max-h-[90vh] flex flex-col shadow-2xl shadow-blue-950/25 overflow-hidden animate-in zoom-in-95 duration-200">
             <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white p-4 sm:p-5 flex justify-between items-center border-b border-blue-800/60 shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-200 border border-emerald-300/40 flex items-center justify-center shrink-0">

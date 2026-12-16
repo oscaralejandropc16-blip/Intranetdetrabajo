@@ -12,6 +12,7 @@ import {
   type FestiveThemeId 
 } from './lib/themeManager';
 import { submitToServer } from './lib/api';
+import { installGlobalModalScrollLock } from './lib/modalScrollLock';
 import { Lock, CheckCircle2, AlertCircle, KeyRound, Shield, Briefcase, Cpu, LogOut, RefreshCw } from 'lucide-react';
 import { checkIsSistemas, checkIsJefatura } from './lib/supabaseAdapter';
 export { checkIsSistemas, checkIsJefatura };
@@ -271,6 +272,8 @@ function App() {
     window.addEventListener('rd_session_expired', onExpired);
     return () => window.removeEventListener('rd_session_expired', onExpired);
   }, []);
+
+  useEffect(() => installGlobalModalScrollLock(), []);
 
   const updateBanner = newVersionAvailable ? (
     <div

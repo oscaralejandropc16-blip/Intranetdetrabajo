@@ -2,6 +2,7 @@ import React, { useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from './cn';
 import { X } from 'lucide-react';
+import { syncGlobalModalScrollLock } from '../../lib/modalScrollLock';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -54,13 +55,10 @@ export function Modal({
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
 
-  // Lock body scroll when open
+  // Sincronizar bloqueo global de scroll de fondo al abrir/cerrar
   useEffect(() => {
-    if (isOpen) {
-      const original = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
-      return () => { document.body.style.overflow = original; };
-    }
+    syncGlobalModalScrollLock();
+    return () => { syncGlobalModalScrollLock(); };
   }, [isOpen]);
 
   // Close on Escape
@@ -114,8 +112,8 @@ export function Modal({
           'sm:rounded-2xl sm:mx-4 sm:animate-in sm:zoom-in-95 sm:fade-in sm:duration-200',
           // Mobile: bottom sheet with slide-up (when mobileSheet is true)
           mobileSheet
-            ? 'rounded-t-3xl max-h-[92vh] animate-in slide-in-from-bottom duration-300'
-            : 'rounded-2xl mx-4 animate-in zoom-in-95 fade-in duration-200 max-h-[90vh]',
+            ? 'rounded-t-3xl max-h-[92dvh] sm:max-h-[90vh] animate-in slide-in-from-bottom duration-300'
+            : 'rounded-2xl mx-4 animate-in zoom-in-95 fade-in duration-200 max-h-[90dvh]',
           sizeStyles[size],
           className
         )}
@@ -164,12 +162,12 @@ export function Modal({
 
         {/* Body */}
         <div className={cn(
-          'overflow-y-auto',
+          'overflow-y-auto overscroll-contain',
           'px-5 sm:px-6',
           title ? 'pb-5 sm:pb-6' : 'py-5 sm:py-6',
           footer ? '' : 'pb-6 sm:pb-7',
           // Max height accounting for header and footer
-          'max-h-[calc(92vh-140px)] sm:max-h-[calc(85vh-140px)]'
+          'max-h-[calc(92dvh-140px)] sm:max-h-[calc(85dvh-140px)]'
         )}>
           {children}
         </div>
