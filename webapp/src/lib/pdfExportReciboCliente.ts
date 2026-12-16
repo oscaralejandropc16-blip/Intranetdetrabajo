@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import type { ReciboCliente } from '../types/recibos';
+import { checkIsHectorUser } from './supabaseAdapter';
 import {
   drawCorporateVoucherHeader,
   formatMontoPdf,
@@ -14,9 +15,14 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 14;
   const contentWidth = pageWidth - marginX * 2;
+  const preferredSocio =
+    recibo.firmanteSocio || (checkIsHectorUser(recibo.abogadoReceptor) ? 'victor' : undefined);
   const [logoBase64, firmante] = await Promise.all([
     getCorporateLogoBase64('empresa'),
-    getSocioFirmanteAssets(recibo.abogadoReceptor),
+    getSocioFirmanteAssets(recibo.abogadoReceptor, {
+      preferredSocio,
+      fallbackSocio: 'victor',
+    }),
   ]);
 
   const notaTexto = (recibo.ajusteCambiario?.activo && recibo.ajusteCambiario.notaDiferencia)
@@ -24,7 +30,7 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
     : (recibo.notasInternas || '').trim();
 
   const drawVoucher = (startY: number, isCopy: boolean) => {
-    const voucherHeight = 123;
+    const voucherHeight = 124;
 
     // Borde exterior tipo talonario bancario/legal
     doc.setDrawColor(203, 213, 225);
@@ -92,7 +98,7 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
 
     // Sección: Cuadro de Monto y Concepto Detallado
     currentY += 18.5;
-    const conceptHeight = notaTexto ? 19 : 23;
+    const conceptHeight = notaTexto ? 17.5 : 22;
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(148, 163, 184);
     doc.setLineWidth(0.25);
@@ -187,7 +193,7 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.1);
       const notaLines = doc.splitTextToSize(notaTexto, contentWidth - 11.5).slice(0, 3);
-      const notaBoxH = notaLines.length >= 3 ? 15 : 12.5;
+      const notaBoxH = notaLines.length >= 3 ? 14 : 11.5;
       doc.setFillColor(255, 255, 255);
       doc.setDrawColor(15, 23, 42);
       doc.setLineWidth(0.35);
@@ -222,10 +228,10 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
       doc.setFontSize(6.1);
       doc.setTextColor(30, 41, 59);
       doc.text(notaLines, marginX + 6.5, currentY + 7.2);
-      // +4.2mm porque en jsPDF text() usa la línea base del texto
-      currentY += notaBoxH + 4.2;
+      // +3.8mm porque en jsPDF text() usa la línea base del texto
+      currentY += notaBoxH + 3.8;
     } else {
-      currentY += 5.5;
+      currentY += 4.5;
     }
 
     doc.setFontSize(6);
@@ -236,8 +242,8 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
       currentY
     );
 
-    // Firmas oficiales
-    const signY = startY + voucherHeight - 13;
+    // Firmas oficiales y Sello del Despacho
+    const signY = startY + voucherHeight - 11.5;
     const signColWidth = (contentWidth - 30) / 2;
 
     const sign1X = marginX + 10;
@@ -246,9 +252,9 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
     if (firmante) {
       try {
         if (firmante.firmaBase64) {
-          const sigH = 12.6;
+          const sigH = 11.8;
           const sigW = sigH * firmante.firmaRatio;
-          doc.addImage(firmante.firmaBase64, 'PNG', signCenterX - sigW / 2 - 7, signY - 12.0, sigW, sigH);
+          doc.addImage(firmante.firmaBase64, 'PNG', signCenterX - sigW / 2 - 7, signY - 11.5, sigW, sigH);
         }
         if (firmante.selloBase64) {
           const sealH = 14.5;
@@ -265,7 +271,7 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
     doc.setFontSize(7.3);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
-    doc.text('POR ROMÁN & DELGADO C.A.', signCenterX, signY + 3.8, { align: 'center' });
+    doc.text('POR ROMÁN & DELGADO C.A.', signCenterX, signY + 3.6, { align: 'center' });
 
     doc.setFontSize(6.2);
     doc.setFont('helvetica', 'normal');
@@ -275,7 +281,7 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
         ? `${firmante.nombreCompleto} • I.P.S.A. N° ${firmante.ipsa}`
         : `Abg. Receptor: ${recibo.abogadoReceptor}`,
       signCenterX,
-      signY + 7.2,
+      signY + 7.0,
       { align: 'center' }
     );
 
@@ -285,16 +291,16 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
     doc.setFontSize(7.3);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
-    doc.text('CONFORME CLIENTE', sign2X + signColWidth / 2, signY + 3.8, { align: 'center' });
+    doc.text('CONFORME CLIENTE', sign2X + signColWidth / 2, signY + 3.6, { align: 'center' });
 
     doc.setFontSize(6.3);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(100, 116, 139);
-    doc.text(recibo.clienteNombre, sign2X + signColWidth / 2, signY + 7.2, { align: 'center' });
-    doc.text(`C.I. ${recibo.clienteCedula}`, sign2X + signColWidth / 2, signY + 10.2, { align: 'center' });
+    doc.text(recibo.clienteNombre, sign2X + signColWidth / 2, signY + 7.0, { align: 'center' });
+    doc.text(`C.I. ${recibo.clienteCedula}`, sign2X + signColWidth / 2, signY + 10.0, { align: 'center' });
   };
 
-  drawVoucher(10, false);
+  drawVoucher(8, false);
 
   const midY = 138;
   doc.setDrawColor(203, 213, 225);

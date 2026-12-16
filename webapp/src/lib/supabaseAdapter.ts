@@ -87,6 +87,18 @@ export function normalizeName(str?: string | null): string {
     .trim();
 }
 
+// Helper para detectar específicamente el usuario autorizado de Héctor Ramos
+export const checkIsHectorUser = (nameOrEmail?: string | null): boolean => {
+  if (!nameOrEmail) return false;
+  const lower = normalizeName(nameOrEmail);
+  return (
+    lower === 'hector' ||
+    lower.startsWith('hector ') ||
+    lower.includes('hectorbann') ||
+    lower.includes('hector@')
+  );
+};
+
 // Helper para detectar si es administrador / directivo o superadministrador
 export const checkIsJefatura = (nameOrEmail?: string | null, flag?: boolean): boolean => {
   if (!nameOrEmail && flag === true) return true;

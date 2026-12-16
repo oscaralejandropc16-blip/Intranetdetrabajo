@@ -106,7 +106,18 @@ async function loadRawPngAsDataUrl(srcPath: string): Promise<{ dataUrl: string; 
   });
 }
 
-export async function getSocioFirmanteAssets(docAuthorName?: string): Promise<SocioFirmanteAssets | null> {
+export interface SocioFirmanteResolveOptions {
+  preferredSocio?: SocioFirmanteId | null;
+  fallbackSocio?: SocioFirmanteId | null;
+}
+
+export async function getSocioFirmanteAssets(
+  docAuthorName?: string | null,
+  opts?: SocioFirmanteResolveOptions | SocioFirmanteId | null
+): Promise<SocioFirmanteAssets | null> {
+  const resolvedOpts: SocioFirmanteResolveOptions =
+    typeof opts === 'string' ? { fallbackSocio: opts } : (opts || {});
+
   let activeName = '';
   let activeEmail = '';
   try {
@@ -116,7 +127,7 @@ export async function getSocioFirmanteAssets(docAuthorName?: string): Promise<So
 
   const activeSocio = detectSocioFirmante(activeName) || detectSocioFirmante(activeEmail);
   const docSocio = detectSocioFirmante(docAuthorName);
-  const socioId = activeSocio || docSocio;
+  const socioId = resolvedOpts.preferredSocio || activeSocio || docSocio || resolvedOpts.fallbackSocio || null;
   if (!socioId) return null;
 
   const cfg = SOCIOS_CONFIG[socioId];

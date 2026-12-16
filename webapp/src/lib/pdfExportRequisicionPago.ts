@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import type { RequisicionPago } from '../types/recibos';
+import { checkIsHectorUser } from './supabaseAdapter';
 import {
   drawCorporateVoucherHeader,
   EMPRESA_CORPORATE_INFO,
@@ -16,9 +17,14 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
   const marginX = 14;
   const contentWidth = pageWidth - marginX * 2;
   const logoTipo = req.logoTipo || 'empresa';
+  const preferredSocio =
+    req.firmanteSocio || (checkIsHectorUser(req.emisorNombre) ? 'victor' : undefined);
   const [logoBase64, firmante] = await Promise.all([
     getCorporateLogoBase64(logoTipo),
-    getSocioFirmanteAssets(req.emisorNombre),
+    getSocioFirmanteAssets(req.emisorNombre, {
+      preferredSocio,
+      fallbackSocio: 'victor',
+    }),
   ]);
 
   const notaTexto = (req.ajusteCambiario?.activo && req.ajusteCambiario.notaDiferencia)

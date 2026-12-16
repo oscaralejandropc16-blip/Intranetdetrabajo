@@ -28,7 +28,7 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
 
   const [logoBase64, firmante] = await Promise.all([
     getCorporateLogoBase64('empresa'),
-    getSocioFirmanteAssets(recibo.emitidoPor)
+    getSocioFirmanteAssets(recibo.emitidoPor, { fallbackSocio: 'victor' })
   ]);
 
   const startY = 8;

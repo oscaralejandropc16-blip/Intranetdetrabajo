@@ -38,11 +38,13 @@ import {
   supabaseEmitirReciboCliente,
   supabaseAnularReciboCliente,
   supabaseGetExpedientes,
+  checkIsHectorUser,
   checkIsJefatura,
   checkIsSistemas,
   sortHistoryDesc
 } from '../../lib/supabaseAdapter';
 import { exportarReciboClientePDF } from '../../lib/pdfExportReciboCliente';
+import { detectSocioFirmante } from '../../lib/pdfCorporateHeader';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 import AjusteTasaCambiariaCard from './AjusteTasaCambiariaCard';
 import CedulaRifInput from './CedulaRifInput';
@@ -268,6 +270,17 @@ export default function ModuloRecibosHonorarios({
   globalExpedientes = EMPTY_EXPEDIENTES
 }: ModuloRecibosHonorariosProps) {
   const loggedUser = currentUser || localStorage.getItem('rd_user_name') || 'Román & Delgado';
+  const loggedEmail = (() => {
+    try {
+      return localStorage.getItem('rd_user_email') || '';
+    } catch {
+      return '';
+    }
+  })();
+  const isHectorUser = checkIsHectorUser(loggedUser) || checkIsHectorUser(loggedEmail);
+  const activeFirmanteSocio = isHectorUser
+    ? 'victor'
+    : (detectSocioFirmante(loggedUser) || detectSocioFirmante(loggedEmail) || 'victor');
 
   // Detección de perfil Administrador / Jefatura (Solo administradores pueden anular recibos)
   const isAdminUser = useMemo(() => {
@@ -652,6 +665,7 @@ export default function ModuloRecibosHonorarios({
         fecha: formData.fecha || now.toISOString().split('T')[0],
         hora: horaStr,
         abogadoReceptor: loggedUser,
+        firmanteSocio: activeFirmanteSocio,
         estado: 'Emitido',
         notasInternas: formData.notasInternas.trim() || undefined,
         ajusteCambiario: ajusteCambiario
@@ -1487,9 +1501,11 @@ export default function ModuloRecibosHonorarios({
 
                 {/* BOTÓN DE ACCIÓN FINAL (VISIBLE EN FORMULARIO) */}
                 <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
+                  <div className="flex items-center gap-2 text-xs text-slate-500 font-medium flex-wrap">
                     <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                     <span>Atendido por: <strong className="text-slate-800">{loggedUser}</strong></span>
+                    <span className="text-slate-300">&bull;</span>
+                    <span>Firma y Sello: <strong className="text-blue-800">{activeFirmanteSocio === 'luis' ? 'Dr. Luis Delgado' : 'Dr. Víctor Román'}</strong></span>
                   </div>
 
                   <button
@@ -1641,7 +1657,7 @@ export default function ModuloRecibosHonorarios({
                   <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
                     <span className="flex items-center gap-1.5 text-emerald-700 font-semibold">
                       <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                      <span>PDF Dual (Original + Copia)</span>
+                      <span>PDF Dual • Firma &amp; Sello ({activeFirmanteSocio === 'luis' ? 'Dr. Luis Delgado' : 'Dr. Víctor Román'})</span>
                     </span>
                     <span className="font-semibold text-slate-400">Listo</span>
                   </div>

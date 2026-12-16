@@ -51,6 +51,7 @@ export interface ReciboCliente {
   fecha: string;                 // YYYY-MM-DD
   hora?: string;                 // HH:MM AM/PM
   abogadoReceptor: string;       // Abogado que atendió y recibió el dinero
+  firmanteSocio?: 'victor' | 'luis'; // Socio director cuyo sello y firma aparecen en el PDF
   estado: 'Emitido' | 'Anulado';
   notasInternas?: string;
   ajusteCambiario?: AjusteTasaCambiaria;
@@ -87,6 +88,7 @@ export interface RequisicionPago {
   ajusteCambiario?: AjusteTasaCambiaria;
   logoTipo?: TipoLogoDocumento;
   emisorNombre: string;
+  firmanteSocio?: 'victor' | 'luis'; // Socio director cuyo sello y firma aparecen en el PDF
   empresaRazonSocial?: string;
   empresaRif?: string;
   empresaDireccion?: string;

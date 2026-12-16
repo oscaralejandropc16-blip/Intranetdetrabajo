@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import api, { uploadPdfInChunks, submitToServer, dataUrlToFile } from '../lib/api';
 import { supabase } from '../lib/supabase';
-import { Calendar as CalendarIcon, Activity, MessageSquare, FileDigit, Clock, CheckCircle2, AlertCircle, History, Lock, Scale, MapPin, Receipt, RefreshCw, FolderSearch, X, Wallet, Megaphone, Brush, Calculator, CheckSquare } from 'lucide-react';
+import { Calendar as CalendarIcon, Activity, MessageSquare, FileDigit, FileCheck2, Clock, CheckCircle2, AlertCircle, History, Lock, Scale, MapPin, Receipt, RefreshCw, FolderSearch, X, Wallet, Megaphone, Brush, Calculator, CheckSquare } from 'lucide-react';
 import { format } from 'date-fns';
 import NotificationPanel from './employee/NotificationPanel';
 import TabRegistroDiario from './employee/TabRegistroDiario';
@@ -14,6 +14,7 @@ import { getStoredExpedientes } from './expedientes/mockExpedientesData';
 import ModuloBibliotecaArchivos from './expedientes/ModuloBibliotecaArchivos';
 import ModuloNominaEmpleado from './nomina/ModuloNominaEmpleado';
 import ModuloRecibosHonorarios from './recibos/ModuloRecibosHonorarios';
+import ModuloRequisicionesPago from './recibos/ModuloRequisicionesPago';
 import BannerTareasEmpleado from './tareas/BannerTareasEmpleado';
 import LiveStatusBar from './common/LiveStatusBar';
 import type { Actuacion, Ingreso, Programacion } from '../types/libros';
@@ -21,7 +22,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import SystemAlertModal, { type AlertType } from './common/SystemAlertModal';
 import LiveChatModule, { playNotificationSound } from './chat/LiveChatModule';
-import { normalizeSupervisorName, getServerDate, formatTime12h, parseDateAndTime, getUserDepartment, supabaseBootstrapEmployee, supabaseUploadFile, doesKantNotificationMatchUser, supabaseConfirmNotifRead } from '../lib/supabaseAdapter';
+import { normalizeSupervisorName, getServerDate, formatTime12h, parseDateAndTime, getUserDepartment, checkIsHectorUser, supabaseBootstrapEmployee, supabaseUploadFile, doesKantNotificationMatchUser, supabaseConfirmNotifRead } from '../lib/supabaseAdapter';
 import { ensureAttachedFilesUploaded } from '../lib/fileUploadUtils';
 import { cleanLocationForPdf } from '../lib/locationUtils';
 import { AppShell, type NavGroup } from './ui/AppShell';
@@ -152,8 +153,10 @@ const isJefaturaUser = (userName: string) => {
 
 export default function EmployeeDashboard() {
     const currentUserName = localStorage.getItem('rd_user_name') || localStorage.getItem('rd_user_email') || '';
+    const currentUserEmail = localStorage.getItem('rd_user_email') || '';
     const userDept = getUserDepartment(currentUserName);
     const isLegalOrBoss = userDept === 'Legal' || userDept === 'Administración';
+    const isHectorUser = checkIsHectorUser(currentUserName) || checkIsHectorUser(currentUserEmail);
 
     const [clockIn, setClockIn] = useState<Date | null>(() => {
         const draft = getInitialDraft();
@@ -1473,11 +1476,12 @@ export default function EmployeeDashboard() {
         ? Math.round((totalCompleted / totalItems) * 100)
         : (reportSubmitted ? 100 : 0);
 
-    const [activeTab, setActiveTab] = useState<'jornada' | 'tareas' | 'chat' | 'expedientes' | 'gastos' | 'recibos' | 'biblioteca' | 'notificaciones' | 'historial' | 'nomina'>(() => {
+    const [activeTab, setActiveTab] = useState<'jornada' | 'tareas' | 'chat' | 'expedientes' | 'gastos' | 'recibos' | 'requisiciones' | 'biblioteca' | 'notificaciones' | 'historial' | 'nomina'>(() => {
         const saved = sessionStorage.getItem('rd_emp_active_tab');
         if (saved === 'registro' || saved === 'ingresos' || saved === 'agenda' || saved === 'historial') return 'jornada';
         if (!isLegalOrBoss && (saved === 'gastos' || saved === 'expedientes' || saved === 'biblioteca' || saved === 'recibos')) return 'jornada';
-        if (saved === 'tareas' || saved === 'chat' || saved === 'expedientes' || saved === 'gastos' || saved === 'recibos' || saved === 'biblioteca' || saved === 'notificaciones' || saved === 'nomina') return saved;
+        if (!isHectorUser && saved === 'requisiciones') return 'jornada';
+        if (saved === 'tareas' || saved === 'chat' || saved === 'expedientes' || saved === 'gastos' || saved === 'recibos' || saved === 'requisiciones' || saved === 'biblioteca' || saved === 'notificaciones' || saved === 'nomina') return saved;
         return 'jornada';
     });
     const [tareasPendientesCount, setTareasPendientesCount] = useState<number>(0);
@@ -1486,8 +1490,10 @@ export default function EmployeeDashboard() {
     useEffect(() => {
         if (!isLegalOrBoss && (activeTab === 'biblioteca' || activeTab === 'expedientes' || activeTab === 'gastos' || activeTab === 'recibos')) {
             setActiveTab('jornada');
+        } else if (!isHectorUser && activeTab === 'requisiciones') {
+            setActiveTab('jornada');
         }
-    }, [isLegalOrBoss, activeTab]);
+    }, [isLegalOrBoss, isHectorUser, activeTab]);
     const [unreadChatLive, setUnreadChatLive] = useState(0);
     const [liveChatTarget, setLiveChatTarget] = useState<string>('');
     const [chatToast, setChatToast] = useState<{
@@ -1962,6 +1968,13 @@ export default function EmployeeDashboard() {
             label: 'Finanzas & Nómina',
             items: [
                 {
+                    id: 'requisiciones',
+                    label: 'Requisiciones de Pago',
+                    shortLabel: 'Requisiciones',
+                    icon: <FileCheck2 className="w-5 h-5 text-amber-300" />,
+                    hidden: !isHectorUser,
+                },
+                {
                     id: 'nomina',
                     label: 'Mis Recibos de Nómina',
                     shortLabel: 'Nómina',
@@ -1969,7 +1982,7 @@ export default function EmployeeDashboard() {
                 },
             ],
         },
-    ], [userDept, unreadChatLive, unreadCount, isLegalOrBoss, tareasPendientesCount]);
+    ], [userDept, unreadChatLive, unreadCount, isLegalOrBoss, isHectorUser, tareasPendientesCount]);
 
     return (
         <AppShell
@@ -2569,6 +2582,16 @@ export default function EmployeeDashboard() {
                             <ModuloRecibosHonorarios
                                 currentUser={currentUserName || 'Carmen Luisa'}
                                 isJefatura={false}
+                                globalExpedientes={globalExpedientes}
+                            />
+                        </div>
+                    )}
+
+                    {/* VISTA: REQUISICIONES DE PAGO (ACCESO AUTORIZADO PARA HÉCTOR RAMOS CON FIRMA DE VÍCTOR ROMÁN) */}
+                    {activeTab === 'requisiciones' && isHectorUser && (
+                        <div className="animate-in fade-in duration-200">
+                            <ModuloRequisicionesPago
+                                currentUser={currentUserName || 'Héctor Ramos'}
                                 globalExpedientes={globalExpedientes}
                             />
                         </div>

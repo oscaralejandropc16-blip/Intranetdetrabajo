@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import type { AjusteTasaCambiaria, MetodoPagoCliente, RequisicionPago, TipoLogoDocumento } from '../../types/recibos';
 import {
+  checkIsHectorUser,
   checkIsJefatura,
   supabaseAnularRequisicionPago,
   supabaseEmitirRequisicionPago,
@@ -30,7 +31,7 @@ import {
   supabaseUpdateRequisicionEstado,
 } from '../../lib/supabaseAdapter';
 import { exportarRequisicionPagoPDF } from '../../lib/pdfExportRequisicionPago';
-import { EMPRESA_CORPORATE_INFO } from '../../lib/pdfCorporateHeader';
+import { detectSocioFirmante, EMPRESA_CORPORATE_INFO } from '../../lib/pdfCorporateHeader';
 import { fetchMarketParallelRate, fetchOfficialBcvByDate, formatMoneyEs, parseNumericInput } from '../../lib/exchangeRates';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 import AjusteTasaCambiariaCard from './AjusteTasaCambiariaCard';
@@ -64,7 +65,18 @@ const STORAGE_MEMBRETE_KEY = 'rd_requisicion_membrete_v1';
 
 export default function ModuloRequisicionesPago({ currentUser, globalExpedientes }: ModuloRequisicionesPagoProps) {
   const loggedUser = currentUser || localStorage.getItem('rd_user_name') || 'Jefatura';
+  const loggedEmail = (() => {
+    try {
+      return localStorage.getItem('rd_user_email') || '';
+    } catch {
+      return '';
+    }
+  })();
   const isAdminUser = checkIsJefatura(loggedUser);
+  const isHectorUser = checkIsHectorUser(loggedUser) || checkIsHectorUser(loggedEmail);
+  const activeFirmanteSocio = isHectorUser
+    ? 'victor'
+    : (detectSocioFirmante(loggedUser) || detectSocioFirmante(loggedEmail) || 'victor');
 
   const savedMembrete = (() => {
     try {
@@ -425,6 +437,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
           : undefined,
         logoTipo: formData.logoTipo,
         emisorNombre: loggedUser,
+        firmanteSocio: activeFirmanteSocio,
         empresaRazonSocial: formData.empresaRazonSocial.trim() || EMPRESA_CORPORATE_INFO.razonSocial,
         empresaRif: formData.empresaRif.trim() || EMPRESA_CORPORATE_INFO.rif,
         empresaDireccion: formData.empresaDireccion.trim() || EMPRESA_CORPORATE_INFO.direccion,
@@ -1223,9 +1236,11 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
               </div>
 
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
+                <div className="flex items-center gap-2 text-xs text-slate-500 font-medium flex-wrap">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>Emitido por: <strong className="text-slate-800">{loggedUser}</strong></span>
+                  <span className="text-slate-300">&bull;</span>
+                  <span>Firma y Sello: <strong className="text-blue-800">{activeFirmanteSocio === 'luis' ? 'Dr. Luis Delgado' : 'Dr. Víctor Román'}</strong></span>
                 </div>
 
                 <button
@@ -1342,7 +1357,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
                   <span className="inline-flex items-center gap-1 text-blue-700 font-bold">
                     <Stamp className="w-3.5 h-3.5" />
-                    <span>Incluye Sello &amp; Firmas</span>
+                    <span>Sello &amp; Firma: {activeFirmanteSocio === 'luis' ? 'Dr. Luis Delgado' : 'Dr. Víctor Román'}</span>
                   </span>
                   <span>PDF Dual</span>
                 </div>
