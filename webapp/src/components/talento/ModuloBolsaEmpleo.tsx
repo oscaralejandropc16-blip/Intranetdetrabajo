@@ -9,6 +9,7 @@ import {
 import { supabase } from '../../lib/supabase';
 import { supabaseGetCandidatosBolsa, invalidateCandidatosCache } from '../../lib/supabaseAdapter';
 import { enviarCorreoCandidatoBolsa } from '../../lib/emailClient';
+import { syncGlobalModalScrollLock } from '../../lib/modalScrollLock';
 import PaginationBar from '../common/PaginationBar';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -106,6 +107,12 @@ export default function ModuloBolsaEmpleo() {
   // Paginación
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(8);
+
+  // Bloquear scroll de fondo mientras el modal de correo esté abierto
+  useEffect(() => {
+    syncGlobalModalScrollLock();
+    return () => { syncGlobalModalScrollLock(); };
+  }, [emailModalCandidate]);
 
   // 1. Cargar postulantes con caché compartida en memoria (sin recargas en visibilitychange)
   const fetchCandidatos = useCallback(async (forceRefresh = false) => {
@@ -269,9 +276,43 @@ export default function ModuloBolsaEmpleo() {
 
       const targetRecipient = res.to || emailModalCandidate.email;
       const fromAddr = res.from || 'asistente@romanydelgado.com';
+      const sentStamp = new Date().toLocaleString('es-VE', {
+        timeZone: 'America/Caracas',
+        dateStyle: 'short',
+        timeStyle: 'short'
+      });
+      const emailLogTag = `Correo enviado (${sentStamp}): "${emailSubject.trim()}"`;
+      const prevNotes = String(emailModalCandidate.notas || '')
+        .replace(/^Correo enviado \([^)]*\): "[^"]*"(\s*\|\s*)?/i, '')
+        .trim();
+      const nextNotes = prevNotes ? `${emailLogTag} | ${prevNotes}` : emailLogTag;
+      const nextEstado = emailModalCandidate.estado === 'nuevo' ? 'contactado' : emailModalCandidate.estado;
 
-      if (emailModalCandidate.estado === 'nuevo') {
-        await handleCambiarEstado(emailModalCandidate.id, 'contactado');
+      try {
+        const { error: updateErr } = await supabase
+          .from('candidatos_bolsa')
+          .update({
+            estado: nextEstado,
+            notas: nextNotes
+          })
+          .eq('id', emailModalCandidate.id);
+
+        if (!updateErr) {
+          invalidateCandidatosCache();
+          setCandidatos(prev =>
+            prev.map(c =>
+              c.id === emailModalCandidate.id
+                ? { ...c, estado: nextEstado, notas: nextNotes }
+                : c
+            )
+          );
+        } else if (emailModalCandidate.estado === 'nuevo') {
+          await handleCambiarEstado(emailModalCandidate.id, 'contactado');
+        }
+      } catch {
+        if (emailModalCandidate.estado === 'nuevo') {
+          await handleCambiarEstado(emailModalCandidate.id, 'contactado');
+        }
       }
 
       // Cerrar el modal automáticamente al enviar para evitar envíos duplicados
@@ -280,7 +321,7 @@ export default function ModuloBolsaEmpleo() {
       setEmailBody('');
       setEmailStatusBanner(null);
       setGlobalEmailNotice(
-        `Correo enviado exitosamente a ${targetRecipient} desde ${fromAddr}.`
+        `Correo enviado exitosamente a ${targetRecipient} desde ${fromAddr} (con copia de respaldo a ${fromAddr.match(/<([^>]+)>/)?.[1] || 'asistente@romanydelgado.com'}).`
       );
     } finally {
       setIsSendingEmail(false);
@@ -816,7 +857,7 @@ export default function ModuloBolsaEmpleo() {
               </button>
             </div>
 
-            <form onSubmit={handleSendCandidateEmail} className="p-5 sm:p-6 space-y-4">
+            <form onSubmit={handleSendCandidateEmail} className="p-5 sm:p-6 space-y-4 overflow-y-auto overscroll-contain">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] font-bold text-slate-400">Plantilla:</span>
                 {([

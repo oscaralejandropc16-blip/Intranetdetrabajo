@@ -17,6 +17,13 @@ function sanitizeFilename(rawName) {
   return clean || 'Comprobante.pdf';
 }
 
+function extractBareEmail(raw) {
+  const str = String(raw || '').trim();
+  const angleMatch = str.match(/<([^<>]+)>/);
+  const candidate = (angleMatch ? angleMatch[1] : str).trim().toLowerCase();
+  return EMAIL_RE.test(candidate) ? candidate : '';
+}
+
 const MAX_ATTACHMENTS = 4;
 
 function parseSingleAttachment(raw) {
@@ -120,6 +127,10 @@ export async function deliverTransactionalEmail({
     env.EMAIL_FROM || `Román & Delgado C.A. <${smtpUser || 'asistente@romanydelgado.com'}>`,
     180
   );
+  const disableBcc = String(env.DISABLE_EMAIL_BCC || '').toLowerCase() === 'true';
+  const copyAddress = disableBcc
+    ? ''
+    : (extractBareEmail(env.EMAIL_BCC_COPY) || extractBareEmail(smtpUser) || extractBareEmail(fromAddress));
 
   if (!resendKey && !smtpPass) {
     return {
@@ -139,9 +150,11 @@ export async function deliverTransactionalEmail({
 
     for (const recipient of recipients) {
       try {
+        const includeBcc = Boolean(copyAddress && recipient.toLowerCase() !== copyAddress);
         const resendBody = {
           from: fromAddress,
           to: [recipient],
+          ...(includeBcc ? { bcc: [copyAddress] } : {}),
           subject,
           text: text || undefined,
           html,
@@ -221,9 +234,11 @@ export async function deliverTransactionalEmail({
 
     for (const recipient of recipients) {
       try {
+        const includeBcc = Boolean(copyAddress && recipient.toLowerCase() !== copyAddress);
         const info = await transporter.sendMail({
           from: fromAddress,
           to: recipient,
+          ...(includeBcc ? { bcc: copyAddress } : {}),
           subject,
           text,
           html,
