@@ -146,6 +146,20 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+export async function fileToEmailAttachment(file: File): Promise<EmailAttachmentPayload | null> {
+  try {
+    if (!file || file.size <= 0 || file.size > 3.1 * 1024 * 1024) return null;
+    const contentBase64 = await blobToBase64(file);
+    return {
+      filename: file.name || 'documento.pdf',
+      contentBase64,
+      contentType: file.type || 'application/pdf'
+    };
+  } catch {
+    return null;
+  }
+}
+
 function extFromMime(mime: string): string {
   const m = String(mime || '').toLowerCase();
   if (m.includes('png')) return 'png';
@@ -356,11 +370,21 @@ export function buildComunicadoEmailPayload(params: {
   bodyText: string;
   senderName?: string;
   kind?: 'comunicado' | 'llamado_atencion';
+  attachmentName?: string;
+  attachmentUrl?: string;
 }) {
   const cleanSubject = String(params.subject || '').trim();
   const rawBody = String(params.bodyText || '').trim();
   const firmaSender = String(params.senderName || 'Jefatura y Administración').trim();
   const isLlamado = params.kind === 'llamado_atencion';
+  const rawAttUrl = String(params.attachmentUrl || '').trim();
+  const publicAttachmentUrl =
+    rawAttUrl.startsWith('/') && typeof window !== 'undefined'
+      ? `${window.location.origin}${rawAttUrl}`
+      : rawAttUrl;
+  const cleanAttachmentName =
+    String(params.attachmentName || '').trim() || (publicAttachmentUrl ? 'Documento Adjunto (PDF)' : '');
+  const hasAttachmentInfo = Boolean(cleanAttachmentName || publicAttachmentUrl);
 
   const paragraphsHtml = rawBody
     .split(/\n{2,}/)
@@ -375,6 +399,12 @@ export function buildComunicadoEmailPayload(params: {
     `${isLlamado ? 'LLAMADO DE ATENCIÓN OFICIAL' : 'COMUNICADO OFICIAL'}: ${cleanSubject}`,
     '',
     rawBody,
+    ...(hasAttachmentInfo
+      ? [
+        '',
+        `Documento adjunto: ${cleanAttachmentName}${publicAttachmentUrl ? ` (${publicAttachmentUrl})` : ''}`
+      ]
+      : []),
     '',
     'Atentamente,',
     `${firmaSender} • Román & Delgado C.A.`
@@ -386,6 +416,18 @@ export function buildComunicadoEmailPayload(params: {
   const headerEyebrow = isLlamado
     ? 'Román & Delgado C.A. • LLAMADO DE ATENCIÓN OFICIAL'
     : 'Román & Delgado C.A. • Asesores Jurídicos';
+
+  const attachmentBlockHtml = hasAttachmentInfo
+    ? `
+        <div style="margin: 16px 0 0; padding: 12px 14px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 13px; color: #0f172a;">
+          <div style="font-weight: bold; margin-bottom: ${publicAttachmentUrl ? '8px' : '0'};">
+            Documento adjunto: ${escapeHtml(cleanAttachmentName)}
+          </div>
+          ${publicAttachmentUrl
+            ? `<a href="${escapeHtml(publicAttachmentUrl)}" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 8px 14px; background: #1d4ed8; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 12px; border-radius: 8px;">Abrir / Descargar Documento</a>`
+            : ''}
+        </div>`
+    : '';
 
   const html = `
     <div style="font-family: Arial, Helvetica, sans-serif; max-width: 620px; margin: 0 auto; color: #111827; border: 1px solid ${isLlamado ? '#fca5a5' : '#d1d5db'}; border-radius: 12px; overflow: hidden; background: #ffffff;">
@@ -399,6 +441,7 @@ export function buildComunicadoEmailPayload(params: {
       </div>
       <div style="padding: 22px 24px; font-size: 14px; line-height: 1.6;">
         ${paragraphsHtml}
+        ${attachmentBlockHtml}
         <div style="margin-top: 20px; padding-top: 14px; border-top: 1px solid #e5e7eb; font-size: 12.5px; color: #4b5563;">
           <strong style="color: #111827; display: block;">Atentamente,</strong>
           <span>${escapeHtml(firmaSender)} — Román &amp; Delgado C.A.</span>
@@ -416,14 +459,25 @@ export async function enviarComunicadoPorCorreo(params: {
   bodyText: string;
   senderName?: string;
   kind?: 'comunicado' | 'llamado_atencion';
+  attachment?: EmailAttachmentPayload | null;
+  attachmentName?: string;
+  attachmentUrl?: string;
 }): Promise<SendComunicadoEmailResult> {
   try {
-    const { subject, text, html } = buildComunicadoEmailPayload(params);
+    const { subject, text, html } = buildComunicadoEmailPayload({
+      subject: params.subject,
+      bodyText: params.bodyText,
+      senderName: params.senderName,
+      kind: params.kind,
+      attachmentName: params.attachmentName || params.attachment?.filename,
+      attachmentUrl: params.attachmentUrl
+    });
     const apiRes = await sendEmailApiRequest({
       to: params.recipients,
       subject,
       text,
-      html
+      html,
+      attachments: params.attachment ? [params.attachment] : undefined
     });
 
     if (!apiRes.ok) {

@@ -17,7 +17,9 @@ import {
   Eye,
   Download,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  FileText,
+  ExternalLink
 } from 'lucide-react';
 import { checkIsFromBoss } from '../chat/WhatsAppStyleChat';
 import { normalizeSupervisorName, supabaseGetRecibosNomina } from '../../lib/supabaseAdapter';
@@ -44,6 +46,8 @@ export interface Notification {
   banco?: string;
   comprobanteBase64?: string;
   comprobanteUrl?: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
   respuestas?: Array<{
     id: string;
     mensaje: string;
@@ -639,6 +643,25 @@ export default function NotificationPanel({ notifications, setNotifications, onN
                         </div>
                       )}
                       </>
+                    )}
+
+                    {notif.attachmentUrl && (
+                      <div className="pt-1">
+                        <a
+                          href={notif.attachmentUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors max-w-full shadow-2xs ${notif.type === 'llamado_atencion'
+                            ? 'bg-rose-700 hover:bg-rose-800 text-white border-rose-700'
+                            : 'bg-blue-50 hover:bg-blue-100 text-blue-900 border-blue-200'
+                            }`}
+                        >
+                          <FileText className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{notif.attachmentName || 'Abrir / Descargar Documento (PDF)'}</span>
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        </a>
+                      </div>
                     )}
 
                   </div>

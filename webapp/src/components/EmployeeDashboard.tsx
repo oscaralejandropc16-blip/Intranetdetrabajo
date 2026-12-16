@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import api, { uploadPdfInChunks, submitToServer, dataUrlToFile } from '../lib/api';
 import { supabase } from '../lib/supabase';
-import { Calendar as CalendarIcon, Activity, MessageSquare, FileDigit, FileCheck2, Clock, CheckCircle2, AlertCircle, History, Lock, Scale, MapPin, Receipt, RefreshCw, FolderSearch, X, Wallet, Megaphone, Brush, Calculator, CheckSquare } from 'lucide-react';
+import { Calendar as CalendarIcon, Activity, MessageSquare, FileDigit, FileCheck2, FileText, ExternalLink, Clock, CheckCircle2, AlertCircle, History, Lock, Scale, MapPin, Receipt, RefreshCw, FolderSearch, X, Wallet, Megaphone, Brush, Calculator, CheckSquare } from 'lucide-react';
 import { format } from 'date-fns';
 import NotificationPanel from './employee/NotificationPanel';
 import TabRegistroDiario from './employee/TabRegistroDiario';
@@ -709,7 +709,9 @@ export default function EmployeeDashboard() {
                         referenciaPago: item.referenciaPago,
                         banco: item.banco,
                         comprobanteBase64: item.comprobanteBase64,
-                        comprobanteUrl: item.comprobanteUrl
+                        comprobanteUrl: item.comprobanteUrl,
+                        attachmentUrl: item.attachmentUrl,
+                        attachmentName: item.attachmentName
                     });
                 };
 
@@ -2100,6 +2102,26 @@ export default function EmployeeDashboard() {
                                     </div>
                                 </div>
 
+                                {topNotif.attachmentUrl && (
+                                    <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white/95 px-3.5 py-2.5 rounded-xl border border-rose-200/90 shadow-2xs">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <FileText className="w-4 h-4 text-rose-700 shrink-0" />
+                                            <span className="text-xs font-extrabold text-slate-900 truncate">
+                                                {topNotif.attachmentName || 'Documento Adjunto (PDF)'}
+                                            </span>
+                                        </div>
+                                        <a
+                                            href={topNotif.attachmentUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="px-3.5 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors shrink-0 shadow-xs"
+                                        >
+                                            <span>Abrir / Descargar PDF</span>
+                                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                        </a>
+                                    </div>
+                                )}
+
                                 {isBannerOpen && (
                                     <div className="bg-white/95 p-4 sm:p-5 rounded-2xl border border-rose-200/90 space-y-3 text-xs sm:text-[13px] text-slate-800 font-medium leading-relaxed shadow-2xs min-w-0">
                                         {messageParagraphs.length > 0 ? (
@@ -2185,6 +2207,20 @@ export default function EmployeeDashboard() {
                                     <p className={`text-xs font-medium leading-relaxed whitespace-pre-line ${isLlamado ? 'text-slate-800 max-h-48 overflow-y-auto pr-1 bg-white/80 p-3 rounded-xl border border-rose-200/80' : 'text-slate-600 line-clamp-3'}`}>
                                         {topNotif.message}
                                     </p>
+                                    {topNotif.attachmentUrl && (
+                                        <div className="pt-1">
+                                            <a
+                                                href={topNotif.attachmentUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 text-xs font-bold transition-colors max-w-full"
+                                            >
+                                                <FileText className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+                                                <span className="truncate">{topNotif.attachmentName || 'Abrir Documento Adjunto (PDF)'}</span>
+                                                <ExternalLink className="w-3 h-3 text-blue-600 shrink-0" />
+                                            </a>
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                             <div className="flex flex-wrap items-center gap-2 shrink-0 self-end lg:self-center">
