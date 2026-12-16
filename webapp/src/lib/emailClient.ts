@@ -12,6 +12,8 @@ import {
   getReciboPeriodoTexto,
   getResumenDiasNomina,
   isPagoEspecialRecibo,
+  NOTA_CANAL_DUDAS_NOMINA,
+  NOTA_POLITICA_NOMINA_EXTRAS,
   type PlantillaEmpleadoNomina,
   type ReciboNomina
 } from '../types/nomina';
@@ -249,6 +251,10 @@ export function buildReciboEmailPayload(recibo: ReciboNomina, hasCapture = false
     `- Tasa BCV Referencial: ${tasaTxt}`,
     `- Banco / Canal: ${recibo.banco} (${recibo.tipoPago})${recibo.referenciaPago ? ` • Ref: ${recibo.referenciaPago}` : ''}`,
     '',
+    'Aclaratoria de Días Adicionales y Consultas:',
+    `- ${NOTA_POLITICA_NOMINA_EXTRAS}`,
+    `- ${NOTA_CANAL_DUDAS_NOMINA}`,
+    '',
     'Atentamente,',
     'Administración y Jefatura — Román & Delgado C.A.'
   ].join('\n');
@@ -296,7 +302,12 @@ export function buildReciboEmailPayload(recibo: ReciboNomina, hasCapture = false
             <td style="padding: 8px 10px; border: 1px solid #e5e7eb;">${escapeHtml(recibo.banco)} • ${escapeHtml(recibo.tipoPago)}${recibo.referenciaPago ? ` • Ref: ${escapeHtml(recibo.referenciaPago)}` : ''}</td>
           </tr>
         </table>
-        <p style="margin-bottom: 0; color: #4b5563; font-size: 12px;">También puede consultar y descargar este documento en cualquier momento ingresando al portal KANT.</p>
+        <div style="margin: 14px 0; padding: 12px 14px; background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #1d4ed8; border-radius: 8px; font-size: 12px; color: #1e3a8a; line-height: 1.55;">
+          <div style="font-weight: bold; margin-bottom: 4px;">Política de Días Adicionales y Consultas</div>
+          <p style="margin: 0 0 6px 0;">${escapeHtml(NOTA_POLITICA_NOMINA_EXTRAS)}</p>
+          <p style="margin: 0;">${escapeHtml(NOTA_CANAL_DUDAS_NOMINA)}</p>
+        </div>
+        <p style="margin-bottom: 0; color: #4b5563; font-size: 12px;">También puede consultar y descargar este documento en cualquier momento ingresando al portal KANT (sección <strong>Mis Recibos</strong>).</p>
       </div>
     </div>
   `.trim();

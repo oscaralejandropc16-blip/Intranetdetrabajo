@@ -2668,7 +2668,13 @@ export default function EmployeeDashboard() {
 
                     {/* VISTA: MIS RECIBOS DE NÓMINA (ROMÁN & DELGADO) */}
                     {activeTab === 'nomina' && (
-                        <ModuloNominaEmpleado />
+                        <ModuloNominaEmpleado
+                            onOpenChat={(target) => {
+                                setLiveChatTarget(target || 'Victor Roman');
+                                setActiveTab('chat');
+                                setChatToast(null);
+                            }}
+                        />
                     )}
 
                     {/* VISTA 3: BUZÓN (ANCHO COMPLETO) */}

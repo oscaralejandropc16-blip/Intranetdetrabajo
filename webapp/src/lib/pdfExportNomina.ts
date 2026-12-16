@@ -1,6 +1,12 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { type ReciboNomina, isPagoEspecialRecibo, getReciboPeriodoTexto, getResumenDiasNomina } from '../types/nomina';
+import {
+  type ReciboNomina,
+  isPagoEspecialRecibo,
+  getReciboPeriodoTexto,
+  getResumenDiasNomina,
+  NOTA_COMPLETA_NOMINA
+} from '../types/nomina';
 import {
   getCorporateLogoBase64,
   getSocioFirmanteAssets,
@@ -370,8 +376,25 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
   const refTxt = `${esMonedaBs ? 'Ref. Divisas:' : 'Total Divisas:'} ${formatMonto(recibo.netoPagarUsd, 'USD')}${recibo.referenciaPago ? ` • Ref. Pago: ${recibo.referenciaPago}` : ''}`;
   doc.text(refTxt, pageWidth - marginX - 3.5, netY + 11, { align: 'right' });
 
+  // 5.5 Aclaratoria de días adicionales (2da quincena) y canal oficial de consultas (Chat KANT)
+  const noteY = netY + boxHeight + 1.8;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(5.45);
+  const noteLines = doc.splitTextToSize(NOTA_COMPLETA_NOMINA, contentWidth - 4.5).slice(0, 3);
+  const noteH = noteLines.length * 2.4 + 2.2;
+  doc.setFillColor(248, 248, 248);
+  doc.setDrawColor(190, 190, 190);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(marginX, noteY, contentWidth, noteH, 1, 1, 'FD');
+  doc.setTextColor(45, 45, 45);
+  doc.text(noteLines, marginX + 2.3, noteY + 2.9, { lineHeightFactor: 1.12 });
+
   // 6. Pie Ejecutivo Único: Firma Román & Delgado | Sello Oficial | Recibido / Trabajador
-  const bottomAreaTop = Math.max(netY + boxHeight + 5, pageHeight - 28);
+  let bottomAreaTop = Math.max(noteY + noteH + 2.2, pageHeight - 25.5);
+  if (bottomAreaTop + 20.5 > pageHeight - 1.5) {
+    doc.addPage();
+    bottomAreaTop = 14;
+  }
   const sigColW = 54;
 
   // Firma autorizada del despacho

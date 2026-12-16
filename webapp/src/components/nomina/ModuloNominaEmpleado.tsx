@@ -2,20 +2,30 @@ import { useState, useEffect, useMemo } from 'react';
 import {
   Wallet, Download, CheckCircle2,
   FileText, Search, RefreshCw, Building2,
-  Eye, Image as ImageIcon, X
+  Eye, Image as ImageIcon, X,
+  MessageSquare, Send, Loader2, Info
 } from 'lucide-react';
 import {
   type ReciboNomina,
   isPagoEspecialRecibo,
   getReciboNominaTitulo,
-  getReciboPeriodoTexto
+  getReciboPeriodoTexto,
+  NOTA_POLITICA_NOMINA_EXTRAS,
+  NOTA_CANAL_DUDAS_NOMINA,
+  CONSULTA_NOMINA_MOTIVOS,
+  buildMensajeConsultaNominaChat
 } from '../../types/nomina';
 import { supabaseGetRecibosNomina, checkIsSistemas } from '../../lib/supabaseAdapter';
+import { submitToServer } from '../../lib/api';
 import { exportarReciboNominaPDF } from '../../lib/pdfExportNomina';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 import PaginationBar, { usePagination } from '../common/PaginationBar';
 
-export default function ModuloNominaEmpleado() {
+interface ModuloNominaEmpleadoProps {
+  onOpenChat?: (target?: string) => void;
+}
+
+export default function ModuloNominaEmpleado({ onOpenChat }: ModuloNominaEmpleadoProps) {
   const currentUserName = localStorage.getItem('rd_user_name') || 'Carmen Luisa';
 
   const [recibos, setRecibos] = useState<ReciboNomina[]>([]);
@@ -23,12 +33,22 @@ export default function ModuloNominaEmpleado() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [previewCapture, setPreviewCapture] = useState<{ url: string; title: string } | null>(null);
+  const [consultaRecibo, setConsultaRecibo] = useState<ReciboNomina | null>(null);
+  const [consultaDestinatario, setConsultaDestinatario] = useState<'Jefatura' | 'Victor Roman' | 'Luis Delgado'>('Jefatura');
+  const [consultaMotivo, setConsultaMotivo] = useState<string>(CONSULTA_NOMINA_MOTIVOS[0]);
+  const [consultaDias, setConsultaDias] = useState<string>('');
+  const [consultaDetalle, setConsultaDetalle] = useState<string>('');
+  const [enviandoConsulta, setEnviandoConsulta] = useState<boolean>(false);
 
   const [systemAlert, setSystemAlert] = useState<{
     isOpen: boolean;
     type: AlertType;
     title: string;
     message: string;
+    showCancel?: boolean;
+    confirmText?: string;
+    cancelText?: string;
+    onConfirm?: () => void;
   }>({
     isOpen: false,
     type: 'info',
@@ -94,6 +114,80 @@ export default function ModuloNominaEmpleado() {
     }
   };
 
+  const handleAbrirConsulta = (recibo: ReciboNomina) => {
+    setConsultaRecibo(recibo);
+    setConsultaDestinatario('Jefatura');
+    setConsultaMotivo(CONSULTA_NOMINA_MOTIVOS[0]);
+    setConsultaDias('');
+    setConsultaDetalle('');
+  };
+
+  const handleEnviarConsultaChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!consultaRecibo || enviandoConsulta) return;
+    if (!consultaDetalle.trim()) {
+      setSystemAlert({
+        isOpen: true,
+        type: 'warning',
+        title: 'Describe tu consulta',
+        message: 'Indica brevemente qué días asististe, qué actividades realizaste o cuál es tu duda sobre el pago.'
+      });
+      return;
+    }
+
+    setEnviandoConsulta(true);
+    try {
+      const msgBody = buildMensajeConsultaNominaChat({
+        recibo: consultaRecibo,
+        motivo: consultaMotivo,
+        diasReportados: consultaDias,
+        detalle: consultaDetalle
+      });
+      const msgId = typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `nom_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const dateIso = new Date().toISOString().split('T')[0];
+
+      await submitToServer('/rd-intranet/v1/chat/send', {
+        id: msgId,
+        mensaje: msgBody,
+        author: currentUserName,
+        author_role: 'empleado',
+        is_jefatura: false,
+        recipient: consultaDestinatario,
+        date: dateIso
+      });
+
+      window.dispatchEvent(new Event('rd_employee_messages_updated'));
+      const targetForChat = consultaDestinatario === 'Jefatura' ? 'Victor Roman' : consultaDestinatario;
+      const reciboNum = consultaRecibo.numeroRecibo;
+      setConsultaRecibo(null);
+
+      setSystemAlert({
+        isOpen: true,
+        type: 'success',
+        title: 'Consulta Enviada a Jefatura',
+        message: `Tu reporte sobre el recibo ${reciboNum} se envió directo al Chat en Vivo de ${consultaDestinatario === 'Jefatura' ? 'Jefatura (Víctor Román / Luis Delgado)' : consultaDestinatario}.\n\nRecuerda que los días adicionales verificados se cuadran y pagan en la 2da quincena.`,
+        showCancel: Boolean(onOpenChat),
+        confirmText: onOpenChat ? 'Ver en Chat en Vivo' : 'Entendido',
+        cancelText: 'Cerrar',
+        onConfirm: () => {
+          setSystemAlert(prev => ({ ...prev, isOpen: false }));
+          if (onOpenChat) onOpenChat(targetForChat);
+        }
+      });
+    } catch (err: any) {
+      setSystemAlert({
+        isOpen: true,
+        type: 'error',
+        title: 'No se pudo enviar',
+        message: err?.message || 'Error al enviar tu consulta al Chat en Vivo. Inténtalo de nuevo.'
+      });
+    } finally {
+      setEnviandoConsulta(false);
+    }
+  };
+
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* 1. Encabezado con Estética Ejecutiva */}
@@ -120,6 +214,27 @@ export default function ModuloNominaEmpleado() {
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Actualizar
           </button>
+        </div>
+
+        <div className="relative z-10 mt-4 pt-4 border-t border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-slate-700 leading-relaxed">
+            <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+            <div>
+              <strong className="text-slate-900">Política de Días Adicionales y Consultas:</strong>{' '}
+              <span>{NOTA_POLITICA_NOMINA_EXTRAS} </span>
+              <span className="text-slate-600">{NOTA_CANAL_DUDAS_NOMINA}</span>
+            </div>
+          </div>
+          {ultimoRecibo && (
+            <button
+              type="button"
+              onClick={() => handleAbrirConsulta(ultimoRecibo)}
+              className="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
+              <span>Reportar Duda / Días Extra</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -202,6 +317,15 @@ export default function ModuloNominaEmpleado() {
                     <span>Capture</span>
                   </button>
                 )}
+
+                <button
+                  onClick={() => handleAbrirConsulta(ultimoRecibo)}
+                  className="min-h-[44px] px-4 py-3 bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold rounded-2xl text-xs flex items-center justify-center gap-2 transition-all cursor-pointer border border-blue-200 whitespace-nowrap"
+                  title="Enviar duda, inconformidad o días adicionales al Chat en Vivo con Jefatura"
+                >
+                  <MessageSquare className="w-4 h-4 text-blue-600" />
+                  <span>Duda / Días Extra</span>
+                </button>
 
                 <button
                   onClick={() => handleDescargar(ultimoRecibo)}
@@ -333,6 +457,15 @@ export default function ModuloNominaEmpleado() {
                   )}
 
                   <button
+                    onClick={() => handleAbrirConsulta(recibo)}
+                    className="min-h-[38px] px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                    title="Reportar duda o días adicionales al Chat de Jefatura"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 text-amber-700" />
+                    <span>Duda / Extra</span>
+                  </button>
+
+                  <button
                     onClick={() => handleDescargar(recibo)}
                     disabled={downloadingId === recibo.id}
                     className="flex-1 min-h-[38px] py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md shadow-blue-600/20 disabled:opacity-50 active:scale-95"
@@ -355,6 +488,117 @@ export default function ModuloNominaEmpleado() {
           pageSizeOptions={[6, 12, 24, 48]}
         />
       </div>
+
+      {/* Modal Buzón de Consulta de Nómina -> Chat en Vivo Jefatura */}
+      {consultaRecibo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200">
+          <form
+            onSubmit={handleEnviarConsultaChat}
+            className="bg-white border border-blue-200 rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl shadow-blue-950/25 flex flex-col max-h-[92dvh]"
+          >
+            <div className="p-4 sm:p-5 border-b border-blue-800/60 flex items-center justify-between gap-3 text-white bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] shrink-0">
+              <div className="min-w-0">
+                <span className="text-[10px] font-black uppercase tracking-wider text-sky-200 block">
+                  Chat Directo con Jefatura • KANT
+                </span>
+                <h3 className="font-extrabold text-sm sm:text-base truncate text-white">
+                  Consultar / Reportar Días Extra ({consultaRecibo.numeroRecibo})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConsultaRecibo(null)}
+                className="p-1.5 bg-white/15 hover:bg-white/25 border border-white/25 rounded-xl text-white transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4">
+              <div className="p-3 rounded-2xl bg-blue-50 border border-blue-200 text-xs text-blue-900 leading-relaxed">
+                <strong>Recuerda:</strong> {NOTA_POLITICA_NOMINA_EXTRAS} Este mensaje llegará directo al <strong>Chat en Vivo de Jefatura</strong> en KANT (no necesitas escribir al WhatsApp personal).
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-black uppercase text-slate-600 block mb-1">
+                    Enviar a
+                  </label>
+                  <select
+                    value={consultaDestinatario}
+                    onChange={(e) => setConsultaDestinatario(e.target.value as 'Jefatura' | 'Victor Roman' | 'Luis Delgado')}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:border-blue-500"
+                  >
+                    <option value="Jefatura">Jefatura (Víctor Román / Luis Delgado)</option>
+                    <option value="Victor Roman">Dr. Víctor Román</option>
+                    <option value="Luis Delgado">Dr. Luis Delgado</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-black uppercase text-slate-600 block mb-1">
+                    Motivo
+                  </label>
+                  <select
+                    value={consultaMotivo}
+                    onChange={(e) => setConsultaMotivo(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:border-blue-500"
+                  >
+                    {CONSULTA_NOMINA_MOTIVOS.map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-black uppercase text-slate-600 block mb-1">
+                  Días o fechas específicas (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={consultaDias}
+                  onChange={(e) => setConsultaDias(e.target.value)}
+                  placeholder="Ej: Sábado 12/12 y Domingo 13/12"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-black uppercase text-slate-600 block mb-1">
+                  Qué asististe a hacer / Detalle de tu consulta *
+                </label>
+                <textarea
+                  rows={4}
+                  value={consultaDetalle}
+                  onChange={(e) => setConsultaDetalle(e.target.value)}
+                  placeholder="Ej: Tal día asistí al despacho / tribunal y realicé estas diligencias; o tengo duda con el monto del descuento..."
+                  required
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 outline-none focus:border-blue-500 resize-none"
+                />
+              </div>
+            </div>
+
+            <div className="p-3.5 px-5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConsultaRecibo(null)}
+                className="px-4 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={enviandoConsulta || !consultaDetalle.trim()}
+                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-60"
+              >
+                {enviandoConsulta ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                <span>{enviandoConsulta ? 'Enviando...' : 'Enviar al Chat de Jefatura'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Modal de Previsualización de Capture */}
       {previewCapture && (
@@ -406,6 +650,10 @@ export default function ModuloNominaEmpleado() {
         type={systemAlert.type}
         title={systemAlert.title}
         message={systemAlert.message}
+        showCancel={systemAlert.showCancel}
+        confirmText={systemAlert.confirmText}
+        cancelText={systemAlert.cancelText}
+        onConfirm={systemAlert.onConfirm}
         onClose={() => setSystemAlert(prev => ({ ...prev, isOpen: false }))}
       />
     </div>

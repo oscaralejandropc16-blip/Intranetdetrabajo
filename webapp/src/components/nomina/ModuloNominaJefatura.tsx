@@ -25,7 +25,9 @@ import {
   getReciboPeriodoTexto,
   getResumenDiasNomina,
   findDuplicateCaptureRecibo,
-  formatDuplicateCaptureWarning
+  formatDuplicateCaptureWarning,
+  NOTA_POLITICA_NOMINA_EXTRAS,
+  NOTA_CANAL_DUDAS_NOMINA
 } from '../../types/nomina';
 import {
   supabaseGetRecibosNomina,
@@ -1261,6 +1263,9 @@ Le informamos que se ha procesado exitosamente el pago correspondiente a:
 * Método de Pago: ${recibo.tipoPago}${cuentaTxt}${refTxt}${fechaTxt}
 
 El recibo oficial en PDF ha sido generado formalmente con membrete del despacho. Agradecemos acusar recibo al constatar los fondos en su cuenta.
+
+* ${NOTA_POLITICA_NOMINA_EXTRAS}
+* ${NOTA_CANAL_DUDAS_NOMINA}
 
 Atentamente,
 Jefatura — Román & Delgado`;

@@ -2719,7 +2719,13 @@ export default function AdminDashboard() {
 
           {isSistemas ? (
             nominaSubView === 'recibos' ? (
-              <ModuloNominaEmpleado />
+              <ModuloNominaEmpleado
+                onOpenChat={(target) => {
+                  setLiveChatTarget(target || 'Victor Roman');
+                  setChatToast(null);
+                  setActiveView('chat');
+                }}
+              />
             ) : (
               <ModuloNominaJefatura />
             )

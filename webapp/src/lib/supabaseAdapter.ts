@@ -2400,15 +2400,19 @@ export async function supabaseGetChatConversations(paramUser?: string): Promise<
       const relMsgs = allMsgs.filter((m: any) => {
         const a = normalizeName(m.sender_name);
         const r = normalizeName(m.recipient_name);
-        return (a.includes(currentLower) && (r.includes(cLower) || cLower.includes(r))) ||
-          (a.includes(cLower) && (r.includes(currentLower) || currentLower.includes(r)));
+        const toBossAlias = r.includes('jefatura') && (isBossU || isBossC);
+        return (
+          ((a.includes(currentLower) || currentLower.includes(a)) && (r.includes(cLower) || cLower.includes(r) || (isBossC && toBossAlias))) ||
+          ((a.includes(cLower) || cLower.includes(a)) && (r.includes(currentLower) || currentLower.includes(r) || (isBossU && toBossAlias)))
+        );
       });
 
       const lastMsg = relMsgs[0];
       const unreadCount = relMsgs.filter((m: any) => {
         const a = normalizeName(m.sender_name);
         const r = normalizeName(m.recipient_name);
-        return a.includes(cLower) && (r.includes(currentLower) || currentLower.includes(r)) && !m.leido;
+        const forThisBoss = r.includes(currentLower) || currentLower.includes(r) || (isBossU && r.includes('jefatura'));
+        return (a.includes(cLower) || cLower.includes(a)) && forThisBoss && !m.leido;
       }).length;
 
       conversations.push({
@@ -2974,8 +2978,8 @@ export async function supabaseSaveReciboNomina(reciboInput: ReciboNomina): Promi
         ? `¡${etiquetaTitulo} Procesado! (${periodoLabel})`
         : `¡Pago de Nómina Realizado! (${recibo.periodoInicio} al ${recibo.periodoFin})`,
       message: esEspecial
-        ? `Jefatura ha registrado tu pago por concepto de ${etiquetaTitulo} (${periodoLabel}) por un monto de Bs. ${recibo.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })} (Ref. $ ${recibo.netoPagarUsd.toFixed(2)}). Banco: ${recibo.banco}${recibo.referenciaPago ? ` • Ref: ${recibo.referenciaPago}` : ''}. Ya puedes descargar tu comprobante oficial.`
-        : `Jefatura ha procesado tu nómina por un monto neto de Bs. ${recibo.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })} (Ref. $ ${recibo.netoPagarUsd.toFixed(2)}). Banco: ${recibo.banco}${recibo.referenciaPago ? ` • Ref: ${recibo.referenciaPago}` : ''}. Ya puedes consultar y descargar tu recibo oficial y capture.`,
+        ? `Jefatura ha registrado tu pago por concepto de ${etiquetaTitulo} (${periodoLabel}) por un monto de Bs. ${recibo.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })} (Ref. $ ${recibo.netoPagarUsd.toFixed(2)}). Banco: ${recibo.banco}${recibo.referenciaPago ? ` • Ref: ${recibo.referenciaPago}` : ''}. Ya puedes descargar tu comprobante oficial. Si tienes alguna duda, usa el botón "Duda / Días Extra" en Mis Recibos para escribirnos por el Chat en Vivo.`
+        : `Jefatura ha procesado tu nómina por un monto neto de Bs. ${recibo.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })} (Ref. $ ${recibo.netoPagarUsd.toFixed(2)}). Banco: ${recibo.banco}${recibo.referenciaPago ? ` • Ref: ${recibo.referenciaPago}` : ''}. Ya puedes consultar y descargar tu recibo oficial y capture. Nota: Cualquier día adicional laborado se verifica y paga en la 2da quincena; si tienes dudas o días por reportar, usa "Duda / Días Extra" en Mis Recibos (Chat en Vivo).`,
       sender: recibo.emitidoPor || 'Jefatura (Román & Delgado)',
       read: false,
       date: recibo.fechaPago ? recibo.fechaPago.split(' ')[0] : new Date().toISOString().split('T')[0],

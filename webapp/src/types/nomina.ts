@@ -197,6 +197,47 @@ export function formatDuplicateCaptureWarning(dup: ReciboNomina): string {
   return `${dup.empleadoNombre} (${dup.numeroRecibo}${refTxt} • Bs. ${bsTxt})`;
 }
 
+export const NOTA_POLITICA_NOMINA_EXTRAS =
+  'Nota sobre días adicionales: Todo día extra o tiempo extraordinario laborado se verifica con asistencia/bitácoras y se liquida en la 2da quincena.';
+
+export const NOTA_CANAL_DUDAS_NOMINA =
+  'Dudas o inconformidades: Reporta qué día asististe, qué actividades realizaste o cualquier observación directamente desde KANT (Mis Recibos -> Duda / Días Extra), dirigido al Chat en Vivo con Jefatura (evitar escribir al WhatsApp personal).';
+
+export const NOTA_COMPLETA_NOMINA = `${NOTA_POLITICA_NOMINA_EXTRAS} ${NOTA_CANAL_DUDAS_NOMINA}`;
+
+export const CONSULTA_NOMINA_MOTIVOS = [
+  'Días adicionales / extra trabajados (para 2da quincena)',
+  'Duda sobre descuento o cálculo de quincena',
+  'Inconformidad con monto, referencia o capture',
+  'Otro comentario sobre este recibo'
+] as const;
+
+export function buildMensajeConsultaNominaChat(params: {
+  recibo: ReciboNomina;
+  motivo: string;
+  diasReportados?: string;
+  detalle: string;
+}): string {
+  const { recibo, motivo, diasReportados, detalle } = params;
+  const esEsp = isPagoEspecialRecibo(recibo);
+  const periodo = getReciboPeriodoTexto(recibo);
+  const titulo = getReciboNominaTitulo(recibo);
+  const netoBs = (recibo.netoPagarVes || 0).toLocaleString('es-VE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  const netoUsd = (recibo.netoPagarUsd || 0).toFixed(2);
+  const lines = [
+    `[NÓMINA • ${motivo.trim()}]`,
+    `Recibo: ${recibo.numeroRecibo} (${esEsp ? titulo : `Q${recibo.quincena} • ${periodo}`})`,
+    `Monto emitido: Bs. ${netoBs} (Ref. $ ${netoUsd})${recibo.referenciaPago ? ` • Ref: ${recibo.referenciaPago}` : ''}`,
+    diasReportados?.trim() ? `Días / Fechas reportadas: ${diasReportados.trim()}` : '',
+    `Detalle / Actividad: ${detalle.trim()}`,
+    'Canal: Buzón de Nómina (Portal KANT -> Mis Recibos)'
+  ].filter(Boolean);
+  return lines.join('\n');
+}
+
 export interface DocumentoPersonal {
   id: string;
   tipo: 'cedula' | 'rif' | 'residencia' | 'contrato' | 'cv' | 'titulo' | 'otro';
