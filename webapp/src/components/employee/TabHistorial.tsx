@@ -1,7 +1,7 @@
 import { useState, useEffect, Fragment } from 'react';
 import { History, Download, CheckCircle2, AlertCircle, Clock, MapPin, FileText, Paperclip, ExternalLink, File, ChevronDown, ChevronUp, MessageSquare, ChevronLeft, ChevronRight } from 'lucide-react';
 import api from '../../lib/api';
-import { normalizeSupervisorName, formatTime12h, checkIsJefatura, sortHistoryDesc, splitAndNormalizeBitacoraBooks } from '../../lib/supabaseAdapter';
+import { normalizeSupervisorName, formatTime12h, checkIsJefatura, sortHistoryDesc, splitAndNormalizeBitacoraBooks, deduplicateBitacoras } from '../../lib/supabaseAdapter';
 import { cleanLocationForPdf } from '../../lib/locationUtils';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -71,7 +71,7 @@ export default function TabHistorial() {
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed)) {
-          return parsed.filter(isBitacoraOfCurrentUser).sort(sortHistoryDesc);
+          return deduplicateBitacoras(parsed.filter(isBitacoraOfCurrentUser)).sort(sortHistoryDesc);
         }
       }
       return [];
@@ -121,8 +121,8 @@ export default function TabHistorial() {
             };
           });
 
-          // Filtrar rigurosamente que solo pertenezcan al usuario logueado y ordenar del más reciente al más viejo (DESC)
-          const strictlyMyData = parsedData.filter(isBitacoraOfCurrentUser).sort(sortHistoryDesc);
+          // Filtrar rigurosamente que solo pertenezcan al usuario logueado, deduplicar y ordenar del más reciente al más viejo (DESC)
+          const strictlyMyData = deduplicateBitacoras(parsedData.filter(isBitacoraOfCurrentUser)).sort(sortHistoryDesc);
           setHistorial(strictlyMyData);
           try {
             localStorage.setItem(userCacheKey, JSON.stringify(strictlyMyData));

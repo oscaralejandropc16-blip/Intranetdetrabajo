@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { X, FileText, Calendar, Clock, Download, CheckCircle, ShieldCheck, Loader2, MapPin } from 'lucide-react';
 import { exportarReporteAsistenciaPDF, calcDuration, type BitacoraAsistenciaItem } from '../../lib/pdfExportAsistencia';
+import { deduplicateBitacoras } from '../../lib/supabaseAdapter';
 import { supabase } from '../../lib/supabase';
 import PaginationBar, { usePagination } from './PaginationBar';
 
@@ -49,7 +50,7 @@ export default function AttendanceReportModal({
 
         const { data, error } = await query;
         if (!error && data && isMounted) {
-          setBitacoras(data);
+          setBitacoras(deduplicateBitacoras(data));
         }
       } catch (err) {
         console.error('Error fetching attendance records:', err);

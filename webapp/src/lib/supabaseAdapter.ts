@@ -911,56 +911,122 @@ export function splitAndNormalizeBitacoraBooks(
   };
 }
 
+export function getCanonicalBitacoraUserKey(rawName?: string | null): string {
+  const clean = normalizeName(rawName);
+  if (!clean) return '';
+  if (clean.includes('mariela')) return 'mariela';
+  if (clean.includes('carmen')) return 'carmen';
+  if (clean.includes('castillo')) return 'castillo';
+  if (clean.includes('hector')) return 'hector';
+  if (clean.includes('oscar')) return 'oscar';
+  if (clean.includes('luis') && !clean.includes('carmen') && !clean.includes('castillo')) return 'luis_delgado';
+  if (clean.includes('victor')) return 'victor';
+  return clean;
+}
+
+function scoreBitacoraCompleteness(item: any): number {
+  const rawSt = normalizeName(item?.status || item?.estado || '');
+  let score = 0;
+  if (rawSt.includes('revis') || rawSt.includes('aprob') || (item?.supervisado_por && String(item.supervisado_por).trim())) {
+    score += 100;
+  } else if (rawSt.includes('observ') || (item?.comentario_admin && String(item.comentario_admin).trim())) {
+    score += 60;
+  }
+  if (item?.pdf_url || item?.pdfBase64 || item?.pdf_base64) score += 30;
+  const evLen = Array.isArray(item?.evidences) ? item.evidences.length : 0;
+  score += Math.min(25, evLen * 10);
+  const actsLen = Array.isArray(item?.actuaciones) ? item.actuaciones.length : (Array.isArray(item?.tareas) ? item.tareas.length : 0);
+  const ingLen = Array.isArray(item?.ingresos) ? item.ingresos.length : 0;
+  const progLen = Array.isArray(item?.programaciones) ? item.programaciones.length : 0;
+  score += Math.min(40, (actsLen + ingLen + progLen) * 5);
+  const locIn = String(item?.ubicacionEntrada || item?.ubicacion_entrada || '');
+  if (locIn.includes('GPS Verificado')) score += 5;
+  const txt = String(item?.content || item?.resumen || '').trim();
+  if (txt && !txt.startsWith('Sin actuaciones')) score += 2;
+  return score;
+}
+
+/**
+ * Colapsa bitácoras duplicadas para el mismo empleado y misma fecha (conservando la más completa/revisada).
+ */
+export function deduplicateBitacoras<T extends Record<string, any>>(rows: T[]): T[] {
+  if (!Array.isArray(rows) || rows.length <= 1) return rows || [];
+  const byUserDate = new Map<string, T>();
+
+  rows.forEach((row, idx) => {
+    const userKey = getCanonicalBitacoraUserKey(row.user || row.user_name || row.author_name || row.author || '');
+    const rawDate = String(row.date || row.fecha || '').trim();
+    const isoDate = /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : rawDate;
+
+    // Si falta usuario o fecha válidos, preservar la fila sin colapsarla erróneamente
+    const dedupKey = userKey && isoDate ? `${userKey}::${isoDate}` : `row::${row.id || idx}`;
+    const current = byUserDate.get(dedupKey);
+    if (!current) {
+      byUserDate.set(dedupKey, row);
+      return;
+    }
+
+    const scoreNew = scoreBitacoraCompleteness(row);
+    const scoreOld = scoreBitacoraCompleteness(current);
+    if (scoreNew > scoreOld) {
+      byUserDate.set(dedupKey, row);
+    }
+  });
+
+  return Array.from(byUserDate.values());
+}
+
 function mapRawBitacoras(rows: any[]): any[] {
-  return (rows || [])
-    .map((b: any) => {
-      const rawStatus = (b.estado || '').toLowerCase();
-      let displayStatus = 'Enviado';
-      if (rawStatus.includes('aprob') || rawStatus.includes('revis') || (b.supervisado_por && b.supervisado_por.trim())) {
-        displayStatus = 'Revisado';
-      } else if (rawStatus.includes('observ')) {
-        displayStatus = 'Con observaciones';
-      } else if (rawStatus.includes('curs') || rawStatus.includes('inici')) {
-        displayStatus = 'En Curso';
-      }
+  const mapped = (rows || []).map((b: any) => {
+    const rawStatus = (b.estado || '').toLowerCase();
+    let displayStatus = 'Enviado';
+    if (rawStatus.includes('aprob') || rawStatus.includes('revis') || (b.supervisado_por && b.supervisado_por.trim())) {
+      displayStatus = 'Revisado';
+    } else if (rawStatus.includes('observ')) {
+      displayStatus = 'Con observaciones';
+    } else if (rawStatus.includes('curs') || rawStatus.includes('inici')) {
+      displayStatus = 'En Curso';
+    }
 
-      const rawActsSource = (Array.isArray(b.actuaciones) && b.actuaciones.length > 0)
-        ? b.actuaciones
-        : (Array.isArray(b.tareas) ? b.tareas : []);
-      const books = splitAndNormalizeBitacoraBooks(
-        rawActsSource,
-        b.ingresos,
-        b.programaciones,
-        b.resumen
-      );
+    const rawActsSource = (Array.isArray(b.actuaciones) && b.actuaciones.length > 0)
+      ? b.actuaciones
+      : (Array.isArray(b.tareas) ? b.tareas : []);
+    const books = splitAndNormalizeBitacoraBooks(
+      rawActsSource,
+      b.ingresos,
+      b.programaciones,
+      b.resumen
+    );
 
-      const supervisor = normalizeSupervisorName(b.supervisado_por, b.fecha);
+    const supervisor = normalizeSupervisorName(b.supervisado_por, b.fecha);
 
-      return {
-        id: b.id,
-        author_id: b.author_id || b.user_id,
-        user: b.user_name,
-        date: b.fecha,
-        clockIn: formatTime12h(b.hora_entrada),
-        clockOut: formatTime12h(b.hora_salida),
-        status: displayStatus,
-        comentario_admin: b.comentario_admin || '',
-        supervisado_por: supervisor,
-        ubicacionEntrada: b.ubicacion_entrada,
-        ubicacionSalida: b.ubicacion_salida,
-        content: b.resumen || '',
-        pdfBase64: b.pdf_url || b.pdf_base64 || '',
-        pdf_url: b.pdf_url || '',
-        cierreRetrasado: b.cierre_retrasado === true,
-        actuaciones: books.actuaciones,
-        ingresos: books.ingresos,
-        programaciones: books.programaciones,
-        evidences: b.evidences || [],
-        cambios_realizados: b.cambios_realizados || [],
-        respuestas_hilo: b.respuestas_hilo || []
-      };
-    })
-    .sort(sortHistoryDesc);
+    return {
+      id: b.id,
+      author_id: b.author_id || b.user_id,
+      user: b.user_name,
+      date: b.fecha,
+      created_at: b.created_at,
+      clockIn: formatTime12h(b.hora_entrada),
+      clockOut: formatTime12h(b.hora_salida),
+      status: displayStatus,
+      comentario_admin: b.comentario_admin || '',
+      supervisado_por: supervisor,
+      ubicacionEntrada: b.ubicacion_entrada,
+      ubicacionSalida: b.ubicacion_salida,
+      content: b.resumen || '',
+      pdfBase64: b.pdf_url || b.pdf_base64 || '',
+      pdf_url: b.pdf_url || '',
+      cierreRetrasado: b.cierre_retrasado === true,
+      actuaciones: books.actuaciones,
+      ingresos: books.ingresos,
+      programaciones: books.programaciones,
+      evidences: b.evidences || [],
+      cambios_realizados: b.cambios_realizados || [],
+      respuestas_hilo: b.respuestas_hilo || []
+    };
+  });
+
+  return deduplicateBitacoras(mapped).sort(sortHistoryDesc);
 }
 
 function buildBitacoraUserFilters(cleanFilter: string): any[] {
@@ -1145,15 +1211,51 @@ export async function supabaseSubmitBitacora(params: Record<string, any>): Promi
     estado: 'pendiente'
   };
 
-  const { data, error } = await supabase
-    .from('bitacoras')
-    .insert(newBitacora)
-    .select('id')
-    .single();
+  // Evitar duplicados si el usuario pulsa dos veces o reintenta envío el mismo día
+  let targetBitacoraId: any = null;
+  try {
+    const { data: sameDayRows } = await supabase
+      .from('bitacoras')
+      .select('id, user_name, fecha, hora_entrada, estado, supervisado_por')
+      .eq('fecha', fecha)
+      .order('created_at', { ascending: false });
 
-  if (error) {
-    console.error('Error insertando bitacora en Supabase:', error);
-    throw new Error(error.message);
+    const existingSameDay = (sameDayRows || []).find(b => matchesBitacoraUserName(b.user_name, currentUser));
+    if (existingSameDay) {
+      targetBitacoraId = existingSameDay.id;
+      const yaRevisada =
+        (existingSameDay.supervisado_por && String(existingSameDay.supervisado_por).trim() !== '') ||
+        String(existingSameDay.estado || '').toLowerCase().includes('aprob');
+
+      if (!yaRevisada) {
+        const updateBitacora = {
+          ...newBitacora,
+          hora_entrada: formatTime12h(existingSameDay.hora_entrada) || newBitacora.hora_entrada,
+          updated_at: new Date().toISOString()
+        };
+        const { error: updErr } = await supabase
+          .from('bitacoras')
+          .update(updateBitacora)
+          .eq('id', existingSameDay.id);
+        if (updErr) console.warn('Advertencia actualizando bitácora existente:', updErr.message);
+      }
+    }
+  } catch (dupCheckErr) {
+    console.warn('Advertencia comprobando duplicados de bitácora:', dupCheckErr);
+  }
+
+  if (!targetBitacoraId) {
+    const { data, error } = await supabase
+      .from('bitacoras')
+      .insert(newBitacora)
+      .select('id')
+      .single();
+
+    if (error) {
+      console.error('Error insertando bitacora en Supabase:', error);
+      throw new Error(error.message);
+    }
+    targetBitacoraId = data.id;
   }
 
   // Limpiar cualquier borrador del usuario para hoy o remanente (filtrado directo en servidor para evitar timeouts)
@@ -1188,8 +1290,8 @@ export async function supabaseSubmitBitacora(params: Record<string, any>): Promi
 
   return {
     success: true,
-    post_id: data.id,
-    id: data.id,
+    post_id: targetBitacoraId,
+    id: targetBitacoraId,
     message: 'Bitácora guardada exitosamente en Supabase.'
   };
 }
@@ -1280,17 +1382,10 @@ export async function supabaseAdminUpdateDraft(params: Record<string, any>): Pro
 // 4. BORRADORES (DRAFTS - SINCRONIZACIÓN EN TIEMPO REAL NUBE / MÓVIL / PC)
 // -------------------------------------------------------------
 function matchesBitacoraUserName(candidateName: string | undefined | null, currentUser: string): boolean {
-  const cleanCur = (currentUser || '').toLowerCase().trim();
-  const u = (candidateName || '').toLowerCase().trim();
-  if (!u || !cleanCur) return false;
-  if (cleanCur.includes('carmen')) return u.includes('carmen');
-  if (cleanCur.includes('castillo')) return u.includes('castillo');
-  if (cleanCur.includes('mariela')) return u.includes('mariela');
-  if (cleanCur.includes('hector')) return u.includes('hector');
-  if (cleanCur.includes('oscar')) return u.includes('oscar');
-  if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen') && !u.includes('castillo');
-  if (cleanCur.includes('victor')) return u.includes('victor');
-  return u === cleanCur;
+  const keyA = getCanonicalBitacoraUserKey(candidateName);
+  const keyB = getCanonicalBitacoraUserKey(currentUser);
+  if (!keyA || !keyB) return false;
+  return keyA === keyB;
 }
 
 export async function supabaseGetDraft(): Promise<any> {

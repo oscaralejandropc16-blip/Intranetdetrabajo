@@ -174,6 +174,7 @@ export default function EmployeeDashboard() {
     });
     const [clockOut, setClockOut] = useState<Date | null>(null);
     const [closingDay, setClosingDay] = useState(false);
+    const endDayInFlightRef = useRef(false);
     const [reportSubmitted, setReportSubmitted] = useState(false);
     const [loadingLocation, setLoadingLocation] = useState(false);
     const [loadingDraft, setLoadingDraft] = useState(true);
@@ -989,7 +990,10 @@ export default function EmployeeDashboard() {
 
     const handleEndDay = async (e?: React.FormEvent | React.MouseEvent) => {
         if (e) e.preventDefault();
+        if (endDayInFlightRef.current || closingDay || reportSubmitted) return;
+        endDayInFlightRef.current = true;
 
+        try {
         if (actuaciones.length === 0 && ingresos.length === 0 && programaciones.length === 0) {
             setSystemAlert({
                 isOpen: true,
@@ -1460,6 +1464,9 @@ export default function EmployeeDashboard() {
             });
         } finally {
             setClosingDay(false);
+        }
+        } finally {
+            endDayInFlightRef.current = false;
         }
     };
 
@@ -2205,10 +2212,12 @@ export default function EmployeeDashboard() {
                             </div>
                         </div>
                         <button
+                            type="button"
                             onClick={handleEndDay}
-                            className="px-4 py-1.5 bg-white text-rose-600 font-bold text-xs rounded-lg shadow-sm hover:bg-rose-50 transition-colors"
+                            disabled={closingDay}
+                            className="px-4 py-1.5 bg-white text-rose-600 font-bold text-xs rounded-lg shadow-sm hover:bg-rose-50 disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
                         >
-                            Cerrar Jornada Anterior
+                            {closingDay ? 'Cerrando...' : 'Cerrar Jornada Anterior'}
                         </button>
                     </div>
                 )}
