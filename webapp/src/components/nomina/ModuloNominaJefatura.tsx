@@ -10,7 +10,7 @@ import {
   FolderGit2, ChevronLeft, ChevronRight, Loader2
 } from 'lucide-react';
 import { enviarReciboPorCorreo, resolveEmployeeEmailAddress } from '../../lib/emailClient';
-import { prepareFileForUpload } from '../../lib/fileUploadUtils';
+import { computeDataUrlSha256, prepareFileForUpload } from '../../lib/fileUploadUtils';
 import TabPagosEspecialesNomina from './TabPagosEspecialesNomina';
 import ReciboCaptureAction, { type CapturePreviewPayload } from './ReciboCaptureAction';
 import {
@@ -23,7 +23,9 @@ import {
   isPagoEspecialRecibo,
   getReciboNominaTitulo,
   getReciboPeriodoTexto,
-  getResumenDiasNomina
+  getResumenDiasNomina,
+  findDuplicateCaptureRecibo,
+  formatDuplicateCaptureWarning
 } from '../../types/nomina';
 import {
   supabaseGetRecibosNomina,
@@ -742,31 +744,6 @@ export default function ModuloNominaJefatura() {
     );
   };
 
-  // Manejo de carga de Capture Bancario (opcional)
-  const handleCaptureUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !editingRecibo) return;
-    if (file.size > 5 * 1024 * 1024) {
-      setSystemAlert({
-        isOpen: true,
-        type: 'warning',
-        title: 'Comprobante Demasiado Grande',
-        message: 'La imagen del comprobante bancario no debe superar los 5 MB para optimizar el almacenamiento y la velocidad del sistema.'
-      });
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const base64 = event.target?.result as string;
-      setEditingRecibo(prev => prev ? ({
-        ...prev,
-        comprobanteBase64: base64,
-        comprobanteNombre: file.name
-      }) : null);
-    };
-    reader.readAsDataURL(file);
-  };
-
   const readFileAsDataUrl = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -775,19 +752,94 @@ export default function ModuloNominaJefatura() {
       reader.readAsDataURL(file);
     });
 
+  // Manejo de carga de Capture Bancario (opcional) dentro del modal de pago
+  const handleCaptureUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const targetRecibo = editingRecibo;
+    if (!file || !targetRecibo) return;
+    try {
+      const prepared = await prepareFileForUpload(file);
+      const base64 = await readFileAsDataUrl(prepared);
+      if (!base64) throw new Error('Archivo vacío o ilegible.');
+      const hash = await computeDataUrlSha256(base64);
+      const fileName = prepared.name || file.name;
+
+      const applyDraftCapture = () => {
+        setEditingRecibo(prev => prev && prev.id === targetRecibo.id ? ({
+          ...prev,
+          comprobanteBase64: base64,
+          comprobanteNombre: fileName,
+          comprobanteUrl: undefined,
+          comprobanteHash: hash || undefined
+        }) : prev);
+      };
+
+      const dup = findDuplicateCaptureRecibo(recibos, targetRecibo, hash, fileName);
+      if (dup) {
+        const expectedBs = (targetRecibo.netoPagarVes || 0).toLocaleString('es-VE', { minimumFractionDigits: 2 });
+        const expectedRef = targetRecibo.referenciaPago?.trim() ? `Ref. ${targetRecibo.referenciaPago}` : 'sin referencia ingresada';
+        setSystemAlert({
+          isOpen: true,
+          type: 'warning',
+          title: 'Capture Repetido de Otro Recibo',
+          message: `La imagen "${fileName}" es idéntica al comprobante ya guardado en ${formatDuplicateCaptureWarning(dup)}.\n\nEste pago corresponde a ${targetRecibo.empleadoNombre} (${expectedRef} • Bs. ${expectedBs}). Verifica el archivo antes de adjuntarlo.`,
+          showCancel: true,
+          confirmText: 'Adjuntar de todos modos',
+          cancelText: 'Elegir otro',
+          onConfirm: applyDraftCapture
+        });
+        return;
+      }
+
+      applyDraftCapture();
+    } catch (err: any) {
+      setSystemAlert({
+        isOpen: true,
+        type: 'warning',
+        title: 'No se pudo cargar el capture',
+        message: err?.message || 'Verifica que la imagen del comprobante sea válida y no supere el límite permitido.'
+      });
+    }
+  };
+
   // Adjuntar o reemplazar capture bancario directamente en un recibo ya emitido
-  const handleAdjuntarCaptureRecibo = async (recibo: ReciboNomina, file: File) => {
+  const handleAdjuntarCaptureRecibo = async (recibo: ReciboNomina, file: File, allowDuplicate = false) => {
     setUploadingCaptureId(recibo.id);
     try {
       const prepared = await prepareFileForUpload(file);
       const dataUrl = await readFileAsDataUrl(prepared);
       if (!dataUrl) throw new Error('Archivo vacío o ilegible.');
+      const hash = await computeDataUrlSha256(dataUrl);
+      const fileName = prepared.name || file.name;
+
+      if (!allowDuplicate) {
+        const dup = findDuplicateCaptureRecibo(recibos, recibo, hash, fileName);
+        if (dup) {
+          const expectedBs = (recibo.netoPagarVes || 0).toLocaleString('es-VE', { minimumFractionDigits: 2 });
+          setUploadingCaptureId(null);
+          setSystemAlert({
+            isOpen: true,
+            type: 'warning',
+            title: 'Capture Ya Usado en Otro Recibo',
+            message: `Esta imagen ya pertenece a ${formatDuplicateCaptureWarning(dup)}.\n\nEstás intentando adjuntarla al recibo de ${recibo.empleadoNombre} (${recibo.numeroRecibo}${recibo.referenciaPago ? ` • Ref: ${recibo.referenciaPago}` : ''} • Bs. ${expectedBs}).`,
+            showCancel: true,
+            confirmText: 'Usar de todas formas',
+            cancelText: 'Elegir otro',
+            onConfirm: () => {
+              void handleAdjuntarCaptureRecibo(recibo, file, true);
+            }
+          });
+          return;
+        }
+      }
 
       const reciboConCapture: ReciboNomina = {
         ...recibo,
         comprobanteBase64: dataUrl,
-        comprobanteNombre: prepared.name || file.name,
-        comprobanteUrl: undefined
+        comprobanteNombre: fileName,
+        comprobanteUrl: undefined,
+        comprobanteHash: hash || undefined
       };
 
       const saved = await supabaseSaveReciboNomina(reciboConCapture);
@@ -797,7 +849,8 @@ export default function ModuloNominaJefatura() {
         ...(saved?.data || {}),
         comprobanteUrl: savedUrl || undefined,
         comprobanteBase64: savedUrl ? undefined : dataUrl,
-        comprobanteNombre: prepared.name || file.name
+        comprobanteNombre: fileName,
+        comprobanteHash: hash || undefined
       };
 
       setRecibos(prev =>
@@ -806,6 +859,11 @@ export default function ModuloNominaJefatura() {
             ? reciboActualizado
             : item
         )
+      );
+      setEditingRecibo(prev =>
+        prev && (prev.id === recibo.id || prev.numeroRecibo === recibo.numeroRecibo)
+          ? reciboActualizado
+          : prev
       );
       setNotificacionModal(prev =>
         prev && (prev.id === recibo.id || prev.numeroRecibo === recibo.numeroRecibo)
@@ -3518,17 +3576,30 @@ Lo que se mantendrá 100% seguro e intacto:
 
                   {editingRecibo.comprobanteBase64 || editingRecibo.comprobanteUrl ? (
                     <div className="flex items-center justify-between gap-3 bg-white p-2.5 rounded-xl border border-emerald-300 shadow-xs">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <img
-                          src={editingRecibo.comprobanteBase64 || editingRecibo.comprobanteUrl}
-                          alt="Thumbnail Capture"
-                          className="w-10 h-10 object-cover rounded-lg border border-slate-200 shrink-0"
-                        />
-                        <div className="min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewCaptureModal({
+                            url: editingRecibo.comprobanteBase64 || editingRecibo.comprobanteUrl || '',
+                            title: `Comprobante Bancario • ${editingRecibo.empleadoNombre} (${editingRecibo.numeroRecibo})`,
+                            recibo: editingRecibo
+                          })}
+                          className="shrink-0 rounded-lg overflow-hidden border border-slate-200 hover:border-blue-400 transition-colors cursor-pointer bg-slate-50"
+                          title="Ampliar capture para verificar referencia y monto"
+                        >
+                          <img
+                            src={editingRecibo.comprobanteBase64 || editingRecibo.comprobanteUrl}
+                            alt="Vista previa capture"
+                            className="w-12 h-16 object-cover"
+                          />
+                        </button>
+                        <div className="min-w-0 space-y-0.5">
                           <span className="text-xs font-bold text-slate-800 block truncate">
-                            {editingRecibo.comprobanteNombre || 'Capture_Pago_Bancario.png'}
+                            {editingRecibo.comprobanteNombre || 'Capture_Pago_Bancario.jpg'}
                           </span>
-                          <span className="text-[10px] text-emerald-600 font-bold block">Comprobante listo para enviar</span>
+                          <span className="text-[10px] text-emerald-700 font-bold block">
+                            Verifica: {editingRecibo.referenciaPago ? `Ref. ${editingRecibo.referenciaPago} • ` : ''}Bs. {(editingRecibo.netoPagarVes || 0).toLocaleString('es-VE', { minimumFractionDigits: 2 })}
+                          </span>
                         </div>
                       </div>
 
@@ -3537,7 +3608,8 @@ Lo que se mantendrá 100% seguro e intacto:
                           type="button"
                           onClick={() => setPreviewCaptureModal({
                             url: editingRecibo.comprobanteBase64 || editingRecibo.comprobanteUrl || '',
-                            title: `Capture de Pago • ${editingRecibo.empleadoNombre}`
+                            title: `Comprobante Bancario • ${editingRecibo.empleadoNombre} (${editingRecibo.numeroRecibo})`,
+                            recibo: editingRecibo
                           })}
                           className="p-1.5 hover:bg-slate-100 text-slate-600 hover:text-emerald-600 rounded-lg transition-colors cursor-pointer"
                           title="Ver capture a tamaño completo"
@@ -3550,7 +3622,8 @@ Lo que se mantendrá 100% seguro e intacto:
                             ...editingRecibo,
                             comprobanteBase64: undefined,
                             comprobanteUrl: undefined,
-                            comprobanteNombre: undefined
+                            comprobanteNombre: undefined,
+                            comprobanteHash: undefined
                           })}
                           className="p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer"
                           title="Quitar comprobante"
@@ -3958,22 +4031,37 @@ Lo que se mantendrá 100% seguro e intacto:
       {previewCaptureModal && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-6 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200">
           <div className="bg-white border border-blue-200 rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl shadow-blue-950/25 flex flex-col max-h-[92dvh] sm:max-h-[90vh]">
-            <div className="p-4 px-6 border-b border-blue-800/60 flex items-center justify-between text-white bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] shrink-0">
-              <div className="flex items-center gap-2">
-                <ImageIcon className="w-5 h-5 text-sky-200" />
+            <div className="p-4 px-5 sm:px-6 border-b border-blue-800/60 flex items-center justify-between gap-3 text-white bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <ImageIcon className="w-5 h-5 text-sky-200 shrink-0" />
                 <h3 className="font-extrabold text-sm sm:text-base truncate text-white">{previewCaptureModal.title}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setPreviewCaptureModal(null)}
-                className="p-1.5 bg-white/15 hover:bg-white/25 border border-white/25 rounded-xl text-white transition-colors cursor-pointer"
+                className="p-1.5 bg-white/15 hover:bg-white/25 border border-white/25 rounded-xl text-white transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-4 flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col items-center justify-center bg-slate-50 gap-3">
+            {previewCaptureModal.recibo && (
+              <div className="px-4 sm:px-6 py-2.5 bg-blue-50/90 border-b border-blue-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-700 shrink-0">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>
+                    Banco: <strong className="text-slate-900">{previewCaptureModal.recibo.banco || previewCaptureModal.recibo.tipoPago}</strong>
+                  </span>
+                  <span>
+                    Ref. esperada: <strong className="font-mono text-blue-900">{previewCaptureModal.recibo.referenciaPago || 'Sin ref.'}</strong>
+                  </span>
+                </div>
+                <span className="font-extrabold text-emerald-700">
+                  Bs. {(previewCaptureModal.recibo.netoPagarVes || 0).toLocaleString('es-VE', { minimumFractionDigits: 2 })} (Ref. $ {(previewCaptureModal.recibo.netoPagarUsd || 0).toFixed(2)})
+                </span>
+              </div>
+            )}
+            <div className="p-4 flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col items-center bg-slate-50 gap-3">
               {previewCaptureModal.justUploaded && (
-                <div className="w-full p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold flex items-center gap-2">
+                <div className="w-full p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold flex items-center gap-2 shrink-0">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>Capture cargado y guardado en el recibo. Si deseas enviárselo al trabajador junto con su PDF, usa el botón de correo abajo.</span>
                 </div>
@@ -3981,13 +4069,13 @@ Lo que se mantendrá 100% seguro e intacto:
               <img
                 src={previewCaptureModal.url}
                 alt="Capture de pago bancario"
-                className="max-w-full max-h-[65vh] object-contain rounded-2xl border border-slate-200 shadow-md"
+                className="my-auto max-w-full max-h-[60vh] object-contain rounded-2xl border border-slate-200 shadow-md"
               />
             </div>
-            <div className="p-3 px-4 sm:px-6 border-t border-slate-200 flex flex-wrap justify-end gap-2 bg-slate-50">
+            <div className="p-3 px-4 sm:px-5 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2 bg-slate-50 shrink-0">
               {previewCaptureModal.recibo && (
                 <>
-                  <label className="px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer">
+                  <label className="px-3 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap">
                     <Upload className="w-3.5 h-3.5 text-amber-600" />
                     <span>Cambiar Capture</span>
                     <input
@@ -4007,24 +4095,28 @@ Lo que se mantendrá 100% seguro e intacto:
                     type="button"
                     onClick={() => previewCaptureModal.recibo && handleEnviarEmail(previewCaptureModal.recibo)}
                     disabled={sendingEmailId === previewCaptureModal.recibo.id}
-                    className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all shadow-sm cursor-pointer disabled:opacity-60"
+                    className="px-3.5 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all shadow-sm cursor-pointer disabled:opacity-60 whitespace-nowrap"
                   >
                     {sendingEmailId === previewCaptureModal.recibo.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
-                    <span>Enviar PDF + Capture por Correo</span>
+                    <span>Enviar PDF + Capture</span>
                   </button>
                 </>
               )}
               <a
                 href={previewCaptureModal.url}
-                download="Comprobante_Pago.png"
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all shadow-sm cursor-pointer"
+                download={
+                  previewCaptureModal.recibo?.numeroRecibo
+                    ? `Comprobante_${previewCaptureModal.recibo.numeroRecibo}.jpg`
+                    : 'Comprobante_Pago.jpg'
+                }
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all shadow-sm cursor-pointer whitespace-nowrap"
               >
-                <Download className="w-4 h-4" /> Descargar Imagen
+                <Download className="w-4 h-4" /> Descargar
               </a>
               <button
                 type="button"
                 onClick={() => setPreviewCaptureModal(null)}
-                className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                className="px-3.5 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
                 Cerrar
               </button>

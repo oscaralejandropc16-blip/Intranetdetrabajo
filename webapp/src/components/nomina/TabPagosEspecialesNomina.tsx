@@ -15,6 +15,8 @@ import PaginationBar, { usePagination } from '../common/PaginationBar';
 import {
   CATEGORIAS_PAGO_ESPECIAL,
   EMPLEADOS_NOMINA_DEFAULT,
+  findDuplicateCaptureRecibo,
+  formatDuplicateCaptureWarning,
   getReciboNominaTitulo,
   getReciboPeriodoTexto,
   isPagoEspecialRecibo,
@@ -25,7 +27,7 @@ import {
 type CategoriaPagoEspecial = (typeof CATEGORIAS_PAGO_ESPECIAL)[number];
 type TipoPagoNomina = ReciboNomina['tipoPago'];
 import { supabaseGetDeletedUsers, type DeletedSystemUser } from '../../lib/supabaseAdapter';
-import { prepareFileForUpload } from '../../lib/fileUploadUtils';
+import { computeDataUrlSha256, prepareFileForUpload } from '../../lib/fileUploadUtils';
 import { fetchOfficialBcvByDate } from '../../lib/exchangeRates';
 
 interface TabPagosEspecialesNominaProps {
@@ -270,6 +272,8 @@ export default function TabPagosEspecialesNomina({
   const [fechaPago, setFechaPago] = useState<string>(todayIso);
   const [captureBase64, setCaptureBase64] = useState<string>('');
   const [captureNombre, setCaptureNombre] = useState<string>('');
+  const [captureHash, setCaptureHash] = useState<string>('');
+  const [captureDupWarning, setCaptureDupWarning] = useState<string>('');
   const [isCompressingCapture, setIsCompressingCapture] = useState<boolean>(false);
   const [autoOpenWhatsApp, setAutoOpenWhatsApp] = useState<boolean>(false);
   const [autoSendEmail, setAutoSendEmail] = useState<boolean>(true);
@@ -557,11 +561,21 @@ export default function TabPagosEspecialesNomina({
 
     setIsCompressingCapture(true);
     setFormError('');
+    setCaptureDupWarning('');
     try {
       const prepared = await prepareFileForUpload(file);
       const dataUrl = await fileToDataUrl(prepared);
+      const hash = await computeDataUrlSha256(dataUrl);
+      const fileName = prepared.name || file.name;
+      const dup = findDuplicateCaptureRecibo(recibos, { numeroRecibo: nextNumeroRecibo }, hash, fileName);
+      if (dup) {
+        setCaptureDupWarning(
+          `Atención: esta imagen es idéntica al comprobante ya guardado en ${formatDuplicateCaptureWarning(dup)}.`
+        );
+      }
       setCaptureBase64(dataUrl);
-      setCaptureNombre(prepared.name || file.name);
+      setCaptureNombre(fileName);
+      setCaptureHash(hash);
     } catch (err: any) {
       setFormError(err?.message || 'No se pudo procesar la imagen del comprobante.');
     } finally {
@@ -632,6 +646,7 @@ export default function TabPagosEspecialesNomina({
       referenciaPago: referenciaPago.trim() || undefined,
       comprobanteBase64: captureBase64 || undefined,
       comprobanteNombre: captureNombre || undefined,
+      comprobanteHash: captureHash || undefined,
       observaciones: observaciones.trim() || undefined,
       estado: 'pagado',
       fechaPago: fechaPagoFinal,
@@ -654,6 +669,8 @@ export default function TabPagosEspecialesNomina({
       setFechaPago(todayIso);
       setCaptureBase64('');
       setCaptureNombre('');
+      setCaptureHash('');
+      setCaptureDupWarning('');
     }
   };
 
@@ -1175,6 +1192,8 @@ export default function TabPagosEspecialesNomina({
                     onClick={() => {
                       setCaptureBase64('');
                       setCaptureNombre('');
+                      setCaptureHash('');
+                      setCaptureDupWarning('');
                     }}
                     className="p-2 text-rose-600 hover:bg-rose-100 rounded-lg cursor-pointer"
                     title="Quitar imagen"
@@ -1184,6 +1203,12 @@ export default function TabPagosEspecialesNomina({
                 </div>
               )}
             </div>
+
+            {captureDupWarning && (
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[11px] font-bold text-amber-900">
+                {captureDupWarning}
+              </div>
+            )}
 
             <div className="space-y-2 pt-1">
               <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer select-none">

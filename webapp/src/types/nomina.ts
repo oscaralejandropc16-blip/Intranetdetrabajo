@@ -23,6 +23,7 @@ export interface ReciboNomina {
   comprobanteUrl?: string;
   comprobanteBase64?: string;
   comprobanteNombre?: string;
+  comprobanteHash?: string;
   
   // Período
   quincena: 1 | 2;
@@ -161,6 +162,39 @@ export function getResumenDiasNomina(
         ? `${diasEfectivos} días (${partes.join(', ')})`
         : `${diasEfectivos} días laborales`
   };
+}
+
+/** Verifica si el mismo comprobante ya está adjunto a otro recibo para evitar capturas cruzadas. */
+export function findDuplicateCaptureRecibo(
+  recibos: ReciboNomina[],
+  currentRecibo: Partial<Pick<ReciboNomina, 'id' | 'numeroRecibo'>>,
+  candidateHash?: string,
+  candidateNombre?: string
+): ReciboNomina | null {
+  const hashClean = (candidateHash || '').trim();
+  const nameClean = (candidateNombre || '').trim();
+  const isUuidStyleName = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i.test(nameClean);
+
+  return (
+    recibos.find(r => {
+      if (currentRecibo.id && r.id === currentRecibo.id) return false;
+      if (currentRecibo.numeroRecibo && r.numeroRecibo === currentRecibo.numeroRecibo) return false;
+      if (!r.comprobanteUrl && !r.comprobanteBase64) return false;
+      if (hashClean && r.comprobanteHash && r.comprobanteHash === hashClean) return true;
+      if (isUuidStyleName && !r.comprobanteHash && r.comprobanteNombre?.trim() === nameClean) return true;
+      return false;
+    }) || null
+  );
+}
+
+/** Mensaje uniforme para alertar cuando se selecciona una imagen ya usada en otro recibo. */
+export function formatDuplicateCaptureWarning(dup: ReciboNomina): string {
+  const refTxt = dup.referenciaPago ? ` • Ref: ${dup.referenciaPago}` : '';
+  const bsTxt = (dup.netoPagarVes || 0).toLocaleString('es-VE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  return `${dup.empleadoNombre} (${dup.numeroRecibo}${refTxt} • Bs. ${bsTxt})`;
 }
 
 export interface DocumentoPersonal {

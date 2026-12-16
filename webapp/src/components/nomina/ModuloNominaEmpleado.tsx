@@ -217,197 +217,197 @@ export default function ModuloNominaEmpleado() {
         </div>
       )}
 
-                          {/* 3. Listado Completo de Historial */}
-                          <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 lg:p-8 shadow-sm space-y-6">
-                            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                              <div>
-                                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                                  <FileText className="w-5 h-5 text-blue-600" /> Histórico de Recibos y Comprobantes
-                                </h3>
-                                <p className="text-slate-500 text-xs mt-0.5">
-                                  Todos tus recibos oficiales quedan guardados y listos para descargar en cualquier momento.
-                                </p>
-                              </div>
+      {/* 3. Listado Completo de Historial */}
+      <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 lg:p-8 shadow-sm space-y-6">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <div>
+            <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <FileText className="w-5 h-5 text-blue-600" /> Histórico de Recibos y Comprobantes
+            </h3>
+            <p className="text-slate-500 text-xs mt-0.5">
+              Todos tus recibos oficiales quedan guardados y listos para descargar en cualquier momento.
+            </p>
+          </div>
 
-                              <div className="relative w-full sm:w-72">
-                                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                                <input
-                                  type="text"
-                                  placeholder="Buscar por fecha, mes o recibo..."
-                                  value={searchQuery}
-                                  onChange={(e) => {
-                                    setSearchQuery(e.target.value);
-                                    recibosPagination.resetPage();
-                                  }}
-                                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl pl-10 pr-4 py-2 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500 transition-all"
-                                />
-                              </div>
-                            </div>
+          <div className="relative w-full sm:w-72">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Buscar por fecha, mes o recibo..."
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                recibosPagination.resetPage();
+              }}
+              className="w-full bg-slate-50 border border-slate-200 rounded-2xl pl-10 pr-4 py-2 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500 transition-all"
+            />
+          </div>
+        </div>
 
-                            {filteredRecibos.length === 0 ? (
-                              <div className="text-center py-12 bg-slate-50 rounded-2xl border border-dashed border-slate-300">
-                                <Wallet className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                                <p className="text-slate-700 font-bold text-sm">No hay recibos de nómina emitidos aún</p>
-                                <p className="text-slate-400 text-xs mt-1">
-                                  Apenas la Jefatura procese y emita tu pago quincenal, recibirás una notificación y el comprobante aparecerá disponible aquí.
-                                </p>
-                              </div>
-                            ) : (
-                              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                                {recibosPagination.paginatedItems.map(recibo => (
-                                  <div
-                                    key={recibo.id}
-                                    className="bg-slate-50 hover:bg-white rounded-2xl border border-slate-200 p-5 transition-all shadow-sm hover:shadow-md flex flex-col justify-between"
-                                  >
-                                    <div>
-                                      <div className="flex justify-between items-start mb-3">
-                                        <span className="px-2.5 py-0.5 bg-slate-200 text-slate-700 rounded-md font-mono text-[10px] font-bold">
-                                          {recibo.numeroRecibo}
-                                        </span>
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-black uppercase">
-                                          <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Pagado
-                                        </span>
-                                      </div>
+        {filteredRecibos.length === 0 ? (
+          <div className="text-center py-12 bg-slate-50 rounded-2xl border border-dashed border-slate-300">
+            <Wallet className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+            <p className="text-slate-700 font-bold text-sm">No hay recibos de nómina emitidos aún</p>
+            <p className="text-slate-400 text-xs mt-1">
+              Apenas la Jefatura procese y emita tu pago quincenal, recibirás una notificación y el comprobante aparecerá disponible aquí.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {recibosPagination.paginatedItems.map(recibo => (
+              <div
+                key={recibo.id}
+                className="bg-slate-50 hover:bg-white rounded-2xl border border-slate-200 p-5 transition-all shadow-sm hover:shadow-md flex flex-col justify-between"
+              >
+                <div>
+                  <div className="flex justify-between items-start mb-3">
+                    <span className="px-2.5 py-0.5 bg-slate-200 text-slate-700 rounded-md font-mono text-[10px] font-bold">
+                      {recibo.numeroRecibo}
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-black uppercase">
+                      <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Pagado
+                    </span>
+                  </div>
 
-                                      <h4 className="font-extrabold text-slate-900 text-sm flex items-center justify-between gap-2">
-                                        {isPagoEspecialRecibo(recibo) ? (
-                                          <span>{getReciboNominaTitulo(recibo)}</span>
-                                        ) : (
-                                          <span>{recibo.modalidadLiquidacion === 'mensual_completo' ? 'Mes Completo (El Último)' : `Quincena ${recibo.quincena}`} • {recibo.mes}/{recibo.anio}</span>
-                                        )}
-                                      </h4>
-                                      <p className="text-xs text-slate-500 mt-0.5">
-                                        {isPagoEspecialRecibo(recibo)
-                                          ? `${getReciboPeriodoTexto(recibo)}${recibo.fechaPago ? ` • ${recibo.fechaPago.split(' ')[0]}` : ''}`
-                                          : `${recibo.periodoInicio} al ${recibo.periodoFin}`}
-                                      </p>
+                  <h4 className="font-extrabold text-slate-900 text-sm flex items-center justify-between gap-2">
+                    {isPagoEspecialRecibo(recibo) ? (
+                      <span>{getReciboNominaTitulo(recibo)}</span>
+                    ) : (
+                      <span>{recibo.modalidadLiquidacion === 'mensual_completo' ? 'Mes Completo (El Último)' : `Quincena ${recibo.quincena}`} • {recibo.mes}/{recibo.anio}</span>
+                    )}
+                  </h4>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {isPagoEspecialRecibo(recibo)
+                      ? `${getReciboPeriodoTexto(recibo)}${recibo.fechaPago ? ` • ${recibo.fechaPago.split(' ')[0]}` : ''}`
+                      : `${recibo.periodoInicio} al ${recibo.periodoFin}`}
+                  </p>
 
-                                      {recibo.referenciaPago && (
-                                        <div className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 bg-slate-200/80 rounded-md text-[10px] font-bold text-slate-700">
-                                          <span>Ref: {recibo.referenciaPago}</span>
-                                        </div>
-                                      )}
+                  {recibo.referenciaPago && (
+                    <div className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 bg-slate-200/80 rounded-md text-[10px] font-bold text-slate-700">
+                      <span>Ref: {recibo.referenciaPago}</span>
+                    </div>
+                  )}
 
-                                      <div className="mt-3 pt-3 border-t border-slate-200/80 grid grid-cols-2 gap-2 text-xs">
-                                        <div>
-                                          <span className="text-[10px] font-bold text-slate-400 uppercase block">Devengado</span>
-                                          <span className="font-bold text-emerald-600">$ {recibo.totalDevengado.toFixed(2)}</span>
-                                        </div>
-                                        <div>
-                                          <span className="text-[10px] font-bold text-slate-400 uppercase block">Deducciones</span>
-                                          <span className="font-bold text-rose-500">
-                                            {recibo.totalDeducciones > 0 ? `$ -${recibo.totalDeducciones.toFixed(2)}` : '—'}
-                                          </span>
-                                        </div>
-                                      </div>
+                  <div className="mt-3 pt-3 border-t border-slate-200/80 grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <span className="text-[10px] font-bold text-slate-400 uppercase block">Devengado</span>
+                      <span className="font-bold text-emerald-600">$ {recibo.totalDevengado.toFixed(2)}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold text-slate-400 uppercase block">Deducciones</span>
+                      <span className="font-bold text-rose-500">
+                        {recibo.totalDeducciones > 0 ? `$ -${recibo.totalDeducciones.toFixed(2)}` : '—'}
+                      </span>
+                    </div>
+                  </div>
 
-                                      {/* Neto Cobrado Destacado en Bs. */}
-                                      <div className="mt-3 bg-white p-3 rounded-xl border border-slate-200 flex justify-between items-center">
-                                        <span className="text-xs font-black text-slate-700">Neto Cobrado:</span>
-                                        <div className="text-right">
-                                          <span className="text-base font-black text-emerald-600 block">
-                                            Bs. {recibo.netoPagarVes > 0
-                                              ? recibo.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })
-                                              : (recibo.netoPagarUsd * (recibo.tasaCambio || 1)).toLocaleString('es-VE', { minimumFractionDigits: 2 })}
-                                          </span>
-                                          <span className="text-[10px] font-bold text-slate-400 block">
-                                            Ref. $ {recibo.netoPagarUsd.toFixed(2)}
-                                          </span>
-                                        </div>
-                                      </div>
-                                    </div>
+                  {/* Neto Cobrado Destacado en Bs. */}
+                  <div className="mt-3 bg-white p-3 rounded-xl border border-slate-200 flex justify-between items-center">
+                    <span className="text-xs font-black text-slate-700">Neto Cobrado:</span>
+                    <div className="text-right">
+                      <span className="text-base font-black text-emerald-600 block">
+                        Bs. {recibo.netoPagarVes > 0
+                          ? recibo.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })
+                          : (recibo.netoPagarUsd * (recibo.tasaCambio || 1)).toLocaleString('es-VE', { minimumFractionDigits: 2 })}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-400 block">
+                        Ref. $ {recibo.netoPagarUsd.toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
 
-                                    <div className="mt-4 pt-3 border-t border-slate-200 flex flex-wrap sm:flex-nowrap items-center gap-2">
-                                      {(recibo.comprobanteBase64 || recibo.comprobanteUrl) && (
-                                        <button
-                                          onClick={() => setPreviewCapture({
-                                            url: recibo.comprobanteBase64 || recibo.comprobanteUrl || '',
-                                            title: `Capture de Pago • Recibo ${recibo.numeroRecibo}`
-                                          })}
-                                          className="min-h-[38px] px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                                          title="Ver capture bancario"
-                                        >
-                                          <Eye className="w-3.5 h-3.5 text-emerald-600" />
-                                          <span>Capture</span>
-                                        </button>
-                                      )}
+                <div className="mt-4 pt-3 border-t border-slate-200 flex flex-wrap sm:flex-nowrap items-center gap-2">
+                  {(recibo.comprobanteBase64 || recibo.comprobanteUrl) && (
+                    <button
+                      onClick={() => setPreviewCapture({
+                        url: recibo.comprobanteBase64 || recibo.comprobanteUrl || '',
+                        title: `Capture de Pago • Recibo ${recibo.numeroRecibo}`
+                      })}
+                      className="min-h-[38px] px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                      title="Ver capture bancario"
+                    >
+                      <Eye className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Capture</span>
+                    </button>
+                  )}
 
-                                      <button
-                                        onClick={() => handleDescargar(recibo)}
-                                        disabled={downloadingId === recibo.id}
-                                        className="flex-1 min-h-[38px] py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md shadow-blue-600/20 disabled:opacity-50 active:scale-95"
-                                      >
-                                        <Download className="w-4 h-4 shrink-0" />
-                                        <span>{downloadingId === recibo.id ? 'Descargando...' : 'Descargar PDF'}</span>
-                                      </button>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                            <PaginationBar
-                              totalItems={recibosPagination.totalItems}
-                              currentPage={recibosPagination.page}
-                              pageSize={recibosPagination.pageSize}
-                              onPageChange={recibosPagination.setPage}
-                              onPageSizeChange={recibosPagination.setPageSize}
-                              itemLabel="recibos"
-                              pageSizeOptions={[6, 12, 24, 48]}
-                            />
-                          </div>
+                  <button
+                    onClick={() => handleDescargar(recibo)}
+                    disabled={downloadingId === recibo.id}
+                    className="flex-1 min-h-[38px] py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md shadow-blue-600/20 disabled:opacity-50 active:scale-95"
+                  >
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span>{downloadingId === recibo.id ? 'Descargando...' : 'Descargar PDF'}</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <PaginationBar
+          totalItems={recibosPagination.totalItems}
+          currentPage={recibosPagination.page}
+          pageSize={recibosPagination.pageSize}
+          onPageChange={recibosPagination.setPage}
+          onPageSizeChange={recibosPagination.setPageSize}
+          itemLabel="recibos"
+          pageSizeOptions={[6, 12, 24, 48]}
+        />
+      </div>
 
-                          {/* Modal de Previsualización de Capture */}
-                          {previewCapture && (
-                            <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200">
-                              <div className="bg-white border border-blue-200 rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl shadow-blue-950/25 flex flex-col max-h-[90vh]">
-                                <div className="p-4 px-6 border-b border-blue-800/60 flex items-center justify-between text-white bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8]">
-                                  <div className="flex items-center gap-2">
-                                    <ImageIcon className="w-5 h-5 text-sky-200" />
-                                    <h3 className="font-extrabold text-sm sm:text-base truncate text-white">{previewCapture.title}</h3>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPreviewCapture(null)}
-                                    className="p-1.5 bg-white/15 hover:bg-white/25 border border-white/25 rounded-xl text-white transition-colors cursor-pointer"
-                                  >
-                                    <X className="w-5 h-5" />
-                                  </button>
-                                </div>
-                                <div className="p-4 overflow-y-auto flex items-center justify-center bg-slate-50 min-h-[250px]">
-                                  <img
-                                    src={previewCapture.url}
-                                    alt="Capture de pago bancario"
-                                    className="max-w-full max-h-[70vh] object-contain rounded-2xl border border-slate-200 shadow-md"
-                                  />
-                                </div>
-                                <div className="p-3 px-6 border-t border-slate-200 flex justify-end gap-3 bg-slate-50">
-                                  <a
-                                    href={previewCapture.url}
-                                    download="Comprobante_Pago_Nomina.png"
-                                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all shadow-sm cursor-pointer"
-                                  >
-                                    <Download className="w-4 h-4" /> Descargar Imagen
-                                  </a>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPreviewCapture(null)}
-                                    className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-                                  >
-                                    Cerrar
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          )}
+      {/* Modal de Previsualización de Capture */}
+      {previewCapture && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="bg-white border border-blue-200 rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl shadow-blue-950/25 flex flex-col max-h-[90vh]">
+            <div className="p-4 px-6 border-b border-blue-800/60 flex items-center justify-between text-white bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8]">
+              <div className="flex items-center gap-2">
+                <ImageIcon className="w-5 h-5 text-sky-200" />
+                <h3 className="font-extrabold text-sm sm:text-base truncate text-white">{previewCapture.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewCapture(null)}
+                className="p-1.5 bg-white/15 hover:bg-white/25 border border-white/25 rounded-xl text-white transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col items-center bg-slate-50 min-h-[250px]">
+              <img
+                src={previewCapture.url}
+                alt="Capture de pago bancario"
+                className="my-auto max-w-full max-h-[70vh] object-contain rounded-2xl border border-slate-200 shadow-md"
+              />
+            </div>
+            <div className="p-3 px-6 border-t border-slate-200 flex justify-end gap-3 bg-slate-50 shrink-0">
+              <a
+                href={previewCapture.url}
+                download="Comprobante_Pago_Nomina.jpg"
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all shadow-sm cursor-pointer"
+              >
+                <Download className="w-4 h-4" /> Descargar Imagen
+              </a>
+              <button
+                type="button"
+                onClick={() => setPreviewCapture(null)}
+                className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
-                          {/* Modal de Alerta */}
-                          <SystemAlertModal
-                            isOpen={systemAlert.isOpen}
-                            type={systemAlert.type}
-                            title={systemAlert.title}
-                            message={systemAlert.message}
-                            onClose={() => setSystemAlert(prev => ({ ...prev, isOpen: false }))}
-                          />
-                        </div>
-                        );
+      {/* Modal de Alerta */}
+      <SystemAlertModal
+        isOpen={systemAlert.isOpen}
+        type={systemAlert.type}
+        title={systemAlert.title}
+        message={systemAlert.message}
+        onClose={() => setSystemAlert(prev => ({ ...prev, isOpen: false }))}
+      />
+    </div>
+  );
 }

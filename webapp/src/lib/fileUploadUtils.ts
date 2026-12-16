@@ -226,3 +226,46 @@ export async function ensureAttachedFilesUploaded(
 
   return { updatedFiles, failed };
 }
+
+/**
+ * Calcula un hash SHA-256 hexadecimal a partir del contenido binario de un Data URL (o texto).
+ * Sirve para detectar comprobantes bancarios duplicados entre distintos recibos de nómina.
+ */
+export async function computeDataUrlSha256(dataUrl: string): Promise<string> {
+  const raw = String(dataUrl || '').trim();
+  if (!raw) return '';
+  const commaIdx = raw.indexOf(',');
+  const b64 = commaIdx >= 0 ? raw.slice(commaIdx + 1) : raw;
+
+  let bytes: Uint8Array;
+  try {
+    const bin = atob(b64);
+    bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+  } catch {
+    bytes = new TextEncoder().encode(raw);
+  }
+
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle?.digest) {
+      const digest = await crypto.subtle.digest('SHA-256', bytes as BufferSource);
+      return Array.from(new Uint8Array(digest))
+        .map(b => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    // fallback determinista si Web Crypto no está disponible
+  }
+
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < bytes.length; i++) {
+    h1 ^= bytes[i];
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= bytes[i] + ((i * 31) & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `fnv_${bytes.length}_${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
