@@ -311,7 +311,11 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
   doc.setTextColor(70, 70, 70);
-  const tasaTxt = recibo.tasaCambio ? `Tasa BCV: ${recibo.tasaCambio.toFixed(2)} Bs./$` : 'Tasa Oficial BCV';
+  const tasaNum = Number(recibo.tasaCambio) || 0;
+  const tasaStr = tasaNum > 0
+    ? (Math.abs(tasaNum * 100 - Math.round(tasaNum * 100)) >= 1e-6 ? tasaNum.toFixed(4) : tasaNum.toFixed(2))
+    : '';
+  const tasaTxt = tasaStr ? `Tasa BCV: ${tasaStr} Bs./$` : 'Tasa Oficial BCV';
   doc.text(tasaTxt, rightStartX + 4.5, netY + 11);
 
   doc.setFont('helvetica', 'bold');
