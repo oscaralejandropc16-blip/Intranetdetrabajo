@@ -95,14 +95,14 @@ export default function BadgeLapsoProcesal({ control, onOpenConfig, compact = fa
       className={`group relative flex flex-col gap-1.5 p-3 rounded-xl border ${style.wrapper} transition-all cursor-pointer shadow-2xs hover:shadow-xs`}
       title="Clic para ver o gestionar el cómputo de días y calendario"
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          {style.icon}
-          <span className="text-xs font-extrabold text-slate-900 truncate max-w-[160px]">
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          <span className="shrink-0">{style.icon}</span>
+          <span className="text-xs font-extrabold text-slate-900 truncate">
             {control.etapaActualNombre}
           </span>
         </div>
-        <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md ${style.badge}`}>
+        <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md shrink-0 whitespace-nowrap ${style.badge}`}>
           {diasRestantes === 0 ? 'Concluido' : `${diasRestantes} días`}
         </span>
       </div>
@@ -121,7 +121,7 @@ export default function BadgeLapsoProcesal({ control, onOpenConfig, compact = fa
         />
       </div>
 
-      <div className="flex items-center justify-between text-[10px] text-slate-500 font-medium">
+      <div className="flex items-center justify-between flex-wrap gap-1.5 text-[10px] text-slate-500 font-medium">
         <span>{diasConsumidos}/{diasTotales} días hábiles</span>
         {diasSinDespachoCount > 0 ? (
           <span className="text-indigo-700 font-semibold flex items-center gap-1">

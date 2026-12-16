@@ -1500,7 +1500,7 @@ export default function AdminDashboard() {
         {
           id: 'bitacoras',
           label: 'Revisión de Equipo',
-          shortLabel: 'Bitácoras',
+          shortLabel: 'Revisión',
           icon: <FileText className="w-5 h-5 text-blue-300" />,
           badge: pendingReview > 0 ? pendingReview : undefined,
           badgeColor: 'blue',

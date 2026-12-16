@@ -14,6 +14,7 @@ import {
   saveStoredSeguimientos
 } from './mockExpedientesData';
 import api, { submitToServer } from '../../lib/api';
+import { syncGlobalModalScrollLock } from '../../lib/modalScrollLock';
 import DetalleExpedienteModal from './DetalleExpedienteModal';
 import PlanificacionSemanal from './PlanificacionSemanal';
 import BadgeLapsoProcesal from './BadgeLapsoProcesal';
@@ -153,6 +154,11 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState<boolean>(false);
   const [confirmDeleteExp, setConfirmDeleteExp] = useState<ExpedienteJudicial | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    syncGlobalModalScrollLock();
+    return () => { syncGlobalModalScrollLock(); };
+  }, [showNuevoExpedienteModal, confirmDeleteExp]);
 
   // Campos para Nuevo Expediente
   const [numExp, setNumExp] = useState('');
@@ -617,40 +623,40 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 min-w-0 max-w-full">
 
       {/* Cabecera Principal del Módulo */}
-      <div className="bg-white border border-blue-200 p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-md shadow-blue-950/8 space-y-3.5">
-        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
+      <div className="bg-white border border-blue-200 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl shadow-md shadow-blue-950/8 space-y-3.5 min-w-0">
+        <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3 min-w-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#172554] to-[#1d4ed8] flex items-center justify-center text-white shadow-md shadow-blue-900/20 flex-shrink-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-[#172554] to-[#1d4ed8] flex items-center justify-center text-white shadow-md shadow-blue-900/20 flex-shrink-0">
               <Scale className="w-5 h-5" />
             </div>
-            <div className="min-w-0">
-              <h2 className="text-base sm:text-xl font-extrabold text-slate-900 tracking-tight truncate">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-base sm:text-xl font-extrabold text-slate-900 tracking-tight leading-snug break-words">
                 Gestión de Expedientes Judiciales
               </h2>
-              <p className="text-xs text-slate-500 truncate">
+              <p className="text-[11px] sm:text-xs text-slate-500 leading-snug">
                 Control de causas, historial de actuaciones y agenda de audiencias
               </p>
             </div>
           </div>
 
           {/* Navegación por pestañas de alto nivel */}
-          <div className="flex flex-wrap items-center bg-blue-100/90 p-1 rounded-xl border border-blue-200 w-full lg:w-auto flex-shrink-0 gap-1">
+          <div className={`grid ${isJefe ? 'grid-cols-2' : 'grid-cols-2'} sm:flex sm:flex-wrap items-center bg-blue-100/90 p-1 rounded-xl border border-blue-200 w-full lg:w-auto flex-shrink-0 gap-1`}>
             <button
               onClick={() => {
                 setActiveTab('expedientes');
                 setShowDuplicatesOnly(false);
               }}
-              className={`flex-1 lg:flex-none px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'expedientes' && !showDuplicatesOnly
+              className={`min-w-0 sm:flex-none px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'expedientes' && !showDuplicatesOnly
                   ? 'bg-[#1e3a8a] text-white shadow-sm font-bold'
                   : 'text-slate-700 hover:text-[#1e3a8a] hover:bg-white/75'
                 }`}
             >
-              <FolderSearch className="w-3.5 h-3.5" />
-              <span>Expedientes</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold ${activeTab === 'expedientes' && !showDuplicatesOnly
+              <FolderSearch className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Expedientes</span>
+              <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold shrink-0 ${activeTab === 'expedientes' && !showDuplicatesOnly
                   ? 'bg-blue-700/60 text-white'
                   : 'bg-slate-200 text-slate-700'
                 }`}>
@@ -669,7 +675,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                     setShowDuplicatesOnly(prev => !prev);
                   }
                 }}
-                className={`flex-1 lg:flex-none px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${showDuplicatesOnly
+                className={`min-w-0 sm:flex-none px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${showDuplicatesOnly
                     ? 'bg-rose-600 text-white shadow-xs font-bold ring-1 ring-rose-500'
                     : duplicatesAnalysis.totalDuplicates > 0
                       ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
@@ -677,8 +683,8 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                   }`}
                 title="Detector de expedientes repetidos o duplicados (Exclusivo Jefatura)"
               >
-                <AlertTriangle className={`w-3.5 h-3.5 ${duplicatesAnalysis.totalDuplicates > 0 ? 'text-rose-600' : 'text-slate-500'}`} />
-                <span>
+                <AlertTriangle className={`w-3.5 h-3.5 shrink-0 ${duplicatesAnalysis.totalDuplicates > 0 ? 'text-rose-600' : 'text-slate-500'}`} />
+                <span className="truncate">
                   {duplicatesAnalysis.totalDuplicates > 0
                     ? `Repetidos (${duplicatesAnalysis.totalDuplicates})`
                     : 'Sin Repetidos'}
@@ -691,40 +697,40 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                 setActiveTab('planificacion');
                 setShowDuplicatesOnly(false);
               }}
-              className={`flex-1 lg:flex-none px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'planificacion'
+              className={`${isJefe ? 'col-span-2 sm:col-auto' : ''} min-w-0 sm:flex-none px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'planificacion'
                   ? 'bg-blue-600 text-white shadow-xs font-bold'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                 }`}
             >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Agenda & Audiencias</span>
+              <Calendar className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Agenda &amp; Audiencias</span>
             </button>
           </div>
         </div>
 
         {/* Buscador inteligente si estamos en vista de Expedientes */}
         {activeTab === 'expedientes' && (
-          <div className="bg-[#eef4ff] border border-blue-200 p-3 sm:p-3.5 rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
-            <div className="lg:col-span-4 sm:col-span-2 relative">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
+          <div className="bg-[#eef4ff] border border-blue-200 p-3 sm:p-3.5 rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 min-w-0">
+            <div className="lg:col-span-4 sm:col-span-2 relative min-w-0">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4 pointer-events-none" />
               <input
                 type="text"
                 placeholder="Buscar por N° expediente, partes, tribunal..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-10 pr-16 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 text-xs sm:text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all shadow-2xs"
+                className="w-full pl-10 pr-16 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all shadow-2xs"
               />
               {searchTerm && (
                 <button
                   onClick={() => setSearchTerm('')}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-semibold"
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-semibold cursor-pointer"
                 >
                   Limpiar
                 </button>
               )}
             </div>
 
-            <div className="lg:col-span-2 sm:col-span-1">
+            <div className="lg:col-span-2 sm:col-span-1 min-w-0">
               <select
                 value={juzgadoFilter}
                 onChange={(e) => setJuzgadoFilter(e.target.value)}
@@ -740,7 +746,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
               </select>
             </div>
 
-            <div className="lg:col-span-2 sm:col-span-1">
+            <div className="lg:col-span-2 sm:col-span-1 min-w-0">
               <select
                 value={estatusFilter}
                 onChange={(e) => setEstatusFilter(e.target.value)}
@@ -756,7 +762,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
               </select>
             </div>
 
-            <div className="lg:col-span-2 sm:col-span-1">
+            <div className="lg:col-span-2 sm:col-span-1 min-w-0">
               <select
                 value={lapsoFilter}
                 onChange={(e) => setLapsoFilter(e.target.value)}
@@ -772,21 +778,21 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
               </select>
             </div>
 
-            <div className="lg:col-span-2 sm:col-span-1 flex gap-2">
+            <div className="lg:col-span-2 sm:col-span-1 flex gap-2 min-w-0">
               <button
                 onClick={handleDownloadPdf}
                 title="Generar PDF Imprimible idéntico al reporte de Word"
-                className="flex-1 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+                className="flex-1 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap"
               >
-                <Download className="w-3.5 h-3.5 text-slate-600" />
-                <span className="hidden sm:inline">PDF</span>
+                <Download className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                <span>PDF</span>
               </button>
 
               <button
                 onClick={() => setShowNuevoExpedienteModal(true)}
-                className="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all shadow-sm cursor-pointer whitespace-nowrap"
+                className="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all shadow-sm cursor-pointer whitespace-nowrap"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4 shrink-0" />
                 <span>Nuevo</span>
               </button>
             </div>
@@ -883,36 +889,36 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                   <div
                     key={exp.id}
                     onClick={() => setSelectedExpediente(exp)}
-                    className={`bg-white p-5 rounded-2xl transition-all duration-200 shadow-sm shadow-blue-950/5 hover:shadow-md group cursor-pointer space-y-4 border ${dupInfo
+                    className={`bg-white p-3.5 sm:p-5 rounded-2xl transition-all duration-200 shadow-sm shadow-blue-950/5 hover:shadow-md group cursor-pointer space-y-3.5 sm:space-y-4 border min-w-0 overflow-hidden ${dupInfo
                         ? 'border-rose-300 hover:border-rose-400 bg-rose-50/20'
                         : 'border-blue-200 hover:border-blue-400'
                       }`}
                   >
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-3">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="bg-blue-50 text-blue-700 font-extrabold text-xs px-3 py-1 rounded-lg border border-blue-200/80 tracking-wider shadow-2xs">
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5 sm:gap-3 border-b border-slate-100 pb-3 min-w-0">
+                      <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0 w-full sm:w-auto">
+                        <span className="bg-blue-50 text-blue-700 font-extrabold text-[11px] sm:text-xs px-2.5 sm:px-3 py-1 rounded-lg border border-blue-200/80 tracking-wider shadow-2xs max-w-full break-all">
                           EXP #{exp.numeroExpediente}
                         </span>
-                        <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-600">
+                        <span className="text-[11px] sm:text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-600 max-w-full truncate">
                           Ref: {correlativoBadge}
                         </span>
-                        <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-600">
+                        <span className="text-[11px] sm:text-xs font-semibold px-2 sm:px-2.5 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-600 max-w-full break-words">
                           {exp.juzgado}
                         </span>
-                        <span className="text-xs font-medium text-slate-500">
+                        <span className="text-[11px] sm:text-xs font-medium text-slate-500">
                           Sede: {exp.sede}
                         </span>
                         {dupInfo && (
-                          <span className="text-xs font-black px-2.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1 shadow-2xs">
-                            <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+                          <span className="text-[11px] sm:text-xs font-black px-2 sm:px-2.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1 shadow-2xs">
+                            <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                             DUPLICADO
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 flex-wrap max-w-full">
                         {/* Nota: Se eliminó el BadgeLapsoProcesal duplicado de la cabecera */}
-                        <span className={`text-xs font-bold px-3 py-1 rounded-full border ${getStatusBadgeStyle(exp.estatusActual)}`}>
+                        <span className={`text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full border max-w-full break-words ${getStatusBadgeStyle(exp.estatusActual)}`}>
                           {exp.estatusActual}
                         </span>
                       </div>
@@ -920,31 +926,32 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
 
                     {/* Alerta visible en la tarjeta si tiene duplicado */}
                     {dupInfo && (
-                      <div className="bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-rose-800">
-                        <div className="flex items-center gap-2 font-bold">
-                          <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0" />
-                          <span>Expediente Repetido / Duplicado: {dupInfo.reason}</span>
+                      <div className="bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-rose-800 min-w-0">
+                        <div className="flex items-start sm:items-center gap-2 font-bold min-w-0">
+                          <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5 sm:mt-0" />
+                          <span className="break-words">Expediente Repetido / Duplicado: {dupInfo.reason}</span>
                         </div>
-                        <span className="text-[11px] text-rose-700 font-mono font-semibold">
+                        <span className="text-[11px] text-rose-700 font-mono font-semibold break-all">
                           Coincide con #{dupInfo.matches.map(m => m.numeroExpediente).join(', ')}
                         </span>
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-stretch md:items-center min-w-0">
                       {/* Partes y Procedimiento */}
-                      <div className="md:col-span-4 space-y-0.5">
+                      <div className="md:col-span-4 space-y-0.5 min-w-0">
                         <p className="text-[10px] text-slate-400 uppercase tracking-wider font-bold">Partes Procesales</p>
-                        <h3 className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition-colors leading-snug">
+                        <h3 className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition-colors leading-snug break-words">
                           {exp.partes}
                         </h3>
-                        <p className="text-xs text-blue-600 font-medium flex items-center gap-1 pt-0.5">
-                          <FileText className="w-3.5 h-3.5" /> {exp.procedimiento}
+                        <p className="text-xs text-blue-600 font-medium flex items-start gap-1 pt-0.5 min-w-0">
+                          <FileText className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span className="break-words min-w-0">{exp.procedimiento}</span>
                         </p>
                       </div>
 
                       {/* Control y Estado del Lapso Procesal */}
-                      <div className="md:col-span-3 flex flex-col justify-center">
+                      <div className="md:col-span-3 flex flex-col justify-center min-w-0">
                         <BadgeLapsoProcesal
                           control={exp.controlProcesal}
                           onOpenConfig={() => setSelectedExpediente(exp)}
@@ -952,22 +959,22 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                       </div>
 
                       {/* Última Actuación Destacada */}
-                      <div className="md:col-span-3 space-y-1.5 bg-slate-50 p-3 rounded-xl border border-slate-200/80">
-                        <div className="flex items-center justify-between text-[11px]">
+                      <div className="md:col-span-3 space-y-1.5 bg-slate-50 p-3 rounded-xl border border-slate-200/80 min-w-0">
+                        <div className="flex items-center justify-between gap-2 text-[11px] flex-wrap">
                           <span className="text-slate-500 font-bold uppercase tracking-wider">Última Actuación</span>
                           <span className="text-blue-600 font-semibold">{ultimaAct?.fecha || exp.ultimaActualizacion}</span>
                         </div>
-                        <p className="text-xs text-slate-700 font-medium line-clamp-2">
+                        <p className="text-xs text-slate-700 font-medium line-clamp-2 break-words">
                           {ultimaAct ? ultimaAct.actuacion : 'Sin actuaciones registradas'}
                         </p>
-                        <div className="text-[11px] text-slate-600 font-semibold pt-1 border-t border-slate-200/80 flex items-center justify-between">
-                          <span className="text-slate-400 font-medium">Registrado por:</span>
-                          <span className="text-slate-800 font-bold">{autorName}</span>
+                        <div className="text-[11px] text-slate-600 font-semibold pt-1 border-t border-slate-200/80 flex items-center justify-between gap-2 flex-wrap min-w-0">
+                          <span className="text-slate-400 font-medium shrink-0">Registrado por:</span>
+                          <span className="text-slate-800 font-bold truncate max-w-full">{autorName}</span>
                         </div>
                       </div>
 
                       {/* Botón Ver Ficha y Eliminar (Solo Jefatura) */}
-                      <div className="md:col-span-2 flex items-center justify-end gap-2 flex-wrap">
+                      <div className="md:col-span-2 flex items-center justify-end gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100 min-w-0">
                         {isJefe && (
                           <button
                             type="button"
@@ -975,13 +982,13 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                               e.stopPropagation();
                               setConfirmDeleteExp(exp);
                             }}
-                            className={`font-bold px-3 py-2 rounded-xl text-xs flex items-center gap-1.5 transition-all cursor-pointer ${dupInfo
+                            className={`font-bold px-3 py-2.5 md:py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0 ${dupInfo
                                 ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs'
-                                : 'p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200'
+                                : 'p-2.5 md:p-2 text-slate-400 hover:text-rose-600 bg-slate-50 md:bg-transparent hover:bg-rose-50 border border-slate-200 md:border-transparent hover:border-rose-200'
                               }`}
                             title={dupInfo ? 'Eliminar este expediente duplicado definitivamente (Solo Jefatura)' : 'Eliminar este expediente del sistema (Solo Jefatura)'}
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-4 h-4 shrink-0" />
                             {dupInfo && <span>Eliminar Duplicado</span>}
                           </button>
                         )}
@@ -990,11 +997,11 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                             e.stopPropagation();
                             setSelectedExpediente(exp);
                           }}
-                          className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold px-3.5 py-2 rounded-xl text-xs transition-all flex items-center gap-1.5 shadow-sm shadow-blue-500/20 cursor-pointer"
+                          className="flex-1 md:flex-none bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold px-3.5 py-2.5 md:py-2 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm shadow-blue-500/20 cursor-pointer whitespace-nowrap"
                         >
-                          <Eye className="w-4 h-4" />
+                          <Eye className="w-4 h-4 shrink-0" />
                           <span>Ficha</span>
-                          <ChevronRight className="w-3.5 h-3.5" />
+                          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                         </button>
                       </div>
                     </div>
@@ -1006,9 +1013,9 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
 
           {/* Barra de Navegación y Paginación */}
           {sortedExpedientes.length > 0 && (
-            <div className="flex flex-col md:flex-row items-center justify-between gap-4 pt-4 pb-2 border-t border-slate-200/80 bg-white p-4 rounded-2xl shadow-xs">
+            <div className="flex flex-col md:flex-row items-center justify-between gap-3 sm:gap-4 pt-3.5 pb-3 border-t border-slate-200/80 bg-white p-3.5 sm:p-4 rounded-2xl shadow-xs min-w-0">
               {/* Selector de cantidad por página y resumen */}
-              <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap justify-center sm:justify-start">
+              <div className="flex items-center gap-2 sm:gap-3 text-xs text-slate-500 flex-wrap justify-center sm:justify-start">
                 <div className="flex items-center gap-1.5">
                   <span>Mostrar:</span>
                   <select
@@ -1026,8 +1033,8 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                     <option value={9999}>Ver todos ({sortedExpedientes.length})</option>
                   </select>
                 </div>
-                <span className="text-slate-300">|</span>
-                <span className="text-slate-600 font-medium">
+                <span className="hidden sm:inline text-slate-300">|</span>
+                <span className="text-slate-600 font-medium text-center">
                   Expedientes <strong className="text-slate-900">{startIndex + 1}</strong> a <strong className="text-slate-900">{Math.min(endIndex, sortedExpedientes.length)}</strong> de <strong className="text-blue-600">{sortedExpedientes.length}</strong>
                 </span>
               </div>
@@ -1139,16 +1146,20 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
 
       {/* Modal Crear Nuevo Expediente */}
       {showNuevoExpedienteModal && createPortal(
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
-          <div className="bg-white border border-blue-200 w-full max-w-lg max-h-[90vh] flex flex-col rounded-3xl shadow-2xl shadow-blue-950/25 overflow-hidden text-slate-900 my-auto animate-in zoom-in-95 duration-200">
-            <div className="shrink-0 bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white p-4 sm:p-5 flex justify-between items-center border-b border-blue-800/60">
-              <h3 className="text-base sm:text-lg font-extrabold text-white flex items-center gap-2.5">
+        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="bg-white border-t sm:border border-blue-200 w-full max-w-lg max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl shadow-2xl shadow-blue-950/25 overflow-hidden text-slate-900 animate-in slide-in-from-bottom sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200 safe-area-pb">
+            <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-[#172554] shrink-0">
+              <div className="w-10 h-1 bg-white/30 rounded-full" />
+            </div>
+            <div className="shrink-0 bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white p-4 sm:p-5 flex justify-between items-center gap-3 border-b border-blue-800/60">
+              <h3 className="text-base sm:text-lg font-extrabold text-white flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
                   <Plus className="w-5 h-5 text-sky-200" />
                 </div>
-                Registrar Nuevo Expediente
+                <span className="truncate">Registrar Nuevo Expediente</span>
               </h3>
               <button
+                type="button"
                 onClick={() => setShowNuevoExpedienteModal(false)}
                 className="text-white bg-white/15 hover:bg-white/25 border border-white/25 p-1.5 rounded-xl transition-colors cursor-pointer shrink-0"
               >
@@ -1156,7 +1167,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
               </button>
             </div>
 
-            <form onSubmit={handleCreateExpediente} className="p-4 sm:p-6 pb-0 space-y-4 overflow-y-auto flex-1 min-h-0">
+            <form onSubmit={handleCreateExpediente} className="p-4 sm:p-6 pb-0 space-y-4 overflow-y-auto overscroll-contain flex-1 min-h-0">
               <div>
                 <label className="text-xs text-slate-600 font-bold uppercase block mb-1">
                   N° de Expediente *
@@ -1212,7 +1223,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-slate-600 font-bold uppercase block mb-1">
                     Estatus Inicial
@@ -1260,9 +1271,9 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
       )}
 
       {/* Modal de Confirmación de Eliminación Definitiva (Jefatura) */}
-      {confirmDeleteExp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/35 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="bg-white/98 border border-rose-200 w-full max-w-md p-6 sm:p-7 rounded-3xl shadow-2xl shadow-blue-950/15 space-y-4 text-slate-900">
+      {confirmDeleteExp && createPortal(
+        <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/45 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="bg-white/98 border-t sm:border border-rose-200 w-full max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain p-5 sm:p-7 rounded-t-3xl sm:rounded-3xl shadow-2xl shadow-blue-950/15 space-y-4 text-slate-900 safe-area-pb">
             <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto border border-rose-200 shadow-2xs">
               <Trash2 className="w-6 h-6" />
             </div>
@@ -1274,18 +1285,18 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
               </p>
             </div>
 
-            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2 text-xs">
-              <div className="flex justify-between items-center">
-                <span className="text-slate-500 font-semibold">N° Expediente:</span>
-                <span className="text-blue-600 font-black">#{confirmDeleteExp.numeroExpediente}</span>
+            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2 text-xs min-w-0">
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-slate-500 font-semibold shrink-0">N° Expediente:</span>
+                <span className="text-blue-600 font-black break-all text-right">#{confirmDeleteExp.numeroExpediente}</span>
               </div>
-              <div className="flex justify-between items-start gap-2">
+              <div className="flex justify-between items-start gap-2 min-w-0">
                 <span className="text-slate-500 font-semibold flex-shrink-0">Partes Procesales:</span>
-                <span className="text-slate-900 font-medium text-right truncate max-w-[220px]">{confirmDeleteExp.partes}</span>
+                <span className="text-slate-900 font-medium text-right break-words min-w-0">{confirmDeleteExp.partes}</span>
               </div>
-              <div className="flex justify-between items-start gap-2">
+              <div className="flex justify-between items-start gap-2 min-w-0">
                 <span className="text-slate-500 font-semibold flex-shrink-0">Tribunal / Sede:</span>
-                <span className="text-slate-700 text-right truncate max-w-[220px]">{confirmDeleteExp.juzgado} ({confirmDeleteExp.sede})</span>
+                <span className="text-slate-700 text-right break-words min-w-0">{confirmDeleteExp.juzgado} ({confirmDeleteExp.sede})</span>
               </div>
               {(() => {
                 const dup = duplicatesAnalysis.duplicatesMap.get(confirmDeleteExp.id) ||
@@ -1301,7 +1312,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
               })()}
             </div>
 
-            <div className="flex gap-2.5 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => setConfirmDeleteExp(null)}
@@ -1325,13 +1336,14 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Notificación Toast de Éxito */}
       {actionFeedback && (
-        <div className="fixed bottom-6 right-6 z-50 bg-emerald-600 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-bold animate-in slide-in-from-bottom-5">
-          <CheckCircle2 className="w-4 h-4" />
+        <div className="fixed bottom-20 sm:bottom-6 left-4 right-4 sm:left-auto sm:right-6 z-50 bg-emerald-600 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-bold animate-in slide-in-from-bottom-5">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{actionFeedback}</span>
         </div>
       )}

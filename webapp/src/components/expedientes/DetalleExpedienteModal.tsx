@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X, Calendar, Clock, User, Building, FileText, Plus, CheckCircle2, History, Send, BadgeCheck, Trash2 } from 'lucide-react';
 import type { ExpedienteJudicial, ActuacionHistorial } from '../../types/expedientes';
 import { sortHistoryDesc } from '../../lib/supabaseAdapter';
+import { syncGlobalModalScrollLock } from '../../lib/modalScrollLock';
 import SystemAlertModal from '../common/SystemAlertModal';
 import PaginationBar, { usePagination } from '../common/PaginationBar';
 import CalendarioLapsosProcesales from './CalendarioLapsosProcesales';
@@ -33,6 +34,11 @@ export default function DetalleExpedienteModal({
     [expediente.actuaciones]
   );
   const actuacionesPagination = usePagination(sortedActuaciones, 5);
+
+  useEffect(() => {
+    syncGlobalModalScrollLock();
+    return () => { syncGlobalModalScrollLock(); };
+  }, [confirmDeleteOpen]);
 
   const handleAddActuacion = (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,43 +88,44 @@ export default function DetalleExpedienteModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="bg-white border-t sm:border border-blue-200 w-full max-w-4xl max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-3xl shadow-2xl shadow-blue-950/25 overflow-hidden relative animate-in slide-in-from-bottom sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200 safe-area-pb text-slate-900">
+      <div className="bg-white border-t sm:border border-blue-200 w-full max-w-4xl max-h-[93dvh] sm:max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-3xl shadow-2xl shadow-blue-950/25 overflow-hidden relative animate-in slide-in-from-bottom sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200 safe-area-pb text-slate-900">
         {/* Drag handle móvil */}
-        <div className="sm:hidden flex justify-center pt-3 pb-1 bg-[#172554]">
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-[#172554] shrink-0">
           <div className="w-10 h-1 bg-white/30 rounded-full" />
         </div>
 
         {/* Cabecera del Modal */}
-        <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white p-4 sm:p-5 border-b border-blue-800/60 flex justify-between items-start">
-          <div className="space-y-1.5 pr-6">
+        <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white p-4 sm:p-5 border-b border-blue-800/60 flex justify-between items-start gap-2.5 shrink-0">
+          <div className="space-y-1.5 min-w-0 flex-1">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="bg-white text-[#1e3a8a] font-extrabold text-[11px] px-2.5 py-0.5 rounded-md border border-blue-200 tracking-wider shadow-2xs">
+              <span className="bg-white text-[#1e3a8a] font-extrabold text-[11px] px-2.5 py-0.5 rounded-md border border-blue-200 tracking-wider shadow-2xs max-w-full break-all">
                 EXPEDIENTE #{expediente.numeroExpediente}
               </span>
               <span className="text-sky-100 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-white/15 border border-white/25">
                 Sede {expediente.sede}
               </span>
-              <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${getStatusBadgeStyle(expediente.estatusActual)}`}>
+              <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border max-w-full break-words ${getStatusBadgeStyle(expediente.estatusActual)}`}>
                 {expediente.estatusActual}
               </span>
             </div>
-            <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">
+            <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight break-words leading-snug">
               {expediente.partes}
             </h2>
-            <p className="text-xs text-blue-100/85 flex items-center gap-2 flex-wrap">
-              <span className="flex items-center gap-1 text-white font-medium">
-                <Building className="w-3.5 h-3.5 text-sky-300" /> {expediente.juzgado}
+            <p className="text-xs text-blue-100/85 flex items-center gap-x-2 gap-y-1 flex-wrap">
+              <span className="flex items-center gap-1 text-white font-medium break-words">
+                <Building className="w-3.5 h-3.5 text-sky-300 shrink-0" /> {expediente.juzgado}
               </span>
-              <span className="text-white/40">•</span>
-              <span className="flex items-center gap-1 text-sky-200 font-medium">
-                <FileText className="w-3.5 h-3.5" /> {expediente.procedimiento}
+              <span className="text-white/40 hidden sm:inline">•</span>
+              <span className="flex items-center gap-1 text-sky-200 font-medium break-words">
+                <FileText className="w-3.5 h-3.5 shrink-0" /> {expediente.procedimiento}
               </span>
             </p>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="text-white bg-white/15 hover:bg-white/25 border border-white/25 p-1.5 rounded-xl transition-colors cursor-pointer"
+            className="text-white bg-white/15 hover:bg-white/25 border border-white/25 p-1.5 rounded-xl transition-colors cursor-pointer shrink-0"
             title="Cerrar modal"
           >
             <X className="w-4 h-4" />
@@ -126,10 +133,10 @@ export default function DetalleExpedienteModal({
         </div>
 
         {/* Cuerpo con Scroll */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-6 space-y-4 sm:space-y-5 min-w-0">
 
           {/* Tarjeta de Resumen Rápido */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 min-w-0">
             <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200/80 p-2.5 sm:p-3 rounded-xl shadow-2xs">
               <div className="w-8 h-8 rounded-lg bg-blue-100 border border-blue-200/60 flex items-center justify-center text-blue-600 flex-shrink-0">
                 <User className="w-4 h-4" />
@@ -174,9 +181,8 @@ export default function DetalleExpedienteModal({
               <Calendar className="w-3.5 h-3.5 shrink-0" />
               <span><span className="hidden sm:inline">Calendario & </span>Lapsos Procesales</span>
               {expediente.controlProcesal?.etapaActualNombre && (
-                <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold max-w-[120px] truncate ${
-                  tabActiva === 'lapsos' ? 'bg-blue-700/70 text-white' : 'bg-slate-200 text-slate-700'
-                }`}>
+                <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold max-w-[120px] truncate ${tabActiva === 'lapsos' ? 'bg-blue-700/70 text-white' : 'bg-slate-200 text-slate-700'
+                  }`}>
                   {expediente.controlProcesal.etapaActualNombre}
                 </span>
               )}
@@ -192,9 +198,8 @@ export default function DetalleExpedienteModal({
             >
               <History className="w-3.5 h-3.5 shrink-0" />
               <span><span className="hidden sm:inline">Historial de </span>Actuaciones</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold ${
-                tabActiva === 'actuaciones' ? 'bg-blue-700/70 text-white' : 'bg-slate-200 text-slate-700'
-              }`}>
+              <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold ${tabActiva === 'actuaciones' ? 'bg-blue-700/70 text-white' : 'bg-slate-200 text-slate-700'
+                }`}>
                 {expediente.actuaciones?.length || 0}
               </span>
             </button>
@@ -213,7 +218,7 @@ export default function DetalleExpedienteModal({
           {tabActiva === 'actuaciones' && (
             <div className="space-y-6">
               {/* Formulario: Registrar Nueva Actuación / Novedad */}
-              <div className="bg-slate-50 border border-slate-200/90 p-5 rounded-2xl space-y-4 shadow-2xs">
+              <div className="bg-slate-50 border border-slate-200/90 p-3.5 sm:p-5 rounded-2xl space-y-4 shadow-2xs">
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center">
                     <Plus className="w-4 h-4" />
@@ -277,9 +282,9 @@ export default function DetalleExpedienteModal({
                     <button
                       type="submit"
                       disabled={isSubmitting || !nuevaActuacion.trim()}
-                      className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 text-white font-bold px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm cursor-pointer"
+                      className="w-full sm:w-auto justify-center bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 text-white font-bold px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm cursor-pointer"
                     >
-                      <Send className="w-4 h-4" />
+                      <Send className="w-4 h-4 shrink-0" />
                       {isSubmitting ? 'Guardando...' : 'Guardar Actuación'}
                     </button>
                   </div>
@@ -287,10 +292,10 @@ export default function DetalleExpedienteModal({
               </div>
 
               {/* Historial / Línea de Tiempo de Actuaciones */}
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
+              <div className="space-y-4 min-w-0">
+                <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center gap-2">
-                    <History className="w-5 h-5 text-blue-600" />
+                    <History className="w-5 h-5 text-blue-600 shrink-0" />
                     <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
                       Historial de Actuaciones ({expediente.actuaciones.length})
                     </h3>
@@ -304,39 +309,39 @@ export default function DetalleExpedienteModal({
                   </div>
                 ) : (
                   <>
-                    <div className="relative border-l-2 border-slate-200 ml-4 pl-6 space-y-5">
+                    <div className="relative border-l-2 border-slate-200 ml-2 sm:ml-4 pl-4 sm:pl-6 space-y-4 sm:space-y-5">
                       {actuacionesPagination.paginatedItems.map((act) => (
-                        <div key={act.id} className="relative group">
+                        <div key={act.id} className="relative group min-w-0">
                           {/* Punto del Timeline */}
-                          <div className="absolute -left-[31px] top-2 w-4 h-4 rounded-full bg-white border-2 border-blue-600 group-hover:bg-blue-600 transition-colors shadow-2xs"></div>
+                          <div className="absolute -left-[23px] sm:-left-[31px] top-2.5 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-white border-2 border-blue-600 group-hover:bg-blue-600 transition-colors shadow-2xs"></div>
 
-                          <div className="bg-white border border-slate-200/90 p-4 rounded-2xl space-y-2 hover:border-blue-400/60 transition-all shadow-2xs">
-                            <div className="flex items-center justify-between flex-wrap gap-2">
-                              <div className="flex items-center gap-2 text-xs text-slate-500">
+                          <div className="bg-white border border-slate-200/90 p-3 sm:p-4 rounded-2xl space-y-2 hover:border-blue-400/60 transition-all shadow-2xs min-w-0">
+                            <div className="flex items-center justify-between flex-wrap gap-2 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500 min-w-0">
                                 <span className="font-bold text-blue-600 flex items-center gap-1">
-                                  <Calendar className="w-3.5 h-3.5" /> {act.fecha}
+                                  <Calendar className="w-3.5 h-3.5 shrink-0" /> {act.fecha}
                                 </span>
                                 {act.hora && (
                                   <span className="flex items-center gap-1 text-slate-500 font-medium">
-                                    <Clock className="w-3.5 h-3.5" /> {act.hora}
+                                    <Clock className="w-3.5 h-3.5 shrink-0" /> {act.hora}
                                   </span>
                                 )}
                                 {act.registradoPor && (
-                                  <span className="text-slate-400">| Por: <strong className="text-slate-700">{act.registradoPor}</strong></span>
+                                  <span className="text-slate-400 break-words">| Por: <strong className="text-slate-700">{act.registradoPor}</strong></span>
                                 )}
                               </div>
 
-                              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
+                              <span className="text-[11px] sm:text-xs font-semibold px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 max-w-full break-words">
                                 Resultante: {act.estatusResultante}
                               </span>
                             </div>
 
-                            <p className="text-sm font-semibold text-slate-900 leading-relaxed">
+                            <p className="text-xs sm:text-sm font-semibold text-slate-900 leading-relaxed break-words">
                               {act.actuacion}
                             </p>
 
                             {act.observaciones && (
-                              <p className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200 italic">
+                              <p className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200 italic break-words">
                                 "{act.observaciones}"
                               </p>
                             )}
@@ -361,20 +366,21 @@ export default function DetalleExpedienteModal({
         </div>
 
         {/* Pie del Modal */}
-        <div className="bg-white p-3.5 border-t border-slate-100 flex items-center justify-between gap-3">
+        <div className="bg-white p-3.5 sm:px-5 border-t border-slate-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5 shrink-0">
           {onDeleteExpediente ? (
             <button
               type="button"
               onClick={() => setConfirmDeleteOpen(true)}
-              className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold px-3 py-1.5 rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              className="w-full sm:w-auto justify-center bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold px-3 py-2 sm:py-1.5 rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
             >
-              <Trash2 className="w-3.5 h-3.5" /> Eliminar Expediente
+              <Trash2 className="w-3.5 h-3.5 shrink-0" /> Eliminar Expediente
             </button>
-          ) : <div />}
+          ) : <div className="hidden sm:block" />}
 
           <button
+            type="button"
             onClick={onClose}
-            className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold px-4 py-1.5 rounded-xl text-xs transition-all cursor-pointer shadow-sm shadow-blue-500/20"
+            className="w-full sm:w-auto justify-center bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold px-4 py-2.5 sm:py-1.5 rounded-xl text-xs transition-all flex items-center cursor-pointer shadow-sm shadow-blue-500/20"
           >
             Cerrar Ficha
           </button>

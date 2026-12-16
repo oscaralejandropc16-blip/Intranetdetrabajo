@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { syncGlobalModalScrollLock } from '../../lib/modalScrollLock';
 import {
   Calendar as CalendarIcon,
   CheckCircle2,
@@ -65,6 +66,11 @@ export default function CalendarioLapsosProcesales({
   const [diaSeleccionadoModal, setDiaSeleccionadoModal] = useState<string | null>(null);
   const [motivoSinDespacho, setMotivoSinDespacho] = useState(MOTIVOS_SIN_DESPACHO_COMUNES[0]);
   const [feedbackMensaje, setFeedbackMensaje] = useState<string | null>(null);
+
+  useEffect(() => {
+    syncGlobalModalScrollLock();
+    return () => { syncGlobalModalScrollLock(); };
+  }, [modalConfigAbierto, diaSeleccionadoModal]);
 
   const control: ControlProcesalExpediente = useMemo(() => {
     if (expediente.controlProcesal && expediente.controlProcesal.etapaActualNombre) {
@@ -236,7 +242,7 @@ export default function CalendarioLapsosProcesales({
   const fechaVencimiento = computo.fechaEstimadaVencimiento;
 
   return (
-    <div className="bg-slate-50/60 rounded-2xl border border-slate-200/90 p-4 sm:p-6 space-y-6 text-slate-900 shadow-2xs">
+    <div className="bg-slate-50/60 rounded-2xl border border-slate-200/90 p-3 sm:p-6 space-y-4 sm:space-y-6 text-slate-900 shadow-2xs min-w-0">
       {/* Notificación de Feedback */}
       {feedbackMensaje && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs sm:text-sm font-semibold flex items-center justify-between shadow-2xs animate-in fade-in slide-in-from-top-2">
@@ -261,10 +267,10 @@ export default function CalendarioLapsosProcesales({
               Iniciado el: <strong className="text-slate-800 font-semibold">{formatearFechaCorta(control.fechaInicioEtapa || hoyIso)}</strong>
             </span>
           </div>
-          <div className="flex items-center gap-2.5">
-            <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-1.5">
-              <CalendarIcon className="w-4 h-4 text-blue-600" />
-              Etapa: <span className="text-blue-700">{control.etapaActualNombre}</span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
+              <CalendarIcon className="w-4 h-4 text-blue-600 shrink-0" />
+              <span>Etapa:</span> <span className="text-blue-700 break-words">{control.etapaActualNombre}</span>
             </h3>
             <button
               onClick={() => {
@@ -274,7 +280,7 @@ export default function CalendarioLapsosProcesales({
                 setNotasProcesalesInput(control.notasProcesales || '');
                 setModalConfigAbierto(true);
               }}
-              className="px-2 py-0.5 rounded-lg bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 border border-slate-200 shadow-2xs flex items-center gap-1 transition-all cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 border border-slate-200 shadow-2xs flex items-center gap-1 transition-all cursor-pointer shrink-0"
             >
               <Edit3 className="w-3 h-3 text-blue-600" />
               <span>Cambiar Etapa</span>
@@ -372,7 +378,7 @@ export default function CalendarioLapsosProcesales({
 
       {/* Barra de Progreso Visual */}
       <div className="space-y-1">
-        <div className="flex justify-between text-xs text-slate-500 font-medium">
+        <div className="flex justify-between flex-wrap gap-1 text-xs text-slate-500 font-medium">
           <span>Progreso del Lapso Procesal</span>
           <span>{computo.diasConsumidos} de {computo.diasTotales} días de despacho</span>
         </div>
@@ -390,9 +396,9 @@ export default function CalendarioLapsosProcesales({
       </div>
 
       {/* Calendario de Días de Despacho */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+      <div className="bg-white p-2.5 sm:p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
         {/* Controles de Navegación del Calendario */}
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
           <div className="flex items-center gap-2">
             <h4 className="text-sm sm:text-base font-bold text-slate-900 capitalize">
               {monthNames[month]} {year}
@@ -581,16 +587,20 @@ export default function CalendarioLapsosProcesales({
 
       {/* Modal para configurar / cambiar etapa procesal */}
       {modalConfigAbierto && createPortal(
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-md overflow-y-auto animate-in fade-in duration-150">
-          <div className="bg-white border border-blue-200 w-full max-w-lg max-h-[90vh] flex flex-col rounded-3xl shadow-2xl shadow-blue-950/25 overflow-hidden text-slate-900 my-auto animate-in zoom-in-95 duration-200">
-            <div className="shrink-0 flex items-center justify-between bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white p-4 sm:p-5 border-b border-blue-800/60">
-              <h3 className="text-base sm:text-lg font-extrabold text-white flex items-center gap-2.5">
+        <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-150">
+          <div className="bg-white border-t sm:border border-blue-200 w-full max-w-lg max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl shadow-2xl shadow-blue-950/25 overflow-hidden text-slate-900 animate-in slide-in-from-bottom sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200 safe-area-pb">
+            <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-[#172554] shrink-0">
+              <div className="w-10 h-1 bg-white/30 rounded-full" />
+            </div>
+            <div className="shrink-0 flex items-center justify-between gap-2 bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white p-4 sm:p-5 border-b border-blue-800/60">
+              <h3 className="text-sm sm:text-lg font-extrabold text-white flex items-center gap-2.5 min-w-0">
                 <span className="w-8 h-8 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
                   <CalendarIcon className="w-4 h-4 text-sky-200" />
                 </span>
-                Configurar Etapa Procesal y Lapsos
+                <span className="truncate">Configurar Etapa Procesal y Lapsos</span>
               </h3>
               <button
+                type="button"
                 onClick={() => setModalConfigAbierto(false)}
                 className="text-white bg-white/15 hover:bg-white/25 border border-white/25 p-1.5 rounded-xl transition-colors cursor-pointer shrink-0"
               >
@@ -598,7 +608,7 @@ export default function CalendarioLapsosProcesales({
               </button>
             </div>
 
-            <form onSubmit={handleGuardarConfigEtapa} className="p-4 sm:p-6 pb-0 space-y-4 overflow-y-auto flex-1 min-h-0">
+            <form onSubmit={handleGuardarConfigEtapa} className="p-4 sm:p-6 pb-0 space-y-4 overflow-y-auto overscroll-contain flex-1 min-h-0">
               {/* Selector de Plantilla */}
               <div>
                 <label className="text-xs font-bold text-slate-700 block mb-1">
@@ -628,7 +638,7 @@ export default function CalendarioLapsosProcesales({
                 <label className="text-xs font-bold text-slate-700 block mb-1">
                   Etapa Procesal Sugerida
                 </label>
-                <div className="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto p-1.5 bg-slate-50 rounded-xl border border-slate-200">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto p-1.5 bg-slate-50 rounded-xl border border-slate-200">
                   {PLANTILLAS_PROCESALES.find(p => p.id === plantillaSeleccionadaId)?.etapas.map(et => (
                     <button
                       key={et.id}
@@ -664,7 +674,7 @@ export default function CalendarioLapsosProcesales({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Total días hábiles de despacho */}
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">
@@ -734,8 +744,8 @@ export default function CalendarioLapsosProcesales({
 
       {/* Modal interactivo al hacer clic en un día del calendario */}
       {diaSeleccionadoModal && createPortal(
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-slate-900/35 backdrop-blur-md overflow-y-auto animate-in fade-in duration-150">
-          <div className="bg-white border border-slate-200 w-full max-w-md max-h-[90vh] overflow-y-auto my-auto rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 text-slate-900">
+        <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/45 backdrop-blur-md animate-in fade-in duration-150">
+          <div className="bg-white border-t sm:border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 text-slate-900 safe-area-pb">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <CalendarX className="w-5 h-5 text-rose-600" />
@@ -757,7 +767,7 @@ export default function CalendarioLapsosProcesales({
                     Motivo registrado: {control.detallesSinDespacho?.[diaSeleccionadoModal]?.motivo || 'Falta de despacho en tribunal'}
                   </p>
                 </div>
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
                   <button
                     onClick={() => setDiaSeleccionadoModal(null)}
                     className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
@@ -801,7 +811,7 @@ export default function CalendarioLapsosProcesales({
                   />
                 </div>
 
-                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2 border-t border-slate-100">
                   <button
                     onClick={() => setDiaSeleccionadoModal(null)}
                     className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
