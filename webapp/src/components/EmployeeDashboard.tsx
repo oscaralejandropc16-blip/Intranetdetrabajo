@@ -1119,7 +1119,7 @@ export default function EmployeeDashboard() {
                 }
             }
 
-            // Obtener ubicación de salida antes de generar el PDF
+            // Obtener ubicación de salida y reloj oficial del servidor
             const locSalida = await getGeolocation();
 
             // Si por alguna razón la ubicación de entrada no se detectó o quedó en N/A, usar locSalida
@@ -1129,7 +1129,71 @@ export default function EmployeeDashboard() {
                 setUbicacionEntrada(locSalida);
             }
 
-            // --- GENERACIÓN DE PDF PREMIUM ---
+            const currentUserName = localStorage.getItem('rd_user_name') || 'Usuario';
+            const serverNow = await getServerDate();
+            const isLateClosure = clockIn && format(clockIn, 'yyyy-MM-dd') < format(serverNow, 'yyyy-MM-dd');
+            const clockInDateStr = clockIn ? format(clockIn, 'yyyy-MM-dd') : format(serverNow, 'yyyy-MM-dd');
+
+            // Creamos un texto plano para el reporte_hoy como respaldo visual
+            const reportText = actuaciones.length > 0
+                ? actuaciones.map(a => `[${a.hora}] ${a.actuacion} (${a.numeroAsunto})`).join('\n')
+                : 'Sin actuaciones hoy.';
+
+            const progText = programaciones.length > 0
+                ? programaciones.map(p => `[${p.fecha} ${p.hora}] ${p.organismoTribunal} - ${p.tipoActuacion}`).join('\n')
+                : 'Sin programación futura.';
+
+            const serializedEvidences = verifiedAttachedFiles.map(f => ({
+                name: f.name || f.file?.name || 'evidencia.pdf',
+                type: f.type || f.file?.type || 'application/pdf',
+                size: f.size || f.file?.size || 0,
+                url: f.url || '',
+                note: f.note || '',
+                uploaded_at: f.uploaded_at || new Date().toISOString()
+            }));
+
+            const payload = {
+                reporte_hoy: reportText,
+                programacion_manana: progText,
+                hora_entrada: clockIn ? formatTime12h(format(clockIn, 'hh:mm a')) : formatTime12h(format(serverNow, 'hh:mm a')),
+                hora_salida: formatTime12h(format(serverNow, 'hh:mm a')),
+                ubicacion_entrada: finalUbicacionEntrada || locSalida,
+                ubicacion_salida: locSalida,
+                ingresos,
+                actuaciones,
+                programaciones,
+                attachedFiles: serializedEvidences,
+                evidences: serializedEvidences,
+                pdf_base64: '',
+                fecha_reporte: clockInDateStr,
+                cierre_retrasado: isLateClosure ? '1' : '0'
+            };
+
+            console.log('Enviando datos de jornada al backend (antes de generar PDF):', payload);
+            let postId: any = null;
+            try {
+                // 1. PRIMERO guardar y verificar en PostgreSQL (nunca generar PDF si falla)
+                const responseData = await submitToServer('/rd-intranet/v1/submit', payload);
+                postId = responseData?.post_id;
+                if (!responseData?.success || !responseData?.verified || !postId) {
+                    throw new Error(
+                        responseData?.error ||
+                        responseData?.message ||
+                        'El servidor no confirmó la grabación del registro en la base de datos.'
+                    );
+                }
+            } catch (e: any) {
+                console.error('Error guardando bitácora final:', e);
+                setSystemAlert({
+                    isOpen: true,
+                    type: 'error',
+                    title: 'ERROR: Tu Bitácora NO Se Guardó',
+                    message: `El sistema NO pudo confirmar el guardado de tu bitácora en la base de datos (${e?.message || 'Error de conexión o sesión expirada'}). NO se generó ni descargó el PDF y todas tus actuaciones siguen intactas aquí. Revisa tu conexión (o vuelve a iniciar sesión) y presiona "Cerrar Jornada" nuevamente.`
+                });
+                return;
+            }
+
+            // 2. DESPUÉS de confirmar guardado en PostgreSQL, generar el PDF oficial con los mismos datos guardados
             const doc = new jsPDF({ orientation: 'landscape', compress: true });
 
             // Cargar logo en base64 súper liviano para que el PDF no pese casi nada (~5KB - 8KB)
@@ -1174,15 +1238,13 @@ export default function EmployeeDashboard() {
             doc.setFont('helvetica', 'bold');
             doc.text('EMPLEADO:', 18, 42);
             doc.setFont('helvetica', 'normal');
-            const currentUserName = localStorage.getItem('rd_user_name') || 'Usuario';
             doc.text(currentUserName, 45, 42);
 
             doc.setFont('helvetica', 'bold');
             doc.text('HORARIO:', 18, 51);
             doc.setFont('helvetica', 'normal');
-            const serverNowForPdf = await getServerDate();
-            const inStr = safeFormatTime(clockIn);
-            const outStr = safeFormatTime(serverNowForPdf);
+            const inStr = safeFormatTime(clockIn || serverNow);
+            const outStr = safeFormatTime(serverNow);
             doc.text(`Entrada: ${inStr}   —   Salida: ${outStr}`, 45, 51);
 
             doc.setFont('helvetica', 'bold');
@@ -1282,7 +1344,7 @@ export default function EmployeeDashboard() {
             try {
                 const invesResponse = await api.get('/rd-intranet/v1/investigaciones');
                 if (invesResponse.data && Array.isArray(invesResponse.data)) {
-                    const today = format(new Date(), 'yyyy-MM-dd');
+                    const today = clockInDateStr;
                     const myInves = invesResponse.data.filter(inv => inv.user === currentUserName && inv.date && inv.date.startsWith(today));
                     if (myInves.length > 0) {
                         invesData = myInves.map(inv => [inv.tema || 'N/A', inv.resumen || 'N/A', inv.sentencia || 'N/A', inv.opinion_rd || 'N/A']);
@@ -1325,10 +1387,8 @@ export default function EmployeeDashboard() {
                 // Logo en el encabezado (si cargó) y en la marca de agua central
                 if (logoBase64) {
                     try {
-                        // Logo superior izquierda (guardado con alias 'logo' y compresión FAST)
                         doc.addImage(logoBase64, 'PNG', 14, 4, 24, 17, 'logo', 'FAST');
 
-                        // Marca de agua central translúcida (reutiliza alias 'logo') para no gastar tinta
                         if ((doc as any).GState) {
                             doc.setGState(new (doc as any).GState({ opacity: 0.03 }));
                         }
@@ -1358,7 +1418,7 @@ export default function EmployeeDashboard() {
                 doc.setFont('helvetica', 'normal');
                 doc.setFontSize(8.5);
                 doc.setTextColor(100, 116, 139);
-                const pdfHeaderDate = clockIn ? format(clockIn, 'dd/MM/yyyy') : format(new Date(), 'dd/MM/yyyy');
+                const pdfHeaderDate = clockIn ? format(clockIn, 'dd/MM/yyyy') : format(serverNow, 'dd/MM/yyyy');
                 doc.text(`Fecha: ${pdfHeaderDate} — Empleado: ${currentUserName}`, 283, 17.5, { align: 'right' });
 
                 // Pie de página (Footer)
@@ -1371,118 +1431,53 @@ export default function EmployeeDashboard() {
                 doc.text(`Página ${i} de ${totalPages}`, 283, 201, { align: 'right' });
             }
 
-            // Generar el PDF en memoria SIN descargarlo aún: solo se descarga si la base de datos confirma el guardado
             const pdfBase64 = doc.output('datauristring');
 
-            // --- ENVÍO AL BACKEND ---
-            // Creamos un texto plano para el reporte_hoy como respaldo visual
-            const reportText = actuaciones.length > 0
-                ? actuaciones.map(a => `[${a.hora}] ${a.actuacion} (${a.numeroAsunto})`).join('\n')
-                : 'Sin actuaciones hoy.';
-
-            const progText = programaciones.length > 0
-                ? programaciones.map(p => `[${p.fecha} ${p.hora}] ${p.organismoTribunal} - ${p.tipoActuacion}`).join('\n')
-                : 'Sin programación futura.';
-
-            const serverNow = await getServerDate();
-            // Lógica de retraso basada en reloj oficial del servidor
-            const isLateClosure = clockIn && format(clockIn, 'yyyy-MM-dd') < format(serverNow, 'yyyy-MM-dd');
-            const clockInDateStr = clockIn ? format(clockIn, 'yyyy-MM-dd') : format(serverNow, 'yyyy-MM-dd');
-
-            const serializedEvidences = verifiedAttachedFiles.map(f => ({
-                name: f.name || f.file?.name || 'evidencia.pdf',
-                type: f.type || f.file?.type || 'application/pdf',
-                size: f.size || f.file?.size || 0,
-                url: f.url || '',
-                note: f.note || '',
-                uploaded_at: f.uploaded_at || new Date().toISOString()
-            }));
-
-            const payload = {
-                reporte_hoy: reportText,
-                programacion_manana: progText,
-                hora_entrada: clockIn ? formatTime12h(format(clockIn, 'hh:mm a')) : formatTime12h(format(serverNow, 'hh:mm a')),
-                hora_salida: formatTime12h(format(serverNow, 'hh:mm a')),
-                ubicacion_entrada: finalUbicacionEntrada || locSalida,
-                ubicacion_salida: locSalida,
-                ingresos,
-                actuaciones,
-                programaciones,
-                attachedFiles: serializedEvidences,
-                evidences: serializedEvidences,
-                pdf_base64: '',
-                fecha_reporte: clockInDateStr,
-                cierre_retrasado: isLateClosure ? '1' : '0'
-            };
-
-            console.log('Enviando datos de jornada al backend:', payload);
-            try {
-                // 1. Guardar y verificar en PostgreSQL primero
-                const responseData = await submitToServer('/rd-intranet/v1/submit', payload);
-                const postId = responseData?.post_id;
-                if (!responseData?.success || !responseData?.verified || !postId) {
-                    throw new Error(
-                        responseData?.error ||
-                        responseData?.message ||
-                        'El servidor no confirmó la grabación del registro en la base de datos.'
-                    );
+            // 3. Respaldar copia PDF en almacenamiento del servidor y descargar en el dispositivo
+            let pdfUploadOk = true;
+            let pdfUploadErrMsg = '';
+            if (pdfBase64) {
+                console.log(`Cargando archivo PDF al servidor (post_id: ${postId})...`);
+                const pdfFileName = `Bitacora_${(currentUserName || 'Empleado').trim().replace(/\s+/g, '_')}_${clockInDateStr}`;
+                const pdfRes = await uploadPdfInChunks(postId, pdfBase64, pdfFileName);
+                if (!pdfRes?.success) {
+                    pdfUploadOk = false;
+                    pdfUploadErrMsg = pdfRes?.error || 'No se pudo respaldar el archivo PDF en la nube.';
                 }
-
-                // 2. Respaldar copia PDF en almacenamiento del servidor
-                let pdfUploadOk = true;
-                let pdfUploadErrMsg = '';
-                if (pdfBase64) {
-                    console.log(`Cargando archivo PDF al servidor (post_id: ${postId})...`);
-                    const pdfFileName = `Bitacora_${(currentUserName || 'Empleado').trim().replace(/\s+/g, '_')}_${clockInDateStr}`;
-                    const pdfRes = await uploadPdfInChunks(postId, pdfBase64, pdfFileName);
-                    if (!pdfRes?.success) {
-                        pdfUploadOk = false;
-                        pdfUploadErrMsg = pdfRes?.error || 'No se pudo respaldar el archivo PDF en la nube.';
-                    }
-                }
-
-                // 3. Descargar PDF en el dispositivo SOLO tras confirmar persistencia en base de datos
-                doc.save(`Bitacora_${clockInDateStr}.pdf`);
-
-                const userName = (localStorage.getItem('rd_user_name') || 'unknown').toLowerCase().trim();
-                const userHistoryCacheKey = `rd_cached_user_history_${userName.replace(/[^a-z0-9]/g, '_')}`;
-                cacheSubmittedDates([clockInDateStr, ...getCachedSubmittedDates()]);
-                localStorage.removeItem(getStorageKey()); // Limpiar el borrador solo tras confirmar guardado en DB
-                localStorage.removeItem(`rd_actuaciones_backup_${userName}`);
-                localStorage.removeItem(userHistoryCacheKey);
-
-                // Confirmar en UI solo después de persistencia verificada
-                setClockOut(serverNow);
-                setReportSubmitted(true);
-                setActuaciones([]);
-                setIngresos([]);
-                setProgramaciones([]);
-                setAttachedFiles([]);
-
-                setSystemAlert(
-                    pdfUploadOk
-                        ? {
-                            isOpen: true,
-                            type: 'success',
-                            title: '¡Jornada Cerrada y Verificada!',
-                            message: 'Tu bitácora quedó grabada y confirmada en la base de datos, y tu comprobante PDF oficial se generó y respaldó correctamente.'
-                        }
-                        : {
-                            isOpen: true,
-                            type: 'warning',
-                            title: 'Bitácora Guardada (PDF con Advertencia)',
-                            message: `Tu bitácora SÍ quedó guardada y verificada en el sistema y el PDF se descargó en tu equipo, pero falló la copia del PDF en la nube (${pdfUploadErrMsg}).`
-                        }
-                );
-            } catch (e: any) {
-                console.error('Error enviando bitácora final:', e);
-                setSystemAlert({
-                    isOpen: true,
-                    type: 'error',
-                    title: 'ERROR: Tu Bitácora NO Se Guardó',
-                    message: `El sistema NO pudo confirmar el guardado de tu bitácora en la base de datos (${e?.message || 'Error de conexión o sesión expirada'}). NO se descargó el comprobante PDF y todas tus actuaciones siguen intactas aquí. Revisa tu conexión (o vuelve a iniciar sesión) y presiona "Cerrar Jornada" nuevamente.`
-                });
             }
+
+            doc.save(`Bitacora_${clockInDateStr}.pdf`);
+
+            const userName = (localStorage.getItem('rd_user_name') || 'unknown').toLowerCase().trim();
+            const userHistoryCacheKey = `rd_cached_user_history_${userName.replace(/[^a-z0-9]/g, '_')}`;
+            cacheSubmittedDates([clockInDateStr, ...getCachedSubmittedDates()]);
+            localStorage.removeItem(getStorageKey()); // Limpiar el borrador solo tras confirmar guardado en DB
+            localStorage.removeItem(`rd_actuaciones_backup_${userName}`);
+            localStorage.removeItem(userHistoryCacheKey);
+
+            // Confirmar en UI solo después de persistencia verificada
+            setClockOut(serverNow);
+            setReportSubmitted(true);
+            setActuaciones([]);
+            setIngresos([]);
+            setProgramaciones([]);
+            setAttachedFiles([]);
+
+            setSystemAlert(
+                pdfUploadOk
+                    ? {
+                        isOpen: true,
+                        type: 'success',
+                        title: '¡Jornada Cerrada y Verificada!',
+                        message: 'Tu bitácora quedó grabada y confirmada en la base de datos, y tu comprobante PDF oficial se generó y respaldó correctamente.'
+                    }
+                    : {
+                        isOpen: true,
+                        type: 'warning',
+                        title: 'Bitácora Guardada (PDF con Advertencia)',
+                        message: `Tu bitácora SÍ quedó guardada y verificada en el sistema y el PDF se descargó en tu equipo, pero falló la copia del PDF en la nube (${pdfUploadErrMsg}).`
+                    }
+            );
         } catch (error) {
             console.error('Error al cerrar jornada', error);
             setSystemAlert({
@@ -2409,7 +2404,7 @@ export default function EmployeeDashboard() {
                                             {closingDay ? (
                                                 <>
                                                     <Activity className="w-4 h-4 animate-spin" />
-                                                    <span>Generando PDF...</span>
+                                                    <span>Guardando y verificando...</span>
                                                 </>
                                             ) : (
                                                 <>
