@@ -285,16 +285,22 @@ export async function uploadPdfInChunks(postId: string | number, pdfBase64: stri
 
     const file = dataUrlToFile(`data:application/pdf;base64,${raw}`, `${cleanFileName}.pdf`, 'application/pdf');
     const publicUrl = await supabaseUploadFile('evidencias', file, 'pdfs', cleanFileName);
+    if (!publicUrl) {
+      return { success: false, error: 'El servidor no devolvió una URL válida para el PDF.' };
+    }
 
     // Actualizar registro en bitácoras si existe ID (sin duplicar base64 masivo en la tabla)
     if (postId) {
-      await supabase
+      const { error: updErr } = await supabase
         .from('bitacoras')
         .update({ pdf_url: publicUrl, pdf_base64: '' })
         .eq('id', postId);
+      if (updErr) {
+        return { success: false, error: updErr.message || 'No se pudo vincular el PDF en la tabla bitácoras.' };
+      }
     }
 
-    return { success: true, message: 'PDF subido exitosamente a Supabase Storage.', url: publicUrl };
+    return { success: true, message: 'PDF subido y vinculado exitosamente en el servidor.', url: publicUrl };
   } catch (err: any) {
     console.error('Error al subir PDF a Supabase:', err);
     return { success: false, error: err.message };

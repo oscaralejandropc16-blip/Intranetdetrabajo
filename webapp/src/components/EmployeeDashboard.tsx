@@ -1358,7 +1358,8 @@ export default function EmployeeDashboard() {
                 doc.setFont('helvetica', 'normal');
                 doc.setFontSize(8.5);
                 doc.setTextColor(100, 116, 139);
-                doc.text(`Fecha: ${format(new Date(), 'dd/MM/yyyy')} — Empleado: ${currentUserName}`, 283, 17.5, { align: 'right' });
+                const pdfHeaderDate = clockIn ? format(clockIn, 'dd/MM/yyyy') : format(new Date(), 'dd/MM/yyyy');
+                doc.text(`Fecha: ${pdfHeaderDate} — Empleado: ${currentUserName}`, 283, 17.5, { align: 'right' });
 
                 // Pie de página (Footer)
                 doc.setDrawColor(226, 232, 240);
@@ -1370,15 +1371,10 @@ export default function EmployeeDashboard() {
                 doc.text(`Página ${i} de ${totalPages}`, 283, 201, { align: 'right' });
             }
 
-            // Guardar PDF localmente (opcional, pero útil para el empleado)
-            doc.save(`Bitacora_${format(new Date(), 'yyyy-MM-dd')}.pdf`);
-
-            // Obtener el PDF en formato Base64 para enviarlo al servidor
+            // Generar el PDF en memoria SIN descargarlo aún: solo se descarga si la base de datos confirma el guardado
             const pdfBase64 = doc.output('datauristring');
 
             // --- ENVÍO AL BACKEND ---
-            // Actualmente la UI no estaba enviando la data estructurada al backend, lo corregimos:
-
             // Creamos un texto plano para el reporte_hoy como respaldo visual
             const reportText = actuaciones.length > 0
                 ? actuaciones.map(a => `[${a.hora}] ${a.actuacion} (${a.numeroAsunto})`).join('\n')
@@ -1421,22 +1417,41 @@ export default function EmployeeDashboard() {
 
             console.log('Enviando datos de jornada al backend:', payload);
             try {
-                // Usamos submitToServer (fetch nativo con FormData) que NO es bloqueado por el WAF de Namecheap
+                // 1. Guardar y verificar en PostgreSQL primero
                 const responseData = await submitToServer('/rd-intranet/v1/submit', payload);
                 const postId = responseData?.post_id;
-
-                if (postId && pdfBase64) {
-                    console.log(`Cargando archivo PDF por bloques (Chunked Upload) al servidor (post_id: ${postId})...`);
-                    const pdfFileName = `Bitacora_${(currentUserName || 'Empleado').trim().replace(/\s+/g, '_')}_${format(new Date(), 'yyyy-MM-dd')}`;
-                    await uploadPdfInChunks(postId, pdfBase64, pdfFileName);
+                if (!responseData?.success || !responseData?.verified || !postId) {
+                    throw new Error(
+                        responseData?.error ||
+                        responseData?.message ||
+                        'El servidor no confirmó la grabación del registro en la base de datos.'
+                    );
                 }
 
-                const userName = (localStorage.getItem('rd_user_name') || 'unknown').toLowerCase().trim();
-                cacheSubmittedDates([clockInDateStr, ...getCachedSubmittedDates()]);
-                localStorage.removeItem(getStorageKey()); // Limpiar el borrador al enviar con éxito
-                localStorage.removeItem(`rd_actuaciones_backup_${userName}`);
+                // 2. Respaldar copia PDF en almacenamiento del servidor
+                let pdfUploadOk = true;
+                let pdfUploadErrMsg = '';
+                if (pdfBase64) {
+                    console.log(`Cargando archivo PDF al servidor (post_id: ${postId})...`);
+                    const pdfFileName = `Bitacora_${(currentUserName || 'Empleado').trim().replace(/\s+/g, '_')}_${clockInDateStr}`;
+                    const pdfRes = await uploadPdfInChunks(postId, pdfBase64, pdfFileName);
+                    if (!pdfRes?.success) {
+                        pdfUploadOk = false;
+                        pdfUploadErrMsg = pdfRes?.error || 'No se pudo respaldar el archivo PDF en la nube.';
+                    }
+                }
 
-                // Confirmar en UI solo si todo salió exitoso con la hora oficial del servidor
+                // 3. Descargar PDF en el dispositivo SOLO tras confirmar persistencia en base de datos
+                doc.save(`Bitacora_${clockInDateStr}.pdf`);
+
+                const userName = (localStorage.getItem('rd_user_name') || 'unknown').toLowerCase().trim();
+                const userHistoryCacheKey = `rd_cached_user_history_${userName.replace(/[^a-z0-9]/g, '_')}`;
+                cacheSubmittedDates([clockInDateStr, ...getCachedSubmittedDates()]);
+                localStorage.removeItem(getStorageKey()); // Limpiar el borrador solo tras confirmar guardado en DB
+                localStorage.removeItem(`rd_actuaciones_backup_${userName}`);
+                localStorage.removeItem(userHistoryCacheKey);
+
+                // Confirmar en UI solo después de persistencia verificada
                 setClockOut(serverNow);
                 setReportSubmitted(true);
                 setActuaciones([]);
@@ -1444,15 +1459,29 @@ export default function EmployeeDashboard() {
                 setProgramaciones([]);
                 setAttachedFiles([]);
 
-                setSystemAlert({
-                    isOpen: true,
-                    type: 'success',
-                    title: '¡Jornada Cerrada con Éxito!',
-                    message: 'La bitácora y el archivo PDF (sea del peso que sea) han sido cargados y asegurados al 100% en el servidor de la Intranet.'
-                });
+                setSystemAlert(
+                    pdfUploadOk
+                        ? {
+                            isOpen: true,
+                            type: 'success',
+                            title: '¡Jornada Cerrada y Verificada!',
+                            message: 'Tu bitácora quedó grabada y confirmada en la base de datos, y tu comprobante PDF oficial se generó y respaldó correctamente.'
+                        }
+                        : {
+                            isOpen: true,
+                            type: 'warning',
+                            title: 'Bitácora Guardada (PDF con Advertencia)',
+                            message: `Tu bitácora SÍ quedó guardada y verificada en el sistema y el PDF se descargó en tu equipo, pero falló la copia del PDF en la nube (${pdfUploadErrMsg}).`
+                        }
+                );
             } catch (e: any) {
                 console.error('Error enviando bitácora final:', e);
-                setSystemAlert({ isOpen: true, type: 'warning', title: 'PDF Generado - Sin Conexión al Servidor', message: `Se generó y descargó tu PDF en este dispositivo, pero hubo un problema de conexión al enviarlo al servidor central. Detalles: ${e?.message || 'Error Desconocido'}. Revisa tu internet o avisa a Jefatura.` });
+                setSystemAlert({
+                    isOpen: true,
+                    type: 'error',
+                    title: 'ERROR: Tu Bitácora NO Se Guardó',
+                    message: `El sistema NO pudo confirmar el guardado de tu bitácora en la base de datos (${e?.message || 'Error de conexión o sesión expirada'}). NO se descargó el comprobante PDF y todas tus actuaciones siguen intactas aquí. Revisa tu conexión (o vuelve a iniciar sesión) y presiona "Cerrar Jornada" nuevamente.`
+                });
             }
         } catch (error) {
             console.error('Error al cerrar jornada', error);

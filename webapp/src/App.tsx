@@ -268,7 +268,10 @@ function App() {
   }, [checkForAppUpdate, notifyViewChanged]);
 
   useEffect(() => {
-    const onExpired = () => handleLogout();
+    const onExpired = () => {
+      try { sessionStorage.setItem('rd_session_expired_notice', '1'); } catch {}
+      handleLogout();
+    };
     window.addEventListener('rd_session_expired', onExpired);
     return () => window.removeEventListener('rd_session_expired', onExpired);
   }, []);

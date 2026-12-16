@@ -409,32 +409,32 @@ export const KNOWN_USERS_DIR: Record<string, { email: string; displayName: strin
 export function getUserDepartment(nameOrEmail?: string | null): 'Legal' | 'Marketing' | 'Contabilidad' | 'Servicios Generales' | 'Sistemas' | 'Administración' {
   if (!nameOrEmail) return 'Legal';
   const clean = nameOrEmail.toLowerCase().trim();
-  
+
   // 1. Revisar directorio dinámico gestionado por Sistemas
   try {
     const cached = localStorage.getItem('rd_system_users_directory');
     if (cached) {
       const list: SystemUser[] = JSON.parse(cached);
-      const match = list.find(u => 
-        u.username.toLowerCase() === clean || 
+      const match = list.find(u =>
+        u.username.toLowerCase() === clean ||
         u.email.toLowerCase() === clean ||
         u.fullName.toLowerCase() === clean
       );
       if (match?.department) return match.department;
     }
-  } catch (e) {}
-  
+  } catch (e) { }
+
   if (KNOWN_USERS_DIR[clean]?.department) {
     return KNOWN_USERS_DIR[clean].department!;
   }
-  
+
   if (clean.includes('castillo') || clean.includes('lcastillog711')) return 'Legal';
   if (clean.includes('david') || clean.includes('moya') || clean.includes('market')) return 'Marketing';
   if (clean.includes('doris') || clean.includes('rangel') || clean.includes('mantenimiento') || clean.includes('servicio')) return 'Servicios Generales';
   if (clean.includes('martin') || clean.includes('martindelgado') || clean.includes('contab') || clean.includes('finanza')) return 'Contabilidad';
   if (clean.includes('oscar') || clean.includes('sistemas') || clean.includes('tecnolog')) return 'Sistemas';
   if (clean.includes('victor') || (clean.includes('luis') && !clean.includes('carmen')) || clean.includes('jefatura') || clean.includes('admin')) return 'Administración';
-  
+
   return 'Legal';
 }
 
@@ -1180,7 +1180,7 @@ export async function supabaseSubmitBitacora(params: Record<string, any>): Promi
   const serverNow = await getServerDate();
   const venezuela = getVenezuelaDateTime(serverNow);
   const fecha = params.fecha_reporte || venezuela.dateStr;
-  
+
   // Hora de salida sellada de manera inviolable con el reloj del servidor en formato 12 Horas AM/PM
   const horaSalidaOficial = venezuela.time12;
   const horaEntradaOficial = formatTime12h(params.hora_entrada) || venezuela.time12;
@@ -1237,10 +1237,15 @@ export async function supabaseSubmitBitacora(params: Record<string, any>): Promi
           .from('bitacoras')
           .update(updateBitacora)
           .eq('id', existingSameDay.id);
-        if (updErr) console.warn('Advertencia actualizando bitácora existente:', updErr.message);
+        if (updErr) {
+          throw new Error(updErr.message || 'No se pudo actualizar tu bitácora del día en el servidor.');
+        }
       }
     }
-  } catch (dupCheckErr) {
+  } catch (dupCheckErr: any) {
+    if (dupCheckErr?.message && targetBitacoraId) {
+      throw dupCheckErr;
+    }
     console.warn('Advertencia comprobando duplicados de bitácora:', dupCheckErr);
   }
 
@@ -1251,11 +1256,27 @@ export async function supabaseSubmitBitacora(params: Record<string, any>): Promi
       .select('id')
       .single();
 
-    if (error) {
+    if (error || !data?.id) {
       console.error('Error insertando bitacora en Supabase:', error);
-      throw new Error(error.message);
+      throw new Error(error?.message || 'La base de datos no devolvió el ID de la bitácora creada.');
     }
     targetBitacoraId = data.id;
+  }
+
+  // Verificación obligatoria post-escritura en PostgreSQL (sin caché HTTP) para garantizar persistencia real
+  const verifyRes = await executeCustomDbAction<{ id: string; fecha?: string; user_name?: string }>({
+    action: 'select',
+    table: 'bitacoras',
+    columns: 'id, fecha, user_name',
+    filters: [{ type: 'eq', col: 'id', val: targetBitacoraId }],
+    maybeSingle: true
+  });
+
+  if (verifyRes.error || !verifyRes.data?.id) {
+    throw new Error(
+      verifyRes.error?.message ||
+      'No se pudo verificar que la bitácora quedara grabada en PostgreSQL. Por favor reintenta.'
+    );
   }
 
   // Limpiar cualquier borrador del usuario para hoy o remanente (filtrado directo en servidor para evitar timeouts)
@@ -1290,9 +1311,11 @@ export async function supabaseSubmitBitacora(params: Record<string, any>): Promi
 
   return {
     success: true,
+    verified: true,
     post_id: targetBitacoraId,
     id: targetBitacoraId,
-    message: 'Bitácora guardada exitosamente en Supabase.'
+    fecha,
+    message: 'Bitácora guardada y verificada en la base de datos.'
   };
 }
 
@@ -1314,7 +1337,7 @@ export async function supabaseAdminUpdateBitacora(params: Record<string, any>): 
   if (comentario_admin !== undefined) updatePayload.comentario_admin = comentario_admin;
   if (supervisado_por !== undefined) updatePayload.supervisado_por = normalizeSupervisorName(supervisado_por);
   if (respuestas_hilo !== undefined) updatePayload.respuestas_hilo = respuestas_hilo;
-  
+
   if (actuaciones !== undefined) {
     updatePayload.actuaciones = typeof actuaciones === 'string' ? JSON.parse(actuaciones) : actuaciones;
   }
@@ -1487,13 +1510,13 @@ export async function supabaseSaveDraft(draftData: any): Promise<any> {
   // Sanitizar archivos para no enviar dataUrls pesados a la base de datos
   const sanitizedAttachedFiles = Array.isArray(draftData.attachedFiles)
     ? draftData.attachedFiles.map((f: any) => ({
-        name: f.name || f.file?.name || 'archivo.pdf',
-        size: f.size || f.file?.size || 0,
-        type: f.type || f.file?.type || 'application/pdf',
-        url: f.url || '',
-        note: f.note || '',
-        uploaded_at: f.uploaded_at || new Date().toISOString()
-      }))
+      name: f.name || f.file?.name || 'archivo.pdf',
+      size: f.size || f.file?.size || 0,
+      type: f.type || f.file?.type || 'application/pdf',
+      url: f.url || '',
+      note: f.note || '',
+      uploaded_at: f.uploaded_at || new Date().toISOString()
+    }))
     : [];
 
   const fullDraftData = {
@@ -1774,7 +1797,7 @@ function formatExpedientesFromRaw(expRows: any[], bitList: any[]): { expedientes
           const cMatch = cachedList.find((c: any) => c.numeroExpediente === e.numero || c.id === e.id);
           if (cMatch?.controlProcesal) foundControl = cMatch.controlProcesal;
         }
-      } catch (err) {}
+      } catch (err) { }
     }
 
     return {
@@ -1838,7 +1861,7 @@ export async function supabaseGetExpedientes(): Promise<any> {
 
 export async function supabaseSaveExpedientes(payload: any): Promise<any> {
   const list = payload.expedientes || (Array.isArray(payload) ? payload : [payload]);
-  
+
   for (const exp of list) {
     if (exp.numeroExpediente || exp.numero) {
       const num = (exp.numeroExpediente || exp.numero || '').trim();
@@ -1940,28 +1963,28 @@ export async function supabaseGetGastos(): Promise<any[]> {
 
     const mapped = (data || []).map((g: any) => {
       const rawStatus = (g.estado || 'pendiente').toLowerCase();
-      const estatus: 'Pendiente' | 'Pagado' | 'Rechazado' = 
-        rawStatus.includes('paga') ? 'Pagado' : 
-        (rawStatus.includes('recha') ? 'Rechazado' : 'Pendiente');
+      const estatus: 'Pendiente' | 'Pagado' | 'Rechazado' =
+        rawStatus.includes('paga') ? 'Pagado' :
+          (rawStatus.includes('recha') ? 'Rechazado' : 'Pendiente');
 
       const totalUsd = Number(g.total_usd || g.monto) || 0;
       const liveTasa = typeof window !== 'undefined' ? (Number(localStorage.getItem('rd_bcv_usd')) || 877.90) : 877.90;
       const tasaBcv = Number(g.tasa_bcv) || liveTasa;
       const totalVes = Number(g.total_ves) || (totalUsd * tasaBcv);
-      const items = Array.isArray(g.items) && g.items.length > 0 
-        ? g.items 
+      const items = Array.isArray(g.items) && g.items.length > 0
+        ? g.items
         : [{
-            id: `item_${g.id}`,
-            tramiteExpediente: g.expediente_numero || '',
-            categoria: 'Taxis / Traslados',
-            descripcion: g.concepto || 'Gasto operativo',
-            moneda: g.moneda || 'USD',
-            monto: totalUsd,
-            montoUsd: totalUsd,
-            montoVes: totalVes,
-            comprobanteUrl: g.comprobante_url || undefined,
-            fechaGasto: g.fecha || new Date().toISOString().split('T')[0]
-          }];
+          id: `item_${g.id}`,
+          tramiteExpediente: g.expediente_numero || '',
+          categoria: 'Taxis / Traslados',
+          descripcion: g.concepto || 'Gasto operativo',
+          moneda: g.moneda || 'USD',
+          monto: totalUsd,
+          montoUsd: totalUsd,
+          montoVes: totalVes,
+          comprobanteUrl: g.comprobante_url || undefined,
+          fechaGasto: g.fecha || new Date().toISOString().split('T')[0]
+        }];
 
       return {
         id: g.id,
@@ -1986,20 +2009,20 @@ export async function supabaseGetGastos(): Promise<any[]> {
         updatedAt: g.updated_at || g.created_at
       };
     })
-    .sort((a: any, b: any) => {
-      // 1. Fecha del período o comprobante más reciente primero
-      const dateA = a.fechaFin || a.fechaInicio || a.fechaCreacion || '';
-      const dateB = b.fechaFin || b.fechaInicio || b.fechaCreacion || '';
-      if (dateA !== dateB) return dateB.localeCompare(dateA);
+      .sort((a: any, b: any) => {
+        // 1. Fecha del período o comprobante más reciente primero
+        const dateA = a.fechaFin || a.fechaInicio || a.fechaCreacion || '';
+        const dateB = b.fechaFin || b.fechaInicio || b.fechaCreacion || '';
+        if (dateA !== dateB) return dateB.localeCompare(dateA);
 
-      // 2. Si tienen la misma fecha de fin/período, desempatar por fecha de creación ISO
-      const createdA = a.createdAt || '';
-      const createdB = b.createdAt || '';
-      if (createdA !== createdB) return createdB.localeCompare(createdA);
+        // 2. Si tienen la misma fecha de fin/período, desempatar por fecha de creación ISO
+        const createdA = a.createdAt || '';
+        const createdB = b.createdAt || '';
+        if (createdA !== createdB) return createdB.localeCompare(createdA);
 
-      // 3. Desempate final por ID descendente
-      return String(b.id || '').localeCompare(String(a.id || ''));
-    });
+        // 3. Desempate final por ID descendente
+        return String(b.id || '').localeCompare(String(a.id || ''));
+      });
 
     return setCachedValue('gastos:all', mapped);
   });
@@ -2206,7 +2229,7 @@ export async function supabaseGetChatMessages(contact?: string, user?: string): 
   let deletedUsers: DeletedSystemUser[] = [];
   try {
     deletedUsers = await supabaseGetDeletedUsers();
-  } catch (e) {}
+  } catch (e) { }
 
   const isTargetDeleted =
     targetContact.includes('carmen') ||
@@ -2214,7 +2237,7 @@ export async function supabaseGetChatMessages(contact?: string, user?: string): 
       const u = normalizeName(d.username || '');
       const f = normalizeName(d.fullName || '');
       return (u && (targetContact.includes(u) || u.includes(targetContact))) ||
-             (f && (targetContact.includes(f) || f.includes(targetContact)));
+        (f && (targetContact.includes(f) || f.includes(targetContact)));
     });
 
   // Para cuentas dadas de baja vistas por Jefatura, asegurar recuperación de mensajes históricos aunque sean antiguos
@@ -2254,7 +2277,7 @@ export async function supabaseGetChatMessages(contact?: string, user?: string): 
     const a = normalizeName(m.author);
     const r = normalizeName(m.recipient);
 
-    const fromCurrentToTarget = 
+    const fromCurrentToTarget =
       (a.includes(currentUser) || currentUser.includes(a)) &&
       (r.includes(targetContact) || targetContact.includes(r) || (checkIsJefatura(targetContact) && r.includes('jefatura')));
 
@@ -2280,7 +2303,7 @@ export async function supabaseGetChatConversations(paramUser?: string): Promise<
     let deletedUsers: DeletedSystemUser[] = [];
     try {
       deletedUsers = await supabaseGetDeletedUsers();
-    } catch (e) {}
+    } catch (e) { }
 
     const isDeletedContact = (name: string) => {
       const n = normalizeName(name);
@@ -2289,8 +2312,8 @@ export async function supabaseGetChatConversations(paramUser?: string): Promise<
         const f = normalizeName(d.fullName || '');
         const e = normalizeName(d.email || '');
         return (u && (n === u || n.includes(u) || u.includes(n))) ||
-               (f && (n === f || n.includes(f) || f.includes(n))) ||
-               (e && n.includes(e));
+          (f && (n === f || n.includes(f) || f.includes(n))) ||
+          (e && n.includes(e));
       });
     };
 
@@ -2378,7 +2401,7 @@ export async function supabaseGetChatConversations(paramUser?: string): Promise<
         const a = normalizeName(m.sender_name);
         const r = normalizeName(m.recipient_name);
         return (a.includes(currentLower) && (r.includes(cLower) || cLower.includes(r))) ||
-               (a.includes(cLower) && (r.includes(currentLower) || currentLower.includes(r)));
+          (a.includes(cLower) && (r.includes(currentLower) || currentLower.includes(r)));
       });
 
       const lastMsg = relMsgs[0];
@@ -2765,11 +2788,11 @@ export async function supabaseGetRecibosNomina(empleadoFilter?: string): Promise
                     }
                   }
                 }
-              } catch (err) {}
+              } catch (err) { }
             }
           });
         }
-      } catch (e) {}
+      } catch (e) { }
 
       // 2.5. Reconciliación con notificaciones formales de pago emitidas por Jefatura (máx 40 recientes)
       try {
@@ -2780,105 +2803,105 @@ export async function supabaseGetRecibosNomina(empleadoFilter?: string): Promise
           .order('created_at', { ascending: false })
           .limit(40);
 
-    if (!notifsErr && Array.isArray(notifs)) {
-      notifs.forEach((n: any) => {
-        if (!n.contenido) return;
-        try {
-          const item = typeof n.contenido === 'string' ? JSON.parse(n.contenido) : n.contenido;
-          if (item && item.type === 'pago' && item.target_user) {
-            const empName = item.target_user.trim();
-            // Ignorar pruebas
-            if (empName.toLowerCase().includes('juan prueba')) return;
+        if (!notifsErr && Array.isArray(notifs)) {
+          notifs.forEach((n: any) => {
+            if (!n.contenido) return;
+            try {
+              const item = typeof n.contenido === 'string' ? JSON.parse(n.contenido) : n.contenido;
+              if (item && item.type === 'pago' && item.target_user) {
+                const empName = item.target_user.trim();
+                // Ignorar pruebas
+                if (empName.toLowerCase().includes('juan prueba')) return;
 
-            const existingPaid = Array.from(recibosMap.values()).find(r => {
-              const sameName = (r.empleadoNombre || '').toLowerCase().trim() === empName.toLowerCase().trim();
-              return sameName && r.estado === 'pagado';
-            });
+                const existingPaid = Array.from(recibosMap.values()).find(r => {
+                  const sameName = (r.empleadoNombre || '').toLowerCase().trim() === empName.toLowerCase().trim();
+                  return sameName && r.estado === 'pagado';
+                });
 
-            if (!existingPaid && item.recibo_id) {
-              let pIni = '2026-10-01';
-              let pFin = '2026-10-15';
-              let qNum: 1 | 2 = 1;
-              let mNum = 10;
-              let yNum = 2026;
+                if (!existingPaid && item.recibo_id) {
+                  let pIni = '2026-10-01';
+                  let pFin = '2026-10-15';
+                  let qNum: 1 | 2 = 1;
+                  let mNum = 10;
+                  let yNum = 2026;
 
-              const titleMatch = (item.title || '').match(/(\d{4})-(\d{2})-(\d{2})\s+al\s+(\d{4})-(\d{2})-(\d{2})/);
-              if (titleMatch) {
-                pIni = `${titleMatch[1]}-${titleMatch[2]}-${titleMatch[3]}`;
-                pFin = `${titleMatch[4]}-${titleMatch[5]}-${titleMatch[6]}`;
-                yNum = parseInt(titleMatch[1]);
-                mNum = parseInt(titleMatch[2]);
-                qNum = parseInt(titleMatch[3]) <= 15 ? 1 : 2;
-              }
-
-              const recoveredRecibo: ReciboNomina = {
-                id: item.recibo_id,
-                numeroRecibo: `RD-${yNum}-Q${qNum}${String(mNum).padStart(2, '0')}-${empName.toLowerCase().replace(/\s+/g, '')}`,
-                empleadoNombre: empName,
-                cedula: '',
-                cargo: '',
-                banco: item.banco || '',
-                tipoPago: 'Pago Móvil',
-                referenciaPago: item.referenciaPago || '',
-                quincena: qNum,
-                mes: mNum,
-                anio: yNum,
-                periodoInicio: pIni,
-                periodoFin: pFin,
-                monedaPrincipal: 'USD',
-                tasaCambio: item.montoUsd && item.montoVes ? Math.round((item.montoVes / item.montoUsd) * 100) / 100 : 0,
-                sueldoBaseMensual: (item.montoUsd || 0) * 2,
-                sueldoQuincenalBase: item.montoUsd || 0,
-                diasLaborados: 11,
-                diasDescanso: 4,
-                conceptos: [
-                  {
-                    id: 'c1',
-                    concepto: 'Sueldo Quincenal',
-                    dht: '11 DIAS',
-                    devengado: item.montoUsd || 0
+                  const titleMatch = (item.title || '').match(/(\d{4})-(\d{2})-(\d{2})\s+al\s+(\d{4})-(\d{2})-(\d{2})/);
+                  if (titleMatch) {
+                    pIni = `${titleMatch[1]}-${titleMatch[2]}-${titleMatch[3]}`;
+                    pFin = `${titleMatch[4]}-${titleMatch[5]}-${titleMatch[6]}`;
+                    yNum = parseInt(titleMatch[1]);
+                    mNum = parseInt(titleMatch[2]);
+                    qNum = parseInt(titleMatch[3]) <= 15 ? 1 : 2;
                   }
-                ],
-                totalDevengado: item.montoUsd || 0,
-                totalDeducciones: 0,
-                netoPagarUsd: item.montoUsd || 0,
-                netoPagarVes: item.montoVes || 0,
-                estado: 'pagado',
-                fechaPago: item.date || new Date().toISOString(),
-                emitidoPor: item.sender || 'Jefatura',
-                comprobanteBase64: item.comprobanteBase64,
-                comprobanteUrl: item.comprobanteUrl,
-                notificacionEnviada: true,
-                createdAt: item.date || new Date().toISOString()
-              };
 
-              recibosMap.set(String(recoveredRecibo.id), recoveredRecibo);
-            }
-          }
-        } catch (e) {}
-      });
-    }
-  } catch (e) {}
+                  const recoveredRecibo: ReciboNomina = {
+                    id: item.recibo_id,
+                    numeroRecibo: `RD-${yNum}-Q${qNum}${String(mNum).padStart(2, '0')}-${empName.toLowerCase().replace(/\s+/g, '')}`,
+                    empleadoNombre: empName,
+                    cedula: '',
+                    cargo: '',
+                    banco: item.banco || '',
+                    tipoPago: 'Pago Móvil',
+                    referenciaPago: item.referenciaPago || '',
+                    quincena: qNum,
+                    mes: mNum,
+                    anio: yNum,
+                    periodoInicio: pIni,
+                    periodoFin: pFin,
+                    monedaPrincipal: 'USD',
+                    tasaCambio: item.montoUsd && item.montoVes ? Math.round((item.montoVes / item.montoUsd) * 100) / 100 : 0,
+                    sueldoBaseMensual: (item.montoUsd || 0) * 2,
+                    sueldoQuincenalBase: item.montoUsd || 0,
+                    diasLaborados: 11,
+                    diasDescanso: 4,
+                    conceptos: [
+                      {
+                        id: 'c1',
+                        concepto: 'Sueldo Quincenal',
+                        dht: '11 DIAS',
+                        devengado: item.montoUsd || 0
+                      }
+                    ],
+                    totalDevengado: item.montoUsd || 0,
+                    totalDeducciones: 0,
+                    netoPagarUsd: item.montoUsd || 0,
+                    netoPagarVes: item.montoVes || 0,
+                    estado: 'pagado',
+                    fechaPago: item.date || new Date().toISOString(),
+                    emitidoPor: item.sender || 'Jefatura',
+                    comprobanteBase64: item.comprobanteBase64,
+                    comprobanteUrl: item.comprobanteUrl,
+                    notificacionEnviada: true,
+                    createdAt: item.date || new Date().toISOString()
+                  };
 
-  // 3. Sincronización resiliente con caché local:
-  // Si la nube respondió con éxito, la nube manda (no revivimos recibos anulados del caché)
-  if (!cloudFetchSuccess) {
-    try {
-      const rawLocal = localStorage.getItem('rd_local_recibos_nomina');
-      if (rawLocal) {
-        const localList: ReciboNomina[] = JSON.parse(rawLocal);
-        if (Array.isArray(localList)) {
-          localList.forEach(item => {
-            if (!item) return;
-            const key = String(item.id || item.numeroRecibo);
-            if (!recibosMap.has(key)) {
-              recibosMap.set(key, item);
-            }
+                  recibosMap.set(String(recoveredRecibo.id), recoveredRecibo);
+                }
+              }
+            } catch (e) { }
           });
         }
+      } catch (e) { }
+
+      // 3. Sincronización resiliente con caché local:
+      // Si la nube respondió con éxito, la nube manda (no revivimos recibos anulados del caché)
+      if (!cloudFetchSuccess) {
+        try {
+          const rawLocal = localStorage.getItem('rd_local_recibos_nomina');
+          if (rawLocal) {
+            const localList: ReciboNomina[] = JSON.parse(rawLocal);
+            if (Array.isArray(localList)) {
+              localList.forEach(item => {
+                if (!item) return;
+                const key = String(item.id || item.numeroRecibo);
+                if (!recibosMap.has(key)) {
+                  recibosMap.set(key, item);
+                }
+              });
+            }
+          }
+        } catch (e) { }
       }
-    } catch (e) {}
-  }
 
       // Excluir cualquier registro de prueba de 'Juan Prueba'
       const consolidated = Array.from(recibosMap.values()).filter(r => !(r.empleadoNombre || '').toLowerCase().includes('juan prueba'));
@@ -2886,7 +2909,7 @@ export async function supabaseGetRecibosNomina(empleadoFilter?: string): Promise
       // Guardar la lista consolidada en caché local para acceso offline instantáneo
       try {
         localStorage.setItem('rd_local_recibos_nomina', JSON.stringify(consolidated));
-      } catch (e) {}
+      } catch (e) { }
 
       return setCachedValue('recibos_nomina:all', consolidated);
     });
@@ -2936,7 +2959,7 @@ export async function supabaseSaveReciboNomina(reciboInput: ReciboNomina): Promi
       list.unshift(recibo);
     }
     localStorage.setItem('rd_local_recibos_nomina', JSON.stringify(list));
-  } catch (e) {}
+  } catch (e) { }
 
   // 2. Si el estado es 'pagado', registrar la notificación formal para el trabajador
   if (recibo.estado === 'pagado') {
@@ -2975,7 +2998,7 @@ export async function supabaseSaveReciboNomina(reciboInput: ReciboNomina): Promi
         notifs.unshift(notifItem);
       }
       localStorage.setItem('rd_local_employee_notifications', JSON.stringify(notifs));
-    } catch (e) {}
+    } catch (e) { }
 
     // Respaldo de notificación en la nube (Supabase) para sincronización multidispositivo
     try {
@@ -3005,7 +3028,7 @@ export async function supabaseSaveReciboNomina(reciboInput: ReciboNomina): Promi
           tags: [recibo.empleadoNombre.toLowerCase(), 'pago_nomina', recibo.id]
         });
       }
-    } catch (e) {}
+    } catch (e) { }
   }
 
   // 3. Guardar en Supabase (investigaciones_kant como almacenamiento permanente y recibos_nomina)
@@ -3072,7 +3095,7 @@ export async function supabaseEliminarReciboNomina(idOrRecibo: string | ReciboNo
       });
       localStorage.setItem('rd_local_recibos_nomina', JSON.stringify(filtered));
     }
-  } catch (e) {}
+  } catch (e) { }
 
   // 1.5. Limpiar de localStorage las notificaciones de pago del empleado
   try {
@@ -3088,7 +3111,7 @@ export async function supabaseEliminarReciboNomina(idOrRecibo: string | ReciboNo
       });
       localStorage.setItem('rd_local_employee_notifications', JSON.stringify(filteredNotifs));
     }
-  } catch (e) {}
+  } catch (e) { }
 
   // 2. Borrar de investigaciones_kant por categoria recibo_nomina (SOLO ese recibo específico)
   try {
@@ -3107,7 +3130,7 @@ export async function supabaseEliminarReciboNomina(idOrRecibo: string | ReciboNo
     if (empleadoNombre) {
       await supabase.from('investigaciones_kant').delete().eq('categoria', 'notificacion_empleado').ilike('titulo', `%${empleadoNombre}%`);
     }
-  } catch (e) {}
+  } catch (e) { }
 
   // IMPORTANTE: Jamás se toca la plantilla de empleados aquí. El empleado permanece intacto en la nómina.
   return { success: true };
@@ -3171,7 +3194,7 @@ export async function supabaseGetPlantillaNomina(): Promise<PlantillaEmpleadoNom
           return setCachedValue('nomina_plantilla:all', deduped);
         }
       }
-    } catch (err) {}
+    } catch (err) { }
 
     try {
       const rawLocal = localStorage.getItem('rd_nomina_plantilla_personal');
@@ -3183,7 +3206,7 @@ export async function supabaseGetPlantillaNomina(): Promise<PlantillaEmpleadoNom
           return setCachedValue('nomina_plantilla:all', cleaned);
         }
       }
-    } catch (e) {}
+    } catch (e) { }
 
     return EMPLEADOS_NOMINA_DEFAULT;
   });
@@ -3203,7 +3226,7 @@ export async function supabaseSavePlantillaNomina(plantilla: PlantillaEmpleadoNo
 
   try {
     localStorage.setItem('rd_nomina_plantilla_personal', JSON.stringify(cleanList));
-  } catch (e) {}
+  } catch (e) { }
   setCachedValue('nomina_plantilla:all', cleanList);
 
   try {
@@ -3241,11 +3264,11 @@ export async function supabaseLimpiarTodosRecibosNomina(): Promise<{ success: bo
   invalidateMemCache('recibos_nomina:');
   try {
     localStorage.removeItem('rd_local_recibos_nomina');
-  } catch (e) {}
+  } catch (e) { }
 
   try {
     await supabase.from('investigaciones_kant').delete().eq('categoria', 'recibo_nomina');
-  } catch (e) {}
+  } catch (e) { }
 
   return { success: true };
 }
@@ -3502,7 +3525,7 @@ export async function supabaseGetSystemUsers(forceRemote = false): Promise<Syste
               fetchRemoteSystemUsers(deletedList);
               return setCachedValue('system_users:all', reconciled);
             }
-          } catch (e) {}
+          } catch (e) { }
         }
       }
 
@@ -3535,7 +3558,7 @@ export async function supabaseGetSystemUsers(forceRemote = false): Promise<Syste
               return setCachedValue('system_users:all', reconcileSystemUsers(parsed, deletedList));
             }
           }
-        } catch (e) {}
+        } catch (e) { }
       }
 
       const cleanDefault = reconcileSystemUsers(DEFAULT_SYSTEM_USERS, deletedList);
@@ -3574,7 +3597,7 @@ async function fetchRemoteSystemUsers(deletedList?: DeletedSystemUser[]) {
         }
       }
     }
-  } catch (e) {}
+  } catch (e) { }
 }
 
 export async function supabaseSaveSystemUsers(users: SystemUser[]): Promise<boolean> {
@@ -3582,7 +3605,7 @@ export async function supabaseSaveSystemUsers(users: SystemUser[]): Promise<bool
   lastRemoteSystemUsersFetchAt = Date.now();
   try {
     localStorage.setItem('rd_system_users_directory', JSON.stringify(users));
-  } catch (e) {}
+  } catch (e) { }
 
   try {
     const { data: existing, error: fetchError } = await supabase
@@ -3696,7 +3719,7 @@ export async function supabaseGetDeletedUsers(): Promise<DeletedSystemUser[]> {
             fetchRemoteDeletedUsers();
             return setCachedValue('deleted_users:all', cleaned);
           }
-        } catch (e) {}
+        } catch (e) { }
       }
 
       const { data: existing, error } = await supabase
@@ -3754,7 +3777,7 @@ async function fetchRemoteDeletedUsers() {
         }
       }
     }
-  } catch (e) {}
+  } catch (e) { }
 }
 
 export async function supabaseSaveDeletedUsers(deletedList: DeletedSystemUser[]): Promise<boolean> {
@@ -3762,7 +3785,7 @@ export async function supabaseSaveDeletedUsers(deletedList: DeletedSystemUser[])
   lastRemoteDeletedUsersFetchAt = Date.now();
   try {
     localStorage.setItem('rd_system_deleted_users_history', JSON.stringify(deletedList));
-  } catch (e) {}
+  } catch (e) { }
 
   try {
     const { data: existing, error: fetchError } = await supabase
@@ -4228,7 +4251,7 @@ function readLocalRequisiciones(): RequisicionPago[] {
         return parsed.filter(r => Boolean(r && (r.id || r.numeroRequisicion)));
       }
     }
-  } catch {}
+  } catch { }
   return [];
 }
 
@@ -4295,7 +4318,7 @@ export async function supabaseLoadRequisicionesData(targetYear?: number, forceRe
           const key = String(parsed.id || parsed.numeroRequisicion);
           cloudMap.set(key, { ...parsed, cloudId: item.id || parsed.cloudId });
         }
-      } catch {}
+      } catch { }
     });
 
     const lista = sortRequisicionesDesc(Array.from(cloudMap.values()));
@@ -4304,7 +4327,7 @@ export async function supabaseLoadRequisicionesData(targetYear?: number, forceRe
     try {
       localStorage.setItem(STORAGE_KEY_REQUISICIONES_PAGO, JSON.stringify(lista));
       localStorage.setItem(STORAGE_KEY_CORRELATIVO_REQUISICIONES, nextCorrelativo);
-    } catch {}
+    } catch { }
 
     return setCachedValue(cacheKey, {
       requisiciones: lista,
@@ -4347,7 +4370,7 @@ export async function supabaseEmitirRequisicionPago(
     if (nextCorrelativo) {
       localStorage.setItem(STORAGE_KEY_CORRELATIVO_REQUISICIONES, nextCorrelativo);
     }
-  } catch {}
+  } catch { }
 
   return res.data;
 }
@@ -4419,7 +4442,7 @@ export async function supabaseAnularRequisicionPago(
     );
     localStorage.setItem(STORAGE_KEY_REQUISICIONES_PAGO, JSON.stringify(filtered));
     localStorage.setItem(STORAGE_KEY_CORRELATIVO_REQUISICIONES, res.data.nextCorrelativo);
-  } catch {}
+  } catch { }
 
   return {
     deleted: true,
@@ -4525,26 +4548,26 @@ export async function supabaseBootstrapAdmin(isSistemas = false, includeStatic =
     },
     ...(includeStatic
       ? ([
-          {
-            key: 'expedientes',
-            table: 'expedientes',
-            columns: '*',
-            order: [{ col: 'created_at', ascending: false }],
-          },
-          {
-            key: 'investigaciones',
-            table: 'investigaciones_kant',
-            columns: 'id, titulo, categoria, contenido, autor, tags, created_at, archivos_url',
-            filters: [{
-              type: 'not',
-              col: 'categoria',
-              op: 'in',
-              val: '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","requisicion_pago","correlativo_requisicion","system_users_directory","system_deleted_users_history","nomina_plantilla")'
-            }],
-            order: [{ col: 'created_at', ascending: false }],
-            limit: 30,
-          },
-        ] as DbBatchSubQuery[])
+        {
+          key: 'expedientes',
+          table: 'expedientes',
+          columns: '*',
+          order: [{ col: 'created_at', ascending: false }],
+        },
+        {
+          key: 'investigaciones',
+          table: 'investigaciones_kant',
+          columns: 'id, titulo, categoria, contenido, autor, tags, created_at, archivos_url',
+          filters: [{
+            type: 'not',
+            col: 'categoria',
+            op: 'in',
+            val: '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","requisicion_pago","correlativo_requisicion","system_users_directory","system_deleted_users_history","nomina_plantilla")'
+          }],
+          order: [{ col: 'created_at', ascending: false }],
+          limit: 30,
+        },
+      ] as DbBatchSubQuery[])
       : []),
     {
       key: 'unread_chat',

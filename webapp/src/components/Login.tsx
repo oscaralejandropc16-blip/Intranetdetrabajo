@@ -11,6 +11,9 @@ export default function Login({ setAuthToken }: { setAuthToken: (token: string) 
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState<boolean>(() => {
+    try { return sessionStorage.getItem('rd_session_expired_notice') === '1'; } catch { return false; }
+  });
   
   // Estados para recuperación de contraseña
   const [showForgotModal, setShowForgotModal] = useState(false);
@@ -50,6 +53,8 @@ export default function Login({ setAuthToken }: { setAuthToken: (token: string) 
       localStorage.setItem('rd_jwt_token', token);
       localStorage.setItem('rd_user_name', user_display_name);
       localStorage.setItem('rd_user_email', user_email);
+      try { sessionStorage.removeItem('rd_session_expired_notice'); } catch {}
+      setSessionExpiredNotice(false);
       
       // Identificar si es admin
       const isAdmin = checkIsJefatura(username, res.is_admin) || checkIsJefatura(user_display_name, res.is_admin);
@@ -129,6 +134,12 @@ export default function Login({ setAuthToken }: { setAuthToken: (token: string) 
           <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-sky-400 via-blue-600 to-indigo-600" />
           
           <form onSubmit={handleLogin} className="space-y-4 relative z-10">
+            {sessionExpiredNotice && !error && (
+              <div className="bg-amber-50 border border-amber-300 text-amber-900 p-3.5 rounded-2xl text-xs font-semibold flex items-start gap-2.5 animate-in slide-in-from-top-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-amber-600" />
+                <p>Tu sesión anterior expiró por seguridad. Vuelve a iniciar sesión para guardar o cerrar tu jornada (tu borrador local sigue protegido).</p>
+              </div>
+            )}
             {error && (
               <div className="bg-rose-50 border border-rose-200 text-rose-700 p-3.5 rounded-2xl text-sm font-medium flex items-start gap-3 animate-in slide-in-from-top-2">
                 <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 text-rose-500" />
