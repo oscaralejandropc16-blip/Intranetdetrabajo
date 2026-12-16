@@ -1324,10 +1324,18 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                 </div>
 
                 <div className="space-y-2 divide-y divide-slate-100">
-                  <div className="flex justify-between pt-1">
-                    <span className="text-slate-500">{formData.tipoOperacion === 'cobro_cliente' ? 'Cliente:' : 'Beneficiario:'}</span>
-                    <strong className="text-slate-900 truncate max-w-[180px]">{formData.beneficiarioNombre || 'Por definir'}</strong>
+                  <div className="flex justify-between gap-2 pt-1">
+                    <span className="text-slate-500 shrink-0">{formData.tipoOperacion === 'cobro_cliente' ? 'Cliente:' : 'Beneficiario:'}</span>
+                    <strong className="text-slate-900 text-right break-words min-w-0">{formData.beneficiarioNombre || 'Por definir'}</strong>
                   </div>
+                  {formData.expedienteRelacionado && (
+                    <div className="flex justify-between items-start gap-2 pt-2">
+                      <span className="text-slate-500 shrink-0">Exp. / Ref.:</span>
+                      <span className="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-[11px] text-right break-words min-w-0">
+                        {formData.expedienteRelacionado}
+                      </span>
+                    </div>
+                  )}
                   {formData.beneficiarioDireccion && (
                     <div className="pt-2 text-[11px] text-slate-600">
                       <span className="text-slate-400 font-bold block">Dir. Fiscal:</span>
@@ -1472,9 +1480,12 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                         {req.estado === 'Pagada' ? 'Pagada' : 'Pendiente'}
                       </span>
                       {req.expedienteRelacionado && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                          <Briefcase className="w-3 h-3" />
-                          <span className="truncate max-w-[150px]">{req.expedienteRelacionado}</span>
+                        <span
+                          title={req.expedienteRelacionado}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 max-w-full"
+                        >
+                          <Briefcase className="w-3 h-3 shrink-0" />
+                          <span className="truncate max-w-[260px] sm:max-w-[360px]">{req.expedienteRelacionado}</span>
                         </span>
                       )}
                     </div>
