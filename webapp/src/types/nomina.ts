@@ -89,6 +89,80 @@ export function getReciboPeriodoTexto(r: Pick<ReciboNomina, 'modalidadLiquidacio
   return `${r.periodoInicio} al ${r.periodoFin}`;
 }
 
+export const ID_CONCEPTO_INASISTENCIA = 'c_inasistencia';
+export const ID_CONCEPTO_DIAS_EXTRA = 'c_dias_extra';
+
+function parseDiasFromDht(dht?: string): number {
+  const m = String(dht || '').match(/(\d+)/);
+  return m ? Math.max(0, parseInt(m[1], 10) || 0) : 0;
+}
+
+export interface ResumenDiasNomina {
+  esMensualCompleto: boolean;
+  baseDias: number;
+  diasFalta: number;
+  diasExtra: number;
+  diasEfectivos: number;
+  etiquetaPdf: string;
+  textoPdf: string;
+}
+
+/** Calcula días laborados, faltas y extras a partir de los conceptos del recibo para evitar ambigüedades en UI y PDF. */
+export function getResumenDiasNomina(
+  r: Pick<ReciboNomina, 'modalidadLiquidacion' | 'diasLaborados' | 'conceptos'>
+): ResumenDiasNomina {
+  const esMensualCompleto = r.modalidadLiquidacion === 'mensual_completo';
+  const baseDias = esMensualCompleto ? 30 : 11;
+  const conceptos = r.conceptos || [];
+
+  const rowFalta = conceptos.find(
+    c =>
+      c.id === ID_CONCEPTO_INASISTENCIA ||
+      ((c.deduccion || 0) > 0 && /\bno laborad|\binasisten|\bd[ií]as?\s*falt/i.test(c.concepto || ''))
+  );
+  const rowExtra = conceptos.find(
+    c =>
+      c.id === ID_CONCEPTO_DIAS_EXTRA ||
+      ((c.devengado || 0) > 0 && /\bd[ií]as?\s*extra|\blaboral(?:es)?\s*extra|\bd[ií]as?\s*adicional|\blaboral(?:es)?\s*adicional/i.test(c.concepto || ''))
+  );
+
+  const diasFalta = rowFalta ? Math.max(1, parseDiasFromDht(rowFalta.dht) || 1) : 0;
+  const diasExtra = rowExtra ? Math.max(1, parseDiasFromDht(rowExtra.dht) || 1) : 0;
+  const diasEfectivos =
+    diasFalta > 0 || diasExtra > 0
+      ? Math.max(0, baseDias - diasFalta + diasExtra)
+      : Math.max(0, r.diasLaborados ?? baseDias);
+
+  const partes: string[] = [];
+  if (diasFalta > 0) partes.push(`${diasFalta} ${diasFalta === 1 ? 'falta' : 'faltas'}`);
+  if (diasExtra > 0) partes.push(`+${diasExtra} ${diasExtra === 1 ? 'extra' : 'extras'}`);
+
+  if (esMensualCompleto) {
+    return {
+      esMensualCompleto: true,
+      baseDias,
+      diasFalta,
+      diasExtra,
+      diasEfectivos,
+      etiquetaPdf: 'Liquidación:',
+      textoPdf: partes.length > 0 ? `Mes Completo (${partes.join(', ')})` : 'Mes Completo (El Último)'
+    };
+  }
+
+  return {
+    esMensualCompleto: false,
+    baseDias,
+    diasFalta,
+    diasExtra,
+    diasEfectivos,
+    etiquetaPdf: 'Días Laborados:',
+    textoPdf:
+      partes.length > 0
+        ? `${diasEfectivos} días (${partes.join(', ')})`
+        : `${diasEfectivos} días laborales`
+  };
+}
+
 export interface DocumentoPersonal {
   id: string;
   tipo: 'cedula' | 'rif' | 'residencia' | 'contrato' | 'cv' | 'titulo' | 'otro';

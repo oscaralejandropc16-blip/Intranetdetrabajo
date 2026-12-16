@@ -18,9 +18,12 @@ import {
   type PlantillaEmpleadoNomina,
   type ConceptoNomina,
   EMPLEADOS_NOMINA_DEFAULT,
+  ID_CONCEPTO_INASISTENCIA,
+  ID_CONCEPTO_DIAS_EXTRA,
   isPagoEspecialRecibo,
   getReciboNominaTitulo,
-  getReciboPeriodoTexto
+  getReciboPeriodoTexto,
+  getResumenDiasNomina
 } from '../../types/nomina';
 import {
   supabaseGetRecibosNomina,
@@ -106,6 +109,8 @@ export default function ModuloNominaJefatura() {
   const [editingRecibo, setEditingRecibo] = useState<ReciboNomina | null>(null);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [showConceptosAccordion, setShowConceptosAccordion] = useState<boolean>(false);
+  const [motivoInasistencia, setMotivoInasistencia] = useState<string>('');
+  const [motivoDiasExtra, setMotivoDiasExtra] = useState<string>('');
   const [previewCaptureModal, setPreviewCaptureModal] = useState<CapturePreviewPayload | null>(null);
   const [uploadingCaptureId, setUploadingCaptureId] = useState<string | null>(null);
   const [copiedData, setCopiedData] = useState<boolean>(false);
@@ -258,7 +263,7 @@ export default function ModuloNominaJefatura() {
     let conceptoPrincipal = 'Sueldo Quincenal';
     let dhtPrincipal = '11 DIAS';
     let diasLab = 11;
-    let diasDesc = 4;
+    let diasDesc = 0;
 
     if (isMensual) {
       if (quincenaNum === 1) {
@@ -271,8 +276,8 @@ export default function ModuloNominaJefatura() {
         sueldoDevengado = emp.sueldoMensual; // 100% Completo
         conceptoPrincipal = 'Sueldo Mensual Completo (El Último)';
         dhtPrincipal = '30 DIAS';
-        diasLab = 22;
-        diasDesc = 8;
+        diasLab = 30;
+        diasDesc = 0;
       }
     } else {
       sueldoDevengado = Math.round((emp.sueldoMensual / 2) * 100) / 100;
@@ -422,9 +427,10 @@ export default function ModuloNominaJefatura() {
     };
   }, [currentQuincenaList, tasaCambio]);
 
-  // Manejador para abrir el Centro de Pago & Liquidación
+  // Manejador para abrir el Centro de Pago & Liquidación (sirve para emitir y para corregir recibos)
   const handleAbrirPagar = (recibo: ReciboNomina) => {
-    const currentTasa = tasaCambio || 877.90;
+    const esCorreccionPagado = recibo.estado === 'pagado';
+    const currentTasa = esCorreccionPagado && recibo.tasaCambio > 0 ? recibo.tasaCambio : (tasaCambio || 877.90);
     const netoUsd = recibo.netoPagarUsd;
     const netoVes = Math.round(netoUsd * currentTasa * 100) / 100;
     const empInfo = plantillaPersonal.find(p =>
@@ -442,16 +448,30 @@ export default function ModuloNominaJefatura() {
       (c.devengado !== undefined && c.devengado > 0) ||
       (c.deduccion !== undefined && c.deduccion > 0)
     );
+    const conceptosFinales = conceptosLimpios.length > 0 ? conceptosLimpios : rawConceptos;
+
+    const extractMotivo = (id: string) => {
+      const item = conceptosFinales.find(c => c.id === id);
+      const match = item?.concepto?.match(/\(([^)]+)\)\s*$/);
+      if (!match) return '';
+      const val = match[1].trim();
+      return /^(\d+\s+d[ií]as?|un\s+d[ií]a|1\s+d[ií]a)/i.test(val) ? '' : val;
+    };
+    setMotivoInasistencia(extractMotivo(ID_CONCEPTO_INASISTENCIA));
+    setMotivoDiasExtra(extractMotivo(ID_CONCEPTO_DIAS_EXTRA));
 
     setEditingRecibo({
       ...JSON.parse(JSON.stringify(recibo)),
-      conceptos: conceptosLimpios.length > 0 ? conceptosLimpios : rawConceptos,
+      conceptos: conceptosFinales,
       numeroCuenta: numCta,
       tipoCuenta: recibo.tipoCuenta || empInfo?.tipoCuenta || 'Corriente',
       tasaCambio: currentTasa,
       netoPagarVes: netoVes
     });
-    setShowConceptosAccordion(false);
+    const tieneAjustes = (recibo.totalDeducciones || 0) > 0 || conceptosFinales.length > 1;
+    setShowConceptosAccordion(esCorreccionPagado || tieneAjustes);
+    setAutoOpenWhatsApp(!esCorreccionPagado);
+    setAutoSendEmail(!esCorreccionPagado);
   };
 
   // Copiar solo el número de cuenta al portapapeles (solo 20 dígitos)
@@ -501,12 +521,36 @@ export default function ModuloNominaJefatura() {
     setEditingInlineCuenta(false);
   };
 
-  // Recalcular totales unificados en el modal de edición
+  // Recalcular totales, días laborados efectivos y fila base sincronizada
   const applyConceptosWithTotals = (
     recibo: ReciboNomina,
-    conceptos: ConceptoNomina[],
-    extra?: Partial<ReciboNomina>
+    rawConceptos: ConceptoNomina[],
+    extra?: Partial<ReciboNomina>,
+    opts?: { syncDhtBase?: boolean }
   ): ReciboNomina => {
+    const conceptos = rawConceptos.map(c => ({ ...c }));
+    const modalidad = extra?.modalidadLiquidacion ?? recibo.modalidadLiquidacion;
+    const resumenDias = getResumenDiasNomina({
+      modalidadLiquidacion: modalidad,
+      diasLaborados: extra?.diasLaborados ?? recibo.diasLaborados,
+      conceptos
+    });
+
+    const isCobraFinMesSinCobro =
+      modalidad === 'mensual_completo' &&
+      recibo.quincena === 1 &&
+      (conceptos[0]?.devengado || 0) === 0;
+
+    if (
+      opts?.syncDhtBase &&
+      modalidad !== 'pago_especial' &&
+      conceptos.length > 0 &&
+      !isCobraFinMesSinCobro
+    ) {
+      const diasRowBase = Math.max(0, resumenDias.baseDias - resumenDias.diasFalta);
+      conceptos[0].dht = `${diasRowBase} DIAS`;
+    }
+
     let totalDev = 0;
     let totalDed = 0;
     conceptos.forEach(c => {
@@ -516,8 +560,14 @@ export default function ModuloNominaJefatura() {
     const currentTasa = recibo.tasaCambio || tasaCambio || 1;
     const netoUsd = Math.max(0, Math.round((totalDev - totalDed) * 100) / 100);
     const netoVes = Math.round(netoUsd * currentTasa * 100) / 100;
+    const diasLaboradosSync = isCobraFinMesSinCobro
+      ? 0
+      : Math.max(0, resumenDias.baseDias - resumenDias.diasFalta + resumenDias.diasExtra);
+
     return {
       ...recibo,
+      diasLaborados: diasLaboradosSync,
+      diasDescanso: 0,
       ...extra,
       conceptos,
       totalDevengado: Math.round(totalDev * 100) / 100,
@@ -536,22 +586,25 @@ export default function ModuloNominaJefatura() {
     const esMensual = nuevaModalidad === 'mensual_completo';
     const nuevoSueldo = esMensual ? sueldoBase : Math.round((sueldoBase / 2) * 100) / 100;
     const nuevoConceptoTexto = esMensual ? 'Sueldo Mensual Completo (El Último)' : 'Sueldo Quincenal';
-    const nuevoDht = esMensual ? '30 DIAS' : '11 DIAS';
 
     if (conceptos.length > 0) {
       conceptos[0] = {
         ...conceptos[0],
         concepto: nuevoConceptoTexto,
-        dht: nuevoDht,
         devengado: nuevoSueldo
       };
     }
 
     setEditingRecibo(
-      applyConceptosWithTotals(editingRecibo, conceptos, {
-        modalidadLiquidacion: nuevaModalidad,
-        sueldoQuincenalBase: nuevoSueldo
-      })
+      applyConceptosWithTotals(
+        editingRecibo,
+        conceptos,
+        {
+          modalidadLiquidacion: nuevaModalidad,
+          sueldoQuincenalBase: nuevoSueldo
+        },
+        { syncDhtBase: true }
+      )
     );
   };
 
@@ -664,30 +717,94 @@ export default function ModuloNominaJefatura() {
     setEditingRecibo(applyConceptosWithTotals(editingRecibo, conceptos));
   };
 
-  // Descontar automáticamente días de trabajo no laborados (salario mensual / 30 días)
-  const handleAplicarDescuentoDias = (dias: number) => {
+  // Helper unificado para descontar días no laborados o pagar días extra (con monto y motivo editables)
+  const aplicarAjusteDias = (
+    tipo: 'inasistencia' | 'extra',
+    diasRaw: number,
+    montoOverrideUsd?: number,
+    motivoOverride?: string
+  ) => {
     if (!editingRecibo) return;
-    const diasClamped = Math.max(0, Math.min(30, Math.round(Number(dias) || 0)));
-    const sueldoMensual = editingRecibo.sueldoBaseMensual || editingRecibo.sueldoQuincenalBase * 2 || 0;
-    const baseDiasLab = editingRecibo.modalidadLiquidacion === 'mensual_completo' ? 22 : 11;
-    const filtered = editingRecibo.conceptos.filter(c => c.id !== 'c_inasistencia');
+    const isFalta = tipo === 'inasistencia';
+    const targetId = isFalta ? ID_CONCEPTO_INASISTENCIA : ID_CONCEPTO_DIAS_EXTRA;
+    const diasClamped = Math.max(0, Math.min(30, Math.round(Number(diasRaw) || 0)));
+    const existingRow = editingRecibo.conceptos.find(c => c.id === targetId);
+    const prevDiasMatch = existingRow?.dht?.match(/(\d+)/);
+    const prevDias = prevDiasMatch ? parseInt(prevDiasMatch[1], 10) : 0;
+    const prevMonto = isFalta ? Number(existingRow?.deduccion || 0) : Number(existingRow?.devengado || 0);
 
-    if (diasClamped > 0 && sueldoMensual > 0) {
-      const montoDescuento = Math.round((sueldoMensual / 30) * diasClamped * 100) / 100;
-      filtered.push({
-        id: 'c_inasistencia',
-        concepto: diasClamped === 1 ? 'Descuento por 1 día no laborado' : `Descuento por ${diasClamped} días no laborados`,
-        dht: diasClamped === 1 ? '1 DIA' : `${diasClamped} DIAS`,
-        devengado: 0,
-        deduccion: montoDescuento
-      });
+    const motivoText = (motivoOverride !== undefined
+      ? motivoOverride
+      : isFalta
+        ? motivoInasistencia
+        : motivoDiasExtra
+    ).trim();
+
+    if (motivoOverride !== undefined) {
+      if (isFalta) setMotivoInasistencia(motivoOverride);
+      else setMotivoDiasExtra(motivoOverride);
     }
 
-    setEditingRecibo(
-      applyConceptosWithTotals(editingRecibo, filtered, {
-        diasLaborados: Math.max(0, baseDiasLab - diasClamped)
-      })
-    );
+    const filtered = editingRecibo.conceptos.filter(c => c.id !== targetId);
+
+    if (diasClamped === 0) {
+      if (motivoOverride === undefined) {
+        if (isFalta) setMotivoInasistencia('');
+        else setMotivoDiasExtra('');
+      }
+      setEditingRecibo(applyConceptosWithTotals(editingRecibo, filtered, undefined, { syncDhtBase: true }));
+      return;
+    }
+
+    const sueldoMensual = editingRecibo.sueldoBaseMensual || editingRecibo.sueldoQuincenalBase * 2 || 0;
+    let montoFinal = 0;
+    if (montoOverrideUsd !== undefined) {
+      montoFinal = Math.max(0, Math.round((Number(montoOverrideUsd) || 0) * 100) / 100);
+    } else if (prevDias > 0 && prevMonto > 0) {
+      montoFinal = Math.max(0, Math.round((prevMonto / prevDias) * diasClamped * 100) / 100);
+    } else if (sueldoMensual > 0) {
+      montoFinal = Math.max(0, Math.round((sueldoMensual / 30) * diasClamped * 100) / 100);
+    }
+
+    const periodoLabel = editingRecibo.modalidadLiquidacion === 'mensual_completo' ? 'mes' : 'quincena';
+    const baseDesc = isFalta
+      ? (diasClamped === 1
+        ? `Descuento de ${periodoLabel} por 1 día laboral no laborado`
+        : `Descuento de ${periodoLabel} por ${diasClamped} días laborales no laborados`)
+      : (diasClamped === 1
+        ? 'Pago por 1 día laboral extra trabajado'
+        : `Pago por ${diasClamped} días laborales extra trabajados`);
+
+    filtered.push({
+      id: targetId,
+      concepto: motivoText ? `${baseDesc} (${motivoText})` : baseDesc,
+      dht: `${isFalta ? '-' : '+'}${diasClamped} ${diasClamped === 1 ? 'DIA' : 'DIAS'}`,
+      devengado: isFalta ? 0 : montoFinal,
+      deduccion: isFalta ? montoFinal : 0
+    });
+
+    setEditingRecibo(applyConceptosWithTotals(editingRecibo, filtered, undefined, { syncDhtBase: true }));
+  };
+
+  // Convierte una deducción colocada por error en la fila del Sueldo Base en un concepto explícito de 1 falta
+  const handleConvertirDeduccionBaseAInasistencia = () => {
+    if (!editingRecibo || editingRecibo.conceptos.length === 0) return;
+    const montoBase = Number(editingRecibo.conceptos[0]?.deduccion || 0);
+    if (montoBase <= 0) return;
+    const updatedConceptos = editingRecibo.conceptos
+      .filter(c => c.id !== ID_CONCEPTO_INASISTENCIA)
+      .map((c, idx) => (idx === 0 ? { ...c, deduccion: 0 } : c));
+    const periodoLabel = editingRecibo.modalidadLiquidacion === 'mensual_completo' ? 'mes' : 'quincena';
+    const motivoText = motivoInasistencia.trim();
+    const baseDesc = `Descuento de ${periodoLabel} por 1 día laboral no laborado`;
+    updatedConceptos.push({
+      id: ID_CONCEPTO_INASISTENCIA,
+      concepto: motivoText ? `${baseDesc} (${motivoText})` : baseDesc,
+      dht: '-1 DIA',
+      devengado: 0,
+      deduccion: Math.round(montoBase * 100) / 100
+    });
+    setEditingRecibo(applyConceptosWithTotals(editingRecibo, updatedConceptos, undefined, { syncDhtBase: true }));
   };
 
   // Agregar un nuevo concepto personalizado (Bono o Descuento manual)
@@ -711,10 +828,10 @@ export default function ModuloNominaJefatura() {
     if (!editingRecibo) return;
     const removed = editingRecibo.conceptos[idx];
     const conceptos = editingRecibo.conceptos.filter((_, i) => i !== idx);
-    const extra = removed?.id === 'c_inasistencia'
-      ? { diasLaborados: editingRecibo.modalidadLiquidacion === 'mensual_completo' ? 22 : 11 }
-      : undefined;
-    setEditingRecibo(applyConceptosWithTotals(editingRecibo, conceptos, extra));
+    if (removed?.id === ID_CONCEPTO_INASISTENCIA) setMotivoInasistencia('');
+    if (removed?.id === ID_CONCEPTO_DIAS_EXTRA) setMotivoDiasExtra('');
+    const needsSync = removed?.id === ID_CONCEPTO_INASISTENCIA || removed?.id === ID_CONCEPTO_DIAS_EXTRA;
+    setEditingRecibo(applyConceptosWithTotals(editingRecibo, conceptos, undefined, { syncDhtBase: needsSync }));
   };
 
   // Guardar cambios como Borrador
@@ -779,7 +896,7 @@ export default function ModuloNominaJefatura() {
       tasaCambio: tasaFinal,
       netoPagarVes: netoVesFinal,
       estado: 'pagado',
-      fechaPago: nowStr,
+      fechaPago: reciboTarget.estado === 'pagado' && reciboTarget.fechaPago ? reciboTarget.fechaPago : nowStr,
       emitidoPor: currentLoggedUser,
       notificacionEnviada: true
     };
@@ -1746,15 +1863,23 @@ Lo que se mantendrá 100% seguro e intacto:
                         </div>
 
                         {/* Botones de Acción para iPhone / Móvil */}
-                        <div className="flex items-center gap-2 pt-1">
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
                           {isPagado ? (
                             <>
                               <button
                                 onClick={() => handleDescargarPdf(recibo)}
-                                className="flex-1 min-h-[42px] py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                                className="flex-1 min-h-[42px] px-3 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
                               >
                                 <Download className="w-3.5 h-3.5" />
                                 <span>PDF</span>
+                              </button>
+                              <button
+                                onClick={() => handleAbrirPagar(recibo)}
+                                className="min-h-[42px] px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer"
+                                title="Corregir días, deducciones o detalles del recibo emitido"
+                              >
+                                <Edit3 className="w-3.5 h-3.5 text-blue-600" />
+                                <span>Corregir</span>
                               </button>
                               <button
                                 onClick={() => handleEnviarWhatsApp(recibo)}
@@ -1943,6 +2068,15 @@ Lo que se mantendrá 100% seguro e intacto:
                                         title="Descargar Recibo Oficial en PDF (Doble Talón)"
                                       >
                                         <Download className="w-3.5 h-3.5" /> PDF
+                                      </button>
+
+                                      {/* Botón Corregir / Editar Recibo Emitido */}
+                                      <button
+                                        onClick={() => handleAbrirPagar(recibo)}
+                                        className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl font-bold flex items-center gap-1 transition-all text-xs cursor-pointer whitespace-nowrap active:scale-95"
+                                        title="Corregir días trabajados, descuentos o detalles de este recibo"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5 text-blue-600" /> Corregir
                                       </button>
 
                                       {/* Botón WhatsApp */}
@@ -2330,7 +2464,7 @@ Lo que se mantendrá 100% seguro e intacto:
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
                         <button
                           type="button"
                           onClick={() => handleDescargarPdf(r)}
@@ -2338,6 +2472,16 @@ Lo que se mantendrá 100% seguro e intacto:
                         >
                           <Download className="w-3.5 h-3.5" /> PDF
                         </button>
+                        {!esEspecial && (
+                          <button
+                            type="button"
+                            onClick={() => handleAbrirPagar(r)}
+                            className="min-h-[40px] px-3 py-2 bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-700 rounded-xl transition-all cursor-pointer text-xs font-bold inline-flex items-center gap-1"
+                            title="Corregir días, deducciones o detalles del recibo"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" /> Corregir
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleEnviarEmail(r)}
@@ -2451,6 +2595,18 @@ Lo que se mantendrá 100% seguro e intacto:
                                     >
                                       <Download className="w-3.5 h-3.5" /> PDF
                                     </button>
+
+                                    {/* Corregir / Editar Recibo Regular */}
+                                    {!isPagoEspecialRecibo(r) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleAbrirPagar(r)}
+                                        className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl font-bold inline-flex items-center gap-1 transition-all cursor-pointer text-xs"
+                                        title="Corregir días trabajados, descuentos o detalles de este recibo"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5" /> Corregir
+                                      </button>
+                                    )}
 
                                     {/* Ver o adjuntar capture */}
                                     <ReciboCaptureAction
@@ -2829,7 +2985,10 @@ Lo que se mantendrá 100% seguro e intacto:
             <div className="bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] p-4 sm:p-6 text-white border-b border-blue-800/60 flex justify-between items-start gap-3 shrink-0">
               <div className="min-w-0">
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-white/15 text-sky-100 border border-white/25 rounded-full text-[10px] font-bold uppercase tracking-wider mb-1.5">
-                  <CheckCheck className="w-3.5 h-3.5 text-sky-200 shrink-0" /> Liquidación, Pago y Emisión de Nómina
+                  <CheckCheck className="w-3.5 h-3.5 text-sky-200 shrink-0" />
+                  {editingRecibo.estado === 'pagado'
+                    ? 'Corrección de Recibo Emitido'
+                    : 'Liquidación, Pago y Emisión de Nómina'}
                 </div>
                 <h3 className="text-lg sm:text-2xl font-extrabold text-white flex items-center gap-2 truncate">
                   <Wallet className="w-5 h-5 sm:w-6 sm:h-6 text-sky-200 shrink-0" />
@@ -3213,246 +3372,382 @@ Lo que se mantendrá 100% seguro e intacto:
                                   </div>
                                 </div>
 
-                                {/* BLOQUE 4: ACORDEÓN DESPLEGABLE DE AJUSTE DE CONCEPTOS (OPCIONAL) */}
-                                <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowConceptosAccordion(!showConceptosAccordion)}
-                                    className="w-full p-3.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-left transition-colors cursor-pointer"
-                                  >
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      <Edit3 className="w-4 h-4 text-blue-600 shrink-0" />
-                                      <span className="text-xs font-black uppercase tracking-wider text-slate-700 text-left">
-                                        Ajustar días faltantes, bonos o descuentos
-                                      </span>
-                                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${editingRecibo.totalDeducciones > 0 || editingRecibo.conceptos.length > 1 ? 'bg-rose-100 text-rose-700' : 'bg-slate-200 text-slate-600'}`}>
-                                        {editingRecibo.totalDeducciones > 0
-                                          ? `-$${editingRecibo.totalDeducciones.toFixed(2)}`
-                                          : 'Opcional'}
-                                      </span>
-                                    </div>
-                                    {showConceptosAccordion ? (
-                                      <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
-                                    ) : (
-                                      <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-                                    )}
-                                  </button>
+                                {/* BLOQUE 4: ACORDEÓN DE DÍAS FALTANTES, DÍAS EXTRAS, BONOS Y DESCUENTOS */}
+                                {(() => {
+                                  const sueldoMensualRef = editingRecibo.sueldoBaseMensual || editingRecibo.sueldoQuincenalBase * 2 || 0;
+                                  const valorDiaSugerido = Math.round((sueldoMensualRef / 30) * 100) / 100;
+                                  const resumenModal = getResumenDiasNomina(editingRecibo);
+                                  const rowInasistencia = editingRecibo.conceptos.find(c => c.id === ID_CONCEPTO_INASISTENCIA);
+                                  const rowDiasExtra = editingRecibo.conceptos.find(c => c.id === ID_CONCEPTO_DIAS_EXTRA);
+                                  const baseDedAnonima = Number(editingRecibo.conceptos[0]?.deduccion || 0);
 
-                                  {showConceptosAccordion && (() => {
-                                    const sueldoMensualRef = editingRecibo.sueldoBaseMensual || editingRecibo.sueldoQuincenalBase * 2 || 0;
-                                    const valorDiaUsd = Math.round((sueldoMensualRef / 30) * 100) / 100;
-                                    const rowInasistencia = editingRecibo.conceptos.find(c => c.id === 'c_inasistencia');
-                                    const diasDescontadosMatch = rowInasistencia?.dht?.match(/(\d+)/);
-                                    const diasDescontados = diasDescontadosMatch ? parseInt(diasDescontadosMatch[1], 10) : 0;
+                                  const ajustesCards = [
+                                    {
+                                      tipo: 'inasistencia' as const,
+                                      titulo: 'Descontar días no laborados (Faltas)',
+                                      diasCount: resumenModal.diasFalta,
+                                      montoUsd: Number(rowInasistencia?.deduccion || 0),
+                                      motivoVal: motivoInasistencia,
+                                      zeroLabel: 'Sin faltas',
+                                      daySign: '',
+                                      montoLabel: 'Monto a descontar ($)',
+                                      motivoPlaceholder: 'Ej: Faltó el lunes (opcional)',
+                                      cardBoxCls: 'bg-rose-50/75 border-rose-200',
+                                      titleCls: 'text-rose-950',
+                                      subCls: 'text-rose-800/85',
+                                      minusBtnCls: 'bg-white border-rose-200 text-rose-700 hover:bg-rose-100',
+                                      plusBtnCls: 'bg-rose-600 hover:bg-rose-700 text-white',
+                                      badgeCls: 'border-rose-200 text-slate-900',
+                                      pillActiveCls: 'bg-rose-600 text-white border-rose-600 shadow-2xs',
+                                      pillIdleCls: 'bg-white text-rose-900 border-rose-200 hover:bg-rose-100/70',
+                                      inputBorderCls: 'border-rose-200 focus:border-rose-500 text-rose-900'
+                                    },
+                                    {
+                                      tipo: 'extra' as const,
+                                      titulo: 'Pagar días extra laborados',
+                                      diasCount: resumenModal.diasExtra,
+                                      montoUsd: Number(rowDiasExtra?.devengado || 0),
+                                      motivoVal: motivoDiasExtra,
+                                      zeroLabel: 'Sin extras',
+                                      daySign: '+',
+                                      montoLabel: 'Monto a sumar ($)',
+                                      motivoPlaceholder: 'Ej: Sábado / guardia (opcional)',
+                                      cardBoxCls: 'bg-emerald-50/70 border-emerald-200',
+                                      titleCls: 'text-emerald-950',
+                                      subCls: 'text-emerald-800/85',
+                                      minusBtnCls: 'bg-white border-emerald-200 text-emerald-700 hover:bg-emerald-100',
+                                      plusBtnCls: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+                                      badgeCls: 'border-emerald-200 text-slate-900',
+                                      pillActiveCls: 'bg-emerald-600 text-white border-emerald-600 shadow-2xs',
+                                      pillIdleCls: 'bg-white text-emerald-900 border-emerald-200 hover:bg-emerald-100/70',
+                                      inputBorderCls: 'border-emerald-200 focus:border-emerald-500 text-emerald-900'
+                                    }
+                                  ];
 
-                                    return (
-                                    <div className="p-3.5 sm:p-4 space-y-4 border-t border-slate-200 animate-in fade-in duration-150">
-                                      {/* Calculadora Rápida en 1 Clic para Descontar Días No Laborados */}
-                                      {sueldoMensualRef > 0 && (
-                                        <div className="bg-rose-50/75 border border-rose-200 rounded-2xl p-3 sm:p-3.5 space-y-2.5">
-                                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                            <div>
-                                              <span className="text-xs font-black text-rose-950 block">
-                                                Descontar días no laborados (Inasistencia)
-                                              </span>
-                                              <span className="text-[11px] text-rose-800/90 font-medium">
-                                                Valor del día: <strong>$ {valorDiaUsd.toFixed(2)}</strong> (${sueldoMensualRef.toFixed(2)} ÷ 30 días)
-                                              </span>
-                                            </div>
+                                  return (
+                                    <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
+                                      <button
+                                        type="button"
+                                        onClick={() => setShowConceptosAccordion(!showConceptosAccordion)}
+                                        className="w-full p-3.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                                      >
+                                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                          <Edit3 className="w-4 h-4 text-blue-600 shrink-0" />
+                                          <span className="text-xs font-black uppercase tracking-wider text-slate-700 text-left">
+                                            Días faltantes, extras, bonos o descuentos
+                                          </span>
+                                          {resumenModal.diasFalta > 0 && (
+                                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-700">
+                                              {resumenModal.diasFalta} {resumenModal.diasFalta === 1 ? 'falta' : 'faltas'} (-${Number(rowInasistencia?.deduccion || 0).toFixed(2)})
+                                            </span>
+                                          )}
+                                          {resumenModal.diasExtra > 0 && (
+                                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-700">
+                                              +{resumenModal.diasExtra} {resumenModal.diasExtra === 1 ? 'extra' : 'extras'} (+${Number(rowDiasExtra?.devengado || 0).toFixed(2)})
+                                            </span>
+                                          )}
+                                          {resumenModal.diasFalta === 0 && resumenModal.diasExtra === 0 && (
+                                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${editingRecibo.totalDeducciones > 0 ? 'bg-rose-100 text-rose-700' : 'bg-slate-200 text-slate-600'}`}>
+                                              {editingRecibo.totalDeducciones > 0
+                                                ? `-$${editingRecibo.totalDeducciones.toFixed(2)}`
+                                                : `${resumenModal.diasEfectivos} días • Opcional`}
+                                            </span>
+                                          )}
+                                        </div>
+                                        {showConceptosAccordion ? (
+                                          <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                                        ) : (
+                                          <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                                        )}
+                                      </button>
 
-                                            <div className="flex items-center gap-1.5 self-start sm:self-center">
+                                      {showConceptosAccordion && (
+                                        <div className="p-3.5 sm:p-4 space-y-4 border-t border-slate-200 animate-in fade-in duration-150">
+                                          {/* Aviso de migración si un recibo anterior tenía deducción directa sin nombre en Sueldo Base */}
+                                          {baseDedAnonima > 0 && (
+                                            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                              <p className="text-[11px] text-amber-950 font-semibold leading-snug">
+                                                Este recibo tiene una deducción de <strong>$ {baseDedAnonima.toFixed(2)}</strong> anotada directo sobre el sueldo sin especificar el día no laborado.
+                                              </p>
                                               <button
                                                 type="button"
-                                                onClick={() => handleAplicarDescuentoDias(diasDescontados - 1)}
-                                                disabled={diasDescontados <= 0}
-                                                className="w-8 h-8 rounded-lg bg-white border border-rose-200 text-rose-700 font-black flex items-center justify-center hover:bg-rose-100 disabled:opacity-40 cursor-pointer"
-                                                title="Quitar 1 día descontado"
+                                                onClick={handleConvertirDeduccionBaseAInasistencia}
+                                                className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-[11px] font-black shrink-0 cursor-pointer transition-colors shadow-xs"
                                               >
-                                                <Minus className="w-3.5 h-3.5" />
+                                                Especificar como 1 falta (-${baseDedAnonima.toFixed(2)})
                                               </button>
-                                              <span className="min-w-[68px] text-center px-2.5 py-1.5 rounded-lg bg-white border border-rose-200 text-xs font-black text-slate-900">
-                                                {diasDescontados} {diasDescontados === 1 ? 'día' : 'días'}
-                                              </span>
+                                            </div>
+                                          )}
+
+                                          {/* Tarjetas de Ajuste por Días No Laborados (Faltas) y Días Extras */}
+                                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                            {ajustesCards.map((card) => (
+                                              <div key={card.tipo} className={`border rounded-2xl p-3 space-y-2.5 ${card.cardBoxCls}`}>
+                                                <div className="flex items-start justify-between gap-2">
+                                                  <div className="min-w-0">
+                                                    <span className={`text-xs font-black block leading-tight ${card.titleCls}`}>
+                                                      {card.titulo}
+                                                    </span>
+                                                    <span className={`text-[10px] font-medium block mt-0.5 ${card.subCls}`}>
+                                                      {sueldoMensualRef > 0
+                                                        ? `Sugerido (÷30): $${valorDiaSugerido.toFixed(2)}/día • monto editable`
+                                                        : 'Indica días y monto en USD'}
+                                                    </span>
+                                                  </div>
+
+                                                  <div className="flex items-center gap-1 shrink-0">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => aplicarAjusteDias(card.tipo, card.diasCount - 1)}
+                                                      disabled={card.diasCount <= 0}
+                                                      className={`w-7 h-7 rounded-lg border font-black flex items-center justify-center disabled:opacity-40 cursor-pointer ${card.minusBtnCls}`}
+                                                    >
+                                                      <Minus className="w-3.5 h-3.5" />
+                                                    </button>
+                                                    <span className={`min-w-[60px] text-center px-2 py-1 rounded-lg bg-white border text-[11px] font-black ${card.badgeCls}`}>
+                                                      {card.diasCount} {card.diasCount === 1 ? 'día' : 'días'}
+                                                    </span>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => aplicarAjusteDias(card.tipo, card.diasCount + 1)}
+                                                      className={`w-7 h-7 rounded-lg font-black flex items-center justify-center shadow-xs cursor-pointer ${card.plusBtnCls}`}
+                                                    >
+                                                      <Plus className="w-3.5 h-3.5" />
+                                                    </button>
+                                                  </div>
+                                                </div>
+
+                                                <div className="flex flex-wrap gap-1.5">
+                                                  {[0, 1, 2, 3].map((d) => {
+                                                    const isSel = card.diasCount === d;
+                                                    return (
+                                                      <button
+                                                        key={d}
+                                                        type="button"
+                                                        onClick={() => aplicarAjusteDias(card.tipo, d)}
+                                                        className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${isSel ? card.pillActiveCls : card.pillIdleCls}`}
+                                                      >
+                                                        {d === 0 ? card.zeroLabel : `${card.daySign}${d} ${d === 1 ? 'día' : 'días'}`}
+                                                      </button>
+                                                    );
+                                                  })}
+                                                </div>
+
+                                                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                                                  <div>
+                                                    <label className={`text-[10px] font-bold block mb-0.5 ${card.subCls}`}>
+                                                      {card.montoLabel}
+                                                    </label>
+                                                    <input
+                                                      type="number"
+                                                      step="0.01"
+                                                      min="0"
+                                                      value={card.montoUsd ? card.montoUsd : ''}
+                                                      onChange={(e) => {
+                                                        const val = Math.max(0, Number(e.target.value) || 0);
+                                                        const targetDias = card.diasCount > 0 ? card.diasCount : (val > 0 ? 1 : 0);
+                                                        aplicarAjusteDias(card.tipo, targetDias, val);
+                                                      }}
+                                                      placeholder={valorDiaSugerido > 0 ? valorDiaSugerido.toFixed(2) : '0.00'}
+                                                      className={`w-full bg-white border rounded-lg px-2.5 py-1.5 text-xs font-black text-right outline-none ${card.inputBorderCls}`}
+                                                    />
+                                                  </div>
+                                                  <div>
+                                                    <label className={`text-[10px] font-bold block mb-0.5 ${card.subCls}`}>
+                                                      Motivo (opcional)
+                                                    </label>
+                                                    <input
+                                                      type="text"
+                                                      maxLength={45}
+                                                      value={card.motivoVal}
+                                                      onChange={(e) => {
+                                                        const newMotivo = e.target.value;
+                                                        if (card.diasCount > 0) {
+                                                          aplicarAjusteDias(card.tipo, card.diasCount, card.montoUsd, newMotivo);
+                                                        } else if (card.tipo === 'inasistencia') {
+                                                          setMotivoInasistencia(newMotivo);
+                                                        } else {
+                                                          setMotivoDiasExtra(newMotivo);
+                                                        }
+                                                      }}
+                                                      placeholder={card.motivoPlaceholder}
+                                                      className={`w-full bg-white border rounded-lg px-2 py-1.5 text-[11px] font-semibold outline-none ${card.inputBorderCls}`}
+                                                    />
+                                                  </div>
+                                                </div>
+                                              </div>
+                                            ))}
+                                          </div>
+
+                                          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pt-1">
+                                            <p className="text-[11px] text-slate-500">
+                                              Vista del recibo (se refleja tal cual en el PDF y se recalcula en Bs. arriba):
+                                            </p>
+                                            <div className="grid grid-cols-2 sm:flex gap-1.5 w-full sm:w-auto shrink-0">
                                               <button
                                                 type="button"
-                                                onClick={() => handleAplicarDescuentoDias(diasDescontados + 1)}
-                                                className="w-8 h-8 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-black flex items-center justify-center shadow-xs cursor-pointer"
-                                                title="Descontar 1 día de trabajo"
+                                                onClick={() => handleAddConcepto('bono')}
+                                                className="justify-center px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer"
                                               >
-                                                <Plus className="w-3.5 h-3.5" />
+                                                <Plus className="w-3.5 h-3.5" /> Bono (+$)
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => handleAddConcepto('descuento')}
+                                                className="justify-center px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer"
+                                              >
+                                                <Minus className="w-3.5 h-3.5" /> Otro Descuento (-$)
                                               </button>
                                             </div>
                                           </div>
 
-                                          <div className="flex flex-wrap gap-1.5">
-                                            {[0, 1, 2, 3].map((d) => {
-                                              const isSel = diasDescontados === d;
-                                              const descVal = Math.round((sueldoMensualRef / 30) * d * 100) / 100;
+                                          {/* Conceptos en Tarjetas Móviles */}
+                                          <div className="sm:hidden space-y-2.5">
+                                            {editingRecibo.conceptos.map((concepto, idx) => {
+                                              const lockBaseDed = idx === 0 && (concepto.deduccion || 0) === 0;
                                               return (
-                                                <button
-                                                  key={d}
-                                                  type="button"
-                                                  onClick={() => handleAplicarDescuentoDias(d)}
-                                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
-                                                    isSel
-                                                      ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
-                                                      : 'bg-white text-rose-900 border-rose-200 hover:bg-rose-100/70'
-                                                  }`}
-                                                >
-                                                  {d === 0 ? 'Sin faltas' : `−${d} ${d === 1 ? 'día' : 'días'} ($${descVal.toFixed(2)})`}
-                                                </button>
+                                                <div key={concepto.id || idx} className="border border-slate-200 rounded-xl p-3 bg-white space-y-2 text-xs">
+                                                  <div className="flex items-center justify-between gap-2">
+                                                    <input
+                                                      type="text"
+                                                      value={concepto.concepto}
+                                                      onChange={(e) => handleConceptoChange(idx, 'concepto', e.target.value)}
+                                                      placeholder="Descripción del concepto"
+                                                      className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-blue-500"
+                                                    />
+                                                    {idx > 0 && (
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => handleRemoveConcepto(idx)}
+                                                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer shrink-0"
+                                                        title="Eliminar concepto"
+                                                      >
+                                                        <X className="w-4 h-4" />
+                                                      </button>
+                                                    )}
+                                                  </div>
+                                                  <div className="grid grid-cols-3 gap-2">
+                                                    <div>
+                                                      <span className="text-[10px] font-bold text-slate-500 block mb-0.5">Días / Ref.</span>
+                                                      <input
+                                                        type="text"
+                                                        value={concepto.dht || ''}
+                                                        onChange={(e) => handleConceptoChange(idx, 'dht', e.target.value)}
+                                                        placeholder="—"
+                                                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-center font-medium text-slate-700 outline-none"
+                                                      />
+                                                    </div>
+                                                    <div>
+                                                      <span className="text-[10px] font-bold text-emerald-700 block mb-0.5">Suma (+$)</span>
+                                                      <input
+                                                        type="number"
+                                                        step="0.01"
+                                                        value={concepto.devengado ?? ''}
+                                                        onChange={(e) => handleConceptoChange(idx, 'devengado', e.target.value)}
+                                                        placeholder="0.00"
+                                                        className="w-full bg-emerald-50/60 border border-emerald-200 rounded-lg px-2 py-1 text-xs font-bold text-emerald-700 text-right outline-none focus:border-emerald-500"
+                                                      />
+                                                    </div>
+                                                    <div>
+                                                      <span className="text-[10px] font-bold text-rose-700 block mb-0.5">Descuento (-$)</span>
+                                                      {lockBaseDed ? (
+                                                        <div className="w-full bg-slate-100 border border-slate-200 rounded-lg px-1.5 py-1 text-[10px] font-bold text-slate-400 text-center">
+                                                          Usa arriba
+                                                        </div>
+                                                      ) : (
+                                                        <input
+                                                          type="number"
+                                                          step="0.01"
+                                                          value={concepto.deduccion ?? ''}
+                                                          onChange={(e) => handleConceptoChange(idx, 'deduccion', e.target.value)}
+                                                          placeholder="0.00"
+                                                          className="w-full bg-rose-50/60 border border-rose-200 rounded-lg px-2 py-1 text-xs font-bold text-rose-700 text-right outline-none focus:border-rose-500"
+                                                        />
+                                                      )}
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+
+                                          {/* Conceptos en Tabla Escritorio */}
+                                          <div className="hidden sm:block border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100 text-xs">
+                                            <div className="grid grid-cols-12 bg-slate-100 p-2 font-bold text-slate-600 text-[10px] uppercase">
+                                              <div className="col-span-5">Concepto</div>
+                                              <div className="col-span-2 text-center">Días / Ref.</div>
+                                              <div className="col-span-2 text-right">Suma (+$)</div>
+                                              <div className="col-span-2 text-right">Descuento (-$)</div>
+                                              <div className="col-span-1 text-center">Quitar</div>
+                                            </div>
+
+                                            {editingRecibo.conceptos.map((concepto, idx) => {
+                                              const lockBaseDed = idx === 0 && (concepto.deduccion || 0) === 0;
+                                              return (
+                                                <div key={concepto.id || idx} className="grid grid-cols-12 p-2 items-center gap-2 hover:bg-slate-50">
+                                                  <div className="col-span-5">
+                                                    <input
+                                                      type="text"
+                                                      value={concepto.concepto}
+                                                      onChange={(e) => handleConceptoChange(idx, 'concepto', e.target.value)}
+                                                      className="w-full bg-transparent border-0 border-b border-transparent hover:border-slate-300 focus:border-blue-500 px-1 py-0.5 text-xs font-bold text-slate-800 outline-none"
+                                                    />
+                                                  </div>
+                                                  <div className="col-span-2">
+                                                    <input
+                                                      type="text"
+                                                      value={concepto.dht || ''}
+                                                      onChange={(e) => handleConceptoChange(idx, 'dht', e.target.value)}
+                                                      placeholder="—"
+                                                      className="w-full bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 text-[11px] text-center font-medium text-slate-600 outline-none"
+                                                    />
+                                                  </div>
+                                                  <div className="col-span-2">
+                                                    <input
+                                                      type="number"
+                                                      step="0.01"
+                                                      value={concepto.devengado ?? ''}
+                                                      onChange={(e) => handleConceptoChange(idx, 'devengado', e.target.value)}
+                                                      placeholder="0.00"
+                                                      className="w-full bg-emerald-50/50 border border-emerald-200 rounded px-2 py-0.5 text-xs font-bold text-emerald-700 text-right outline-none focus:border-emerald-500"
+                                                    />
+                                                  </div>
+                                                  <div className="col-span-2">
+                                                    {lockBaseDed ? (
+                                                      <span className="block w-full text-center text-[10px] font-bold text-slate-400">
+                                                        Usa arriba
+                                                      </span>
+                                                    ) : (
+                                                      <input
+                                                        type="number"
+                                                        step="0.01"
+                                                        value={concepto.deduccion ?? ''}
+                                                        onChange={(e) => handleConceptoChange(idx, 'deduccion', e.target.value)}
+                                                        placeholder="0.00"
+                                                        className="w-full bg-rose-50/50 border border-rose-200 rounded px-2 py-0.5 text-xs font-bold text-rose-700 text-right outline-none focus:border-rose-500"
+                                                      />
+                                                    )}
+                                                  </div>
+                                                  <div className="col-span-1 text-center">
+                                                    {idx > 0 && (
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => handleRemoveConcepto(idx)}
+                                                        className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
+                                                      >
+                                                        <X className="w-3.5 h-3.5" />
+                                                      </button>
+                                                    )}
+                                                  </div>
+                                                </div>
                                               );
                                             })}
                                           </div>
                                         </div>
                                       )}
-
-                                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-                                        <p className="text-[11px] text-slate-500">
-                                          Usa <strong>Suma (+$)</strong> para bonos o <strong>Descuento (-$)</strong> para restar montos. Todo se actualiza en Bs. arriba.
-                                        </p>
-                                        <div className="grid grid-cols-2 sm:flex gap-1.5 w-full sm:w-auto shrink-0">
-                                          <button
-                                            type="button"
-                                            onClick={() => handleAddConcepto('bono')}
-                                            className="justify-center px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer"
-                                          >
-                                            <Plus className="w-3.5 h-3.5" /> Bono (+$)
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleAddConcepto('descuento')}
-                                            className="justify-center px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer"
-                                          >
-                                            <Minus className="w-3.5 h-3.5" /> Descuento (-$)
-                                          </button>
-                                        </div>
-                                      </div>
-
-                                      {/* Conceptos en Tarjetas Móviles */}
-                                      <div className="sm:hidden space-y-2.5">
-                                        {editingRecibo.conceptos.map((concepto, idx) => (
-                                          <div key={concepto.id || idx} className="border border-slate-200 rounded-xl p-3 bg-white space-y-2 text-xs">
-                                            <div className="flex items-center justify-between gap-2">
-                                              <input
-                                                type="text"
-                                                value={concepto.concepto}
-                                                onChange={(e) => handleConceptoChange(idx, 'concepto', e.target.value)}
-                                                placeholder="Descripción del concepto"
-                                                className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-blue-500"
-                                              />
-                                              <button
-                                                type="button"
-                                                onClick={() => handleRemoveConcepto(idx)}
-                                                className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer shrink-0"
-                                                title="Eliminar concepto"
-                                              >
-                                                <X className="w-4 h-4" />
-                                              </button>
-                                            </div>
-                                            <div className="grid grid-cols-3 gap-2">
-                                              <div>
-                                                <span className="text-[10px] font-bold text-slate-500 block mb-0.5">Días / Ref.</span>
-                                                <input
-                                                  type="text"
-                                                  value={concepto.dht || ''}
-                                                  onChange={(e) => handleConceptoChange(idx, 'dht', e.target.value)}
-                                                  placeholder="—"
-                                                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-center font-medium text-slate-700 outline-none"
-                                                />
-                                              </div>
-                                              <div>
-                                                <span className="text-[10px] font-bold text-emerald-700 block mb-0.5">Suma (+$)</span>
-                                                <input
-                                                  type="number"
-                                                  step="0.01"
-                                                  value={concepto.devengado ?? ''}
-                                                  onChange={(e) => handleConceptoChange(idx, 'devengado', e.target.value)}
-                                                  placeholder="0.00"
-                                                  className="w-full bg-emerald-50/60 border border-emerald-200 rounded-lg px-2 py-1 text-xs font-bold text-emerald-700 text-right outline-none focus:border-emerald-500"
-                                                />
-                                              </div>
-                                              <div>
-                                                <span className="text-[10px] font-bold text-rose-700 block mb-0.5">Descuento (-$)</span>
-                                                <input
-                                                  type="number"
-                                                  step="0.01"
-                                                  value={concepto.deduccion ?? ''}
-                                                  onChange={(e) => handleConceptoChange(idx, 'deduccion', e.target.value)}
-                                                  placeholder="0.00"
-                                                  className="w-full bg-rose-50/60 border border-rose-200 rounded-lg px-2 py-1 text-xs font-bold text-rose-700 text-right outline-none focus:border-rose-500"
-                                                />
-                                              </div>
-                                            </div>
-                                          </div>
-                                        ))}
-                                      </div>
-
-                                      {/* Conceptos en Tabla Escritorio */}
-                                      <div className="hidden sm:block border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100 text-xs">
-                                        <div className="grid grid-cols-12 bg-slate-100 p-2 font-bold text-slate-600 text-[10px] uppercase">
-                                          <div className="col-span-5">Concepto</div>
-                                          <div className="col-span-2 text-center">Días / Ref.</div>
-                                          <div className="col-span-2 text-right">Suma (+$)</div>
-                                          <div className="col-span-2 text-right">Descuento (-$)</div>
-                                          <div className="col-span-1 text-center">Quitar</div>
-                                        </div>
-
-                                        {editingRecibo.conceptos.map((concepto, idx) => (
-                                          <div key={concepto.id || idx} className="grid grid-cols-12 p-2 items-center gap-2 hover:bg-slate-50">
-                                            <div className="col-span-5">
-                                              <input
-                                                type="text"
-                                                value={concepto.concepto}
-                                                onChange={(e) => handleConceptoChange(idx, 'concepto', e.target.value)}
-                                                className="w-full bg-transparent border-0 border-b border-transparent hover:border-slate-300 focus:border-blue-500 px-1 py-0.5 text-xs font-bold text-slate-800 outline-none"
-                                              />
-                                            </div>
-                                            <div className="col-span-2">
-                                              <input
-                                                type="text"
-                                                value={concepto.dht || ''}
-                                                onChange={(e) => handleConceptoChange(idx, 'dht', e.target.value)}
-                                                placeholder="—"
-                                                className="w-full bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 text-[11px] text-center font-medium text-slate-600 outline-none"
-                                              />
-                                            </div>
-                                            <div className="col-span-2">
-                                              <input
-                                                type="number"
-                                                step="0.01"
-                                                value={concepto.devengado ?? ''}
-                                                onChange={(e) => handleConceptoChange(idx, 'devengado', e.target.value)}
-                                                placeholder="0.00"
-                                                className="w-full bg-emerald-50/50 border border-emerald-200 rounded px-2 py-0.5 text-xs font-bold text-emerald-700 text-right outline-none focus:border-emerald-500"
-                                              />
-                                            </div>
-                                            <div className="col-span-2">
-                                              <input
-                                                type="number"
-                                                step="0.01"
-                                                value={concepto.deduccion ?? ''}
-                                                onChange={(e) => handleConceptoChange(idx, 'deduccion', e.target.value)}
-                                                placeholder="0.00"
-                                                className="w-full bg-rose-50/50 border border-rose-200 rounded px-2 py-0.5 text-xs font-bold text-rose-700 text-right outline-none focus:border-rose-500"
-                                              />
-                                            </div>
-                                            <div className="col-span-1 text-center">
-                                              <button
-                                                type="button"
-                                                onClick={() => handleRemoveConcepto(idx)}
-                                                className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
-                                              >
-                                                <X className="w-3.5 h-3.5" />
-                                              </button>
-                                            </div>
-                                          </div>
-                                        ))}
-                                      </div>
                                     </div>
-                                    );
-                                  })()}
-                                </div>
+                                  );
+                                })()}
                               </div>
 
                               {/* Modal Footer (Optimizado para Pantallas de iPhone y Escritorio) */}
@@ -3518,7 +3813,13 @@ Lo que se mantendrá 100% seguro e intacto:
                                           }`}
                                       >
                                         <CheckCheck className="w-4 h-4 shrink-0" />
-                                        <span>{isRefValida ? 'Confirmar Pago & Descargar Recibo PDF' : 'Falta Nº de Referencia para Emitir'}</span>
+                                        <span>
+                                          {!isRefValida
+                                            ? 'Falta Nº de Referencia para Emitir'
+                                            : editingRecibo.estado === 'pagado'
+                                              ? 'Guardar Corrección & Descargar PDF'
+                                              : 'Confirmar Pago & Descargar Recibo PDF'}
+                                        </span>
                                       </button>
                                     );
                                   })()}

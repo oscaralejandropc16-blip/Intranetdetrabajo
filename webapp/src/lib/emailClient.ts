@@ -10,6 +10,7 @@ import {
 import {
   getReciboNominaTitulo,
   getReciboPeriodoTexto,
+  getResumenDiasNomina,
   isPagoEspecialRecibo,
   type PlantillaEmpleadoNomina,
   type ReciboNomina
@@ -209,6 +210,15 @@ export function buildReciboEmailPayload(recibo: ReciboNomina, hasCapture = false
     ? `Comprobante de ${titulo} (${recibo.numeroRecibo}) • ${periodo} • Román & Delgado`
     : `Recibo de Nómina ${recibo.numeroRecibo} (${periodo}) • Román & Delgado`;
 
+  const resumenDias = !esEspecial ? getResumenDiasNomina(recibo) : null;
+  const ajustesConceptos = !esEspecial
+    ? (recibo.conceptos || []).filter((c, idx) => idx > 0 && ((c.devengado || 0) > 0 || (c.deduccion || 0) > 0))
+    : [];
+  const ajustesTextoList = ajustesConceptos.map(c => {
+    const valStr = (c.deduccion || 0) > 0 ? `-$ ${(c.deduccion || 0).toFixed(2)}` : `+$ ${(c.devengado || 0).toFixed(2)}`;
+    return `${c.concepto}: ${valStr}`;
+  });
+
   const text = [
     'ROMÁN & DELGADO C.A. — ASESORES JURÍDICOS',
     `${titulo} (${recibo.numeroRecibo})`,
@@ -219,6 +229,8 @@ export function buildReciboEmailPayload(recibo: ReciboNomina, hasCapture = false
       : 'Adjunto encontrará su comprobante oficial de pago en formato PDF correspondiente a:',
     `- Concepto: ${titulo}`,
     `- Período / Ref.: ${periodo}`,
+    ...(resumenDias ? [`- Días Laborados: ${resumenDias.textoPdf}`] : []),
+    ...(ajustesTextoList.length > 0 ? [`- Ajustes / Detalles: ${ajustesTextoList.join(' | ')}`] : []),
     `- Monto Neto: Bs. ${netoBs} (Ref. $ ${netoUsd})`,
     `- Tasa BCV Referencial: ${tasaTxt}`,
     `- Banco / Canal: ${recibo.banco} (${recibo.tipoPago})${recibo.referenciaPago ? ` • Ref: ${recibo.referenciaPago}` : ''}`,
@@ -247,6 +259,16 @@ export function buildReciboEmailPayload(recibo: ReciboNomina, hasCapture = false
             <td style="padding: 8px 10px; border: 1px solid #e5e7eb; background: #f9fafb; color: #4b5563;">Período / Referencia</td>
             <td style="padding: 8px 10px; border: 1px solid #e5e7eb;">${escapeHtml(periodo)}</td>
           </tr>
+          ${resumenDias ? `
+          <tr>
+            <td style="padding: 8px 10px; border: 1px solid #e5e7eb; background: #f9fafb; color: #4b5563;">${escapeHtml(resumenDias.etiquetaPdf.replace(/:$/, ''))}</td>
+            <td style="padding: 8px 10px; border: 1px solid #e5e7eb;">${escapeHtml(resumenDias.textoPdf)}</td>
+          </tr>` : ''}
+          ${ajustesTextoList.length > 0 ? `
+          <tr>
+            <td style="padding: 8px 10px; border: 1px solid #e5e7eb; background: #f9fafb; color: #4b5563;">Ajustes Aplicados</td>
+            <td style="padding: 8px 10px; border: 1px solid #e5e7eb;">${ajustesTextoList.map(t => escapeHtml(t)).join('<br/>')}</td>
+          </tr>` : ''}
           <tr>
             <td style="padding: 8px 10px; border: 1px solid #e5e7eb; background: #f9fafb; color: #4b5563;">Monto Liquidado</td>
             <td style="padding: 8px 10px; border: 1px solid #e5e7eb; font-weight: bold;">Bs. ${escapeHtml(netoBs)} <span style="color: #6b7280; font-weight: normal;">(Ref. $ ${escapeHtml(netoUsd)})</span></td>

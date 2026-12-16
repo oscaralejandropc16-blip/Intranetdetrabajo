@@ -1,6 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { type ReciboNomina, isPagoEspecialRecibo, getReciboPeriodoTexto } from '../types/nomina';
+import { type ReciboNomina, isPagoEspecialRecibo, getReciboPeriodoTexto, getResumenDiasNomina } from '../types/nomina';
 import {
   getCorporateLogoBase64,
   getSocioFirmanteAssets,
@@ -163,23 +163,18 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
   const pagoLines = doc.splitTextToSize(pagoDetalle, Math.max(28, c2End - (c2X + 9.5))).slice(0, 2);
   doc.text(pagoLines, c2X + 9.5, row2Y, { lineHeightFactor: 1.1 });
 
+  const resumenDias = getResumenDiasNomina(recibo);
+  const natLabel = esEspecial ? 'Naturaleza:' : resumenDias.etiquetaPdf;
+  const natVal = esEspecial ? 'Pago Especial (No deducible)' : resumenDias.textoPdf;
+
   doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.6);
   doc.setTextColor(75, 75, 75);
-  const esMensualCompleto = recibo.modalidadLiquidacion === 'mensual_completo';
-  doc.text(
-    esEspecial ? 'Naturaleza:' : (esMensualCompleto ? 'Liquidación:' : 'Días Quincena:'),
-    c3X,
-    row2Y
-  );
+  doc.text(natLabel, c3X, row2Y);
+  const natX = c3X + doc.getTextWidth(natLabel) + 1.5;
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(17, 17, 17);
-  const natVal = esEspecial
-    ? 'Pago Especial (No deducible)'
-    : esMensualCompleto
-      ? 'Mes Completo (El Último)'
-      : `${recibo.diasLaborados} lab. + ${recibo.diasDescanso} desc.`;
-  const natX = c3X + (esEspecial ? 16 : esMensualCompleto ? 16.5 : 20);
-  const natLines = doc.splitTextToSize(natVal, Math.max(24, c3End - natX)).slice(0, 2);
+  const natLines = doc.splitTextToSize(natVal, Math.max(22, c3End - natX)).slice(0, 2);
   doc.text(natLines, natX, row2Y, { lineHeightFactor: 1.1 });
 
   // 3. Tabla de Conceptos en Blanco y Negro
@@ -193,23 +188,33 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
     : (recibo.conceptos && recibo.conceptos.length > 0 ? [recibo.conceptos[0]] : []);
 
   const esMonedaBs = esEspecial && recibo.monedaPrincipal === 'VES' && recibo.netoPagarVes > 0;
-  const tableData = conceptosParaTabla.map((c, idx) => [
-    idx === 0 && recibo.observaciones && esEspecial
-      ? `${c.concepto} — ${recibo.observaciones}`
-      : c.concepto,
-    c.dht || '—',
-    c.devengado !== undefined && c.devengado > 0
-      ? (esMonedaBs && idx === 0 && conceptosParaTabla.length === 1
-        ? formatMonto(recibo.netoPagarVes, 'VES')
-        : formatMonto(c.devengado, 'USD'))
-      : '',
-    c.deduccion !== undefined && c.deduccion > 0 ? formatMonto(c.deduccion, 'USD') : ''
-  ]);
+  const tableData = conceptosParaTabla.map((c, idx) => {
+    const dhtDisplay =
+      idx === 0 &&
+      !esEspecial &&
+      resumenDias.diasFalta > 0 &&
+      /^\d+\s*DIAS?$/i.test((c.dht || '').trim())
+        ? `${Math.max(0, resumenDias.baseDias - resumenDias.diasFalta)} DIAS`
+        : (c.dht || '—');
+
+    return [
+      idx === 0 && recibo.observaciones && esEspecial
+        ? `${c.concepto} — ${recibo.observaciones}`
+        : c.concepto,
+      dhtDisplay,
+      c.devengado !== undefined && c.devengado > 0
+        ? (esMonedaBs && idx === 0 && conceptosParaTabla.length === 1
+          ? formatMonto(recibo.netoPagarVes, 'VES')
+          : formatMonto(c.devengado, 'USD'))
+        : '',
+      c.deduccion !== undefined && c.deduccion > 0 ? formatMonto(c.deduccion, 'USD') : ''
+    ];
+  });
 
   autoTable(doc, {
     startY: currentY,
     margin: { left: marginX, right: marginX },
-    head: [['CONCEPTO', 'D/H/T', 'DEVENGADO', 'DEDUCCIÓN']],
+    head: [['CONCEPTO', 'DÍAS / REF.', 'DEVENGADO', 'DEDUCCIÓN']],
     body: tableData,
     theme: 'grid',
     styles: {
