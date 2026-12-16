@@ -328,7 +328,7 @@ export function AppShell({
   }, [sidebarCollapsed]);
 
   return (
-    <div className="w-full relative min-h-[calc(100vh-60px)]">
+    <div className="w-full max-w-full overflow-x-clip relative min-h-[calc(100vh-60px)]">
       {/* Desktop Sidebar */}
       <DesktopSidebar
         navigation={navigation}
@@ -341,10 +341,10 @@ export function AppShell({
 
       {/* Main content area */}
       <div className={cn(
-        'transition-all duration-300 w-full',
+        'transition-all duration-300 w-full max-w-full min-w-0',
         sidebarCollapsed ? 'md:pl-[68px]' : 'md:pl-[240px]'
       )}>
-        <div className="p-3 sm:p-5 lg:p-7 max-w-[1440px] mx-auto w-full pb-24 md:pb-12">
+        <div className="p-3 sm:p-5 lg:p-7 max-w-[1440px] mx-auto w-full min-w-0 pb-24 md:pb-12">
           {children}
         </div>
       </div>

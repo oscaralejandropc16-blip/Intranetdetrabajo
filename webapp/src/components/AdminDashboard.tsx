@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, Filter, AlertCircle, FileText, CheckCircle2, MessageSquare, X, Clock, Calendar as CalendarIcon, CheckCircle, Activity, MapPin, BookOpen, History, Send, Download, ChevronDown, ChevronUp, Zap, Loader2, Trash2, ShieldCheck, Lock, Paperclip, Scale, ChevronLeft, ChevronRight, Receipt, FolderSearch, Wallet, Cpu, Eye, Briefcase, CheckSquare, FileCheck2, Mail } from 'lucide-react';
+import { Search, Filter, AlertCircle, FileText, CheckCircle2, MessageSquare, X, Clock, Calendar as CalendarIcon, CheckCircle, Activity, MapPin, BookOpen, History, Send, Download, ChevronDown, ChevronUp, Zap, Loader2, Trash2, ShieldCheck, Lock, Paperclip, Scale, ChevronLeft, Receipt, FolderSearch, Wallet, Cpu, Eye, Briefcase, CheckSquare, FileCheck2, Mail } from 'lucide-react';
 import { format, subDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import api, { uploadPdfInChunks, submitToServer, dataUrlToFile } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import SystemAlertModal, { type AlertType } from './common/SystemAlertModal';
+import PaginationBar from './common/PaginationBar';
 import TabRegistroDiario from './employee/TabRegistroDiario';
 import TabLibroIngresos from './employee/TabLibroIngresos';
 import TabAgenda from './employee/TabAgenda';
@@ -1624,7 +1625,7 @@ export default function AdminDashboard() {
         </div>
       }
     >
-      <div className="space-y-4 animate-page-enter">
+      <div className="space-y-4 animate-page-enter min-w-0 max-w-full">
         <SystemAlertModal
           isOpen={systemAlert.isOpen}
           type={systemAlert.type}
@@ -1687,11 +1688,11 @@ export default function AdminDashboard() {
       {!selectedReport ? (
       <>
       {activeView === 'bitacoras' && (
-        <div className="bg-white rounded-3xl shadow-md shadow-blue-950/8 border border-blue-200">
+        <div className="bg-white rounded-3xl shadow-md shadow-blue-950/8 border border-blue-200 min-w-0 max-w-full">
 
           {/* Controles y Búsqueda Compactos */}
-          <div className="p-3.5 sm:p-4 border-b border-blue-200 flex flex-col md:flex-row gap-3 items-center justify-between bg-[#eef4ff] rounded-t-3xl">
-            <div className="relative w-full md:w-80">
+          <div className="p-3.5 sm:p-4 border-b border-blue-200 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between bg-[#eef4ff] rounded-t-3xl">
+            <div className="relative w-full md:w-80 min-w-0">
               <Search className="absolute left-3.5 top-2.5 text-slate-400 w-4 h-4" />
               <input
                 type="text"
@@ -1702,16 +1703,17 @@ export default function AdminDashboard() {
               />
             </div>
             <div className="flex flex-wrap sm:flex-nowrap gap-2 w-full md:w-auto">
-              <div className="relative flex-1 md:flex-none">
+              <div className="relative flex-1 md:flex-none min-w-0">
                 <button
                   onClick={() => setShowDateFilter(!showDateFilter)}
-                  className="w-full bg-white border border-slate-200 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 hover:border-slate-300 hover:bg-slate-50 transition-all shadow-xs cursor-pointer"
+                  className="w-full bg-white border border-slate-200 text-slate-700 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 hover:border-slate-300 hover:bg-slate-50 transition-all shadow-xs cursor-pointer truncate"
                 >
-                  <CalendarIcon className="w-4 h-4 text-blue-500" /> {datePreset === 'Todos' ? 'Filtrar por Fecha' : datePreset}
+                  <CalendarIcon className="w-4 h-4 text-blue-500 shrink-0" />
+                  <span className="truncate">{datePreset === 'Todos' ? 'Filtrar por Fecha' : datePreset}</span>
                 </button>
 
                 {showDateFilter && (
-                  <div className="absolute right-0 mt-1.5 w-44 bg-white rounded-xl shadow-xl border border-slate-200 overflow-hidden z-40 animate-in fade-in slide-in-from-top-1">
+                  <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-44 bg-white rounded-xl shadow-xl border border-slate-200 overflow-hidden z-40 animate-in fade-in slide-in-from-top-1">
                     <div className="p-2 bg-slate-50 border-b border-slate-100 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Fechas Rápidas</div>
                     {['Todos', 'Hoy', 'Ayer', 'Últimos 7 días'].map(preset => (
                       <button
@@ -1725,12 +1727,13 @@ export default function AdminDashboard() {
                   </div>
                 )}
               </div>
-              <div className="relative flex-1 md:flex-none">
+              <div className="relative flex-1 md:flex-none min-w-0">
                 <button
                   onClick={() => setShowFilters(!showFilters)}
-                  className="w-full bg-white border border-slate-200 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 hover:border-slate-300 hover:bg-slate-50 transition-all shadow-xs cursor-pointer"
+                  className="w-full bg-white border border-slate-200 text-slate-700 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 hover:border-slate-300 hover:bg-slate-50 transition-all shadow-xs cursor-pointer truncate"
                 >
-                  <Filter className="w-4 h-4 text-blue-500" /> {statusFilter === 'Todos' ? 'Filtrar por Estado' : statusFilter}
+                  <Filter className="w-4 h-4 text-blue-500 shrink-0" />
+                  <span className="truncate">{statusFilter === 'Todos' ? 'Filtrar por Estado' : statusFilter}</span>
                 </button>
 
                 {showFilters && (
@@ -1751,10 +1754,10 @@ export default function AdminDashboard() {
               <button
                 type="button"
                 onClick={() => setShowAttendanceModal(true)}
-                className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black px-3.5 py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer whitespace-nowrap"
+                className="w-full sm:w-auto bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black px-3.5 py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer whitespace-nowrap"
                 title="Generar reporte consolidado de horas de entrada y salida (PDF)"
               >
-                <FileText className="w-4 h-4" /> Reporte Horas Asistencia (PDF)
+                <FileText className="w-4 h-4 shrink-0" /> Reporte Horas Asistencia (PDF)
               </button>
             </div>
           </div>
@@ -1996,66 +1999,19 @@ export default function AdminDashboard() {
             </table>
           </div>
           {/* Footer de Paginación Inteligente */}
-          <div className="p-4 bg-slate-50/80 border-t border-slate-200/80 flex flex-col sm:flex-row justify-between items-center gap-3 rounded-b-3xl text-xs text-slate-500 font-medium px-6">
-            <div className="flex items-center gap-3 flex-wrap">
-              <span>
-                Mostrando <strong className="text-slate-800">{filteredReports.length === 0 ? 0 : (validCurrentPage - 1) * itemsPerPage + 1}</strong> - <strong className="text-slate-800">{Math.min(validCurrentPage * itemsPerPage, filteredReports.length)}</strong> de <strong className="text-slate-800">{filteredReports.length}</strong> bitácoras
-              </span>
-
-              <div className="flex items-center gap-1.5 pl-3 border-l border-slate-200">
-                <span className="text-[11px] text-slate-400 font-bold">Por página:</span>
-                <select
-                  value={itemsPerPage}
-                  onChange={(e) => {
-                    setItemsPerPage(Number(e.target.value));
-                    setCurrentPage(1);
-                  }}
-                  className="bg-white border border-slate-200 text-slate-700 rounded-lg px-2 py-1 text-xs font-bold outline-none cursor-pointer hover:border-slate-300 transition-colors shadow-2xs"
-                >
-                  <option value={5}>5</option>
-                  <option value={10}>10</option>
-                  <option value={20}>20</option>
-                  <option value={50}>50</option>
-                </select>
-              </div>
-            </div>
-
-            {totalPages > 1 && (
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                  disabled={validCurrentPage === 1}
-                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
-                >
-                  <ChevronLeft className="w-4 h-4" /> Anterior
-                </button>
-
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                  <button
-                    key={page}
-                    type="button"
-                    onClick={() => setCurrentPage(page)}
-                    className={`w-7 h-7 rounded-lg font-bold text-xs transition-all cursor-pointer ${
-                      validCurrentPage === page
-                        ? 'bg-blue-600 text-white shadow-sm font-black'
-                        : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
-                    }`}
-                  >
-                    {page}
-                  </button>
-                ))}
-
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                  disabled={validCurrentPage === totalPages}
-                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
-                >
-                  Siguiente <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            )}
+          <div className="px-4 sm:px-6 pb-4 bg-slate-50/80 border-t border-slate-200/80 rounded-b-3xl">
+            <PaginationBar
+              totalItems={filteredReports.length}
+              currentPage={validCurrentPage}
+              pageSize={itemsPerPage}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(nextSize) => {
+                setItemsPerPage(nextSize);
+                setCurrentPage(1);
+              }}
+              itemLabel="bitácoras"
+              pageSizeOptions={[5, 10, 20, 50]}
+            />
           </div>
         </div>
       )}

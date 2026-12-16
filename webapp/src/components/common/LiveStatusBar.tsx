@@ -226,7 +226,7 @@ export default function LiveStatusBar() {
       <div className="relative z-10 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2 flex-wrap">
 
         {/* SECCIÓN 1: RELOJ DIGITAL & FECHA EN VIVO */}
-        <div className="flex items-center gap-2.5 bg-blue-50 border border-blue-200/80 px-3 py-1.5 rounded-xl flex-1 min-w-[180px] transition-all">
+        <div className="flex items-center gap-2.5 bg-blue-50 border border-blue-200/80 px-3 py-1.5 rounded-xl flex-1 w-full md:w-auto min-w-0 transition-all">
           <div className="w-7 h-7 rounded-lg bg-[#1e3a8a] text-white flex items-center justify-center shrink-0 shadow-2xs">
             <Clock className="w-3.5 h-3.5 text-sky-200 animate-spin" style={{ animationDuration: '60s' }} />
           </div>
@@ -282,7 +282,7 @@ export default function LiveStatusBar() {
         </div>
 
         {/* SECCIÓN 3: MONITOR DE CLIMA MULTICIUDAD */}
-        <div className="relative city-dropdown-container shrink-0 min-w-[160px]">
+        <div className="relative city-dropdown-container shrink-0 w-full md:w-auto md:min-w-[160px] min-w-0">
           <button
             type="button"
             onClick={() => setIsCityDropdownOpen(!isCityDropdownOpen)}

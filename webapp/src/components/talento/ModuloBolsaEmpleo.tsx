@@ -3,12 +3,13 @@ import {
   Briefcase, Search, Filter, RefreshCw, ExternalLink, 
   MessageCircle, Mail, FileText, Clock, 
   Trash2, AlertCircle, MessageSquare, Save, X,
-  ChevronLeft, ChevronRight, CheckCircle2, Users,
+  CheckCircle2, Users,
   Phone, Send, Loader2, Copy, Check, Link2
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { supabaseGetCandidatosBolsa, invalidateCandidatosCache } from '../../lib/supabaseAdapter';
 import { enviarCorreoCandidatoBolsa } from '../../lib/emailClient';
+import PaginationBar from '../common/PaginationBar';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 
@@ -206,7 +207,6 @@ export default function ModuloBolsaEmpleo() {
   }, [candidatos, searchTerm, filtroCargo, filtroEstado]);
 
   // Paginación calculada
-  const totalPages = Math.max(1, Math.ceil(candidatosFiltrados.length / pageSize));
   const paginatedCandidatos = useMemo(() => {
     const startIndex = (currentPage - 1) * pageSize;
     return candidatosFiltrados.slice(startIndex, startIndex + pageSize);
@@ -770,65 +770,19 @@ export default function ModuloBolsaEmpleo() {
 
       {/* 5. PAGINACIÓN */}
       {candidatosFiltrados.length > 0 && (
-        <div className="bg-white p-4 rounded-3xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
-          <div className="text-slate-500 font-medium flex items-center gap-3">
-            <span>
-              Mostrando <strong className="text-slate-800 font-bold">{Math.min(candidatosFiltrados.length, (currentPage - 1) * pageSize + 1)}</strong> a <strong className="text-slate-800 font-bold">{Math.min(candidatosFiltrados.length, currentPage * pageSize)}</strong> de <strong className="text-slate-800 font-bold">{candidatosFiltrados.length}</strong> postulaciones
-            </span>
-
-            <div className="flex items-center gap-1.5 pl-3 border-l border-slate-200">
-              <span className="text-slate-400">Por pág:</span>
-              <select
-                value={pageSize}
-                onChange={e => setPageSize(Number(e.target.value))}
-                className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-700 outline-none cursor-pointer"
-              >
-                <option value={4}>4</option>
-                <option value={8}>8</option>
-                <option value={15}>15</option>
-                <option value={30}>30</option>
-              </select>
-            </div>
-          </div>
-
-          {totalPages > 1 && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={currentPage === 1}
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-bold flex items-center gap-1 transition-all cursor-pointer"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" /> Anterior
-              </button>
-
-              <div className="flex items-center gap-1">
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                  <button
-                    key={page}
-                    type="button"
-                    onClick={() => setCurrentPage(page)}
-                    className={`min-w-[32px] h-8 rounded-xl font-bold transition-all cursor-pointer text-xs flex items-center justify-center ${
-                      page === currentPage 
-                        ? 'bg-blue-600 text-white shadow-xs' 
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    }`}
-                  >
-                    {page}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                disabled={currentPage === totalPages}
-                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-bold flex items-center gap-1 transition-all cursor-pointer"
-              >
-                Siguiente <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
+        <div className="bg-white px-4 sm:px-5 pb-4 rounded-3xl border border-slate-200/90 shadow-2xs">
+          <PaginationBar
+            totalItems={candidatosFiltrados.length}
+            currentPage={currentPage}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setCurrentPage(1);
+            }}
+            itemLabel="postulaciones"
+            pageSizeOptions={[4, 8, 15, 30]}
+          />
         </div>
       )}
 

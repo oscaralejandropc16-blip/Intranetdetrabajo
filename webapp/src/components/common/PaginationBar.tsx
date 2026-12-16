@@ -112,7 +112,7 @@ export default function PaginationBar({
             <span>Anterior</span>
           </button>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 flex-wrap justify-center">
             {visiblePages.map((p, idx) =>
               p === '...' ? (
                 <span key={`dots-${idx}`} className="px-1.5 py-1 text-slate-400 font-bold">

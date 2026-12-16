@@ -335,7 +335,7 @@ function App() {
   return (
     <Router>
       <RouteVersionWatcher onViewChange={notifyViewChanged} />
-      <div className={`min-h-screen bg-kant-canvas flex flex-col font-sans transition-colors duration-500 ${themeConfig.themeClass}`}>
+      <div className={`min-h-screen w-full max-w-full overflow-x-clip bg-kant-canvas flex flex-col font-sans transition-colors duration-500 ${themeConfig.themeClass}`}>
         {/* ═══ Navbar Corporativo Azul Zafiro ═══ */}
         <nav className="sticky top-0 z-50 bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#1d4ed8] text-white border-b border-blue-400/25 shadow-lg shadow-blue-950/20">
           {/* Línea superior institucional adaptativa */}
@@ -394,7 +394,7 @@ function App() {
         </nav>
 
         {/* ═══ Contenido Principal ═══ */}
-        <main className="flex-1 w-full flex flex-col">
+        <main className="flex-1 w-full max-w-full min-w-0 flex flex-col">
           <Routes>
             <Route path="/" element={isAdmin ? <AdminDashboard /> : <EmployeeDashboard />} />
             <Route path="/admin" element={isAdmin ? <AdminDashboard /> : <Navigate to="/" />} />

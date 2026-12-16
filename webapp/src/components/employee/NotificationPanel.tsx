@@ -3,8 +3,6 @@ import {
   MessageSquare,
   AlertCircle,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Search,
   CheckCheck,
   Inbox,
@@ -23,6 +21,7 @@ import {
 } from 'lucide-react';
 import { checkIsFromBoss } from '../chat/WhatsAppStyleChat';
 import { normalizeSupervisorName, supabaseGetRecibosNomina } from '../../lib/supabaseAdapter';
+import PaginationBar from '../common/PaginationBar';
 import { exportarReciboNominaPDF } from '../../lib/pdfExportNomina';
 
 export interface Notification {
@@ -777,60 +776,18 @@ export default function NotificationPanel({ notifications, setNotifications, onN
 
       {/* 4. BARRA DE PAGINACIÓN INFERIOR */}
       {filteredNotifications.length > 0 && (
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-slate-200/80">
-
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-bold text-slate-500">
-              Mostrando {((validCurrentPage - 1) * itemsPerPage) + 1} - {Math.min(validCurrentPage * itemsPerPage, filteredNotifications.length)} de {filteredNotifications.length} mensajes
-            </span>
-
-            <select
-              value={itemsPerPage}
-              onChange={(e) => { setItemsPerPage(Number(e.target.value)); setCurrentPage(1); }}
-              className="bg-slate-50 border border-slate-200 text-slate-700 text-[11px] font-bold rounded-lg px-2 py-1 focus:ring-2 focus:ring-blue-500/20 outline-none cursor-pointer"
-            >
-              <option value={5}>5 por pág.</option>
-              <option value={10}>10 por pág.</option>
-              <option value={20}>20 por pág.</option>
-            </select>
-          </div>
-
-          {totalPages > 1 && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                disabled={validCurrentPage === 1}
-                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" /> Anterior
-              </button>
-
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                <button
-                  key={page}
-                  type="button"
-                  onClick={() => setCurrentPage(page)}
-                  className={`w-7 h-7 rounded-lg font-bold text-xs transition-all cursor-pointer ${validCurrentPage === page
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                    }`}
-                >
-                  {page}
-                </button>
-              ))}
-
-              <button
-                type="button"
-                onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                disabled={validCurrentPage === totalPages}
-                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
-              >
-                Siguiente <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-        </div>
+        <PaginationBar
+          totalItems={filteredNotifications.length}
+          currentPage={validCurrentPage}
+          pageSize={itemsPerPage}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={(nextSize) => {
+            setItemsPerPage(nextSize);
+            setCurrentPage(1);
+          }}
+          itemLabel="mensajes"
+          pageSizeOptions={[5, 10, 20]}
+        />
       )}
 
       {/* MODAL DE PREVISUALIZACIÓN DE CAPTURE BANCARIO */}
