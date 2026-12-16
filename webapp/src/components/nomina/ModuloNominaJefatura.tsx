@@ -1392,11 +1392,12 @@ Lo que se mantendrá 100% seguro e intacto:
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
-      {/* 1. Header con Estética Ejecutiva Clara y Moderna */}
+      {/* 1. Header con Estética Ejecutiva Clara y Orden Prioritario en Móvil */}
       <div className="bg-white border border-blue-200 rounded-3xl p-4 sm:p-6 lg:p-7 text-slate-900 shadow-md shadow-blue-950/8 relative overflow-hidden">
-        <div className="relative z-10 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 lg:gap-6">
-          <div className="min-w-0">
-            <div className="inline-flex items-center gap-2 px-3 py-1 bg-blue-100/80 text-[#1e3a8a] border border-blue-200 rounded-full text-[11px] sm:text-xs font-bold uppercase tracking-wider mb-2.5">
+        <div className="relative z-10 flex flex-col lg:grid lg:grid-cols-[1fr_auto] lg:items-center gap-3.5 sm:gap-4 lg:gap-5">
+          {/* Título principal */}
+          <div className="min-w-0 order-1">
+            <div className="inline-flex items-center gap-2 px-3 py-1 bg-blue-100/80 text-[#1e3a8a] border border-blue-200 rounded-full text-[11px] sm:text-xs font-bold uppercase tracking-wider mb-2">
               <Building2 className="w-3.5 h-3.5 text-blue-700 shrink-0" /> Módulo de Jefatura • Román & Delgado
             </div>
             <h2 className="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight text-slate-900 flex items-center gap-3">
@@ -1410,138 +1411,142 @@ Lo que se mantendrá 100% seguro e intacto:
             </p>
           </div>
 
-          {/* Configuración de Tasa BCV Oficial */}
-          <div className="bg-slate-50/90 border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 flex items-center justify-between gap-4 w-full lg:w-auto shrink-0 shadow-2xs">
-                <div>
-                  <div className="flex items-center gap-2 mb-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-600">Tasa Oficial del Día (BCV)</span>
-                    <span className="text-[9px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">En Vivo</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-slate-800 font-extrabold text-base">Bs.</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={tasaCambio}
-                      onChange={(e) => setTasaCambio(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-28 bg-white border border-slate-300 rounded-xl px-2.5 py-1 text-sm font-black text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 shadow-2xs"
-                      title="Tasa oficial del BCV del día"
-                    />
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const res = await fetch('https://ve.dolarapi.com/v1/dolares/oficial');
-                          const data = await res.json();
-                          if (data?.promedio) {
-                            setTasaCambio(data.promedio);
-                            localStorage.setItem('rd_bcv_usd', String(data.promedio));
-                            window.dispatchEvent(new CustomEvent('rd_bcv_updated', { detail: data.promedio }));
-                          }
-                        } catch { }
-                      }}
-                      title="Actualizar con la tasa oficial BCV de hoy"
-                      className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-slate-200/70 rounded-xl transition-all cursor-pointer"
-                    >
-                      <RefreshCw className="w-4 h-4" />
-                    </button>
-                  </div>
+          {/* Selector de Período a Liquidar: aparece primero debajo del título en teléfono y encima de pestañas en escritorio */}
+          {activeTab === 'quincena_actual' && (
+            <div className="order-2 lg:order-3 lg:col-span-2 bg-blue-50/75 rounded-2xl border border-blue-200/90 p-3 sm:p-3.5 flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-2.5 sm:gap-3">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 sm:gap-2.5 w-full lg:w-auto">
+                <span className="text-[11px] font-black uppercase tracking-wider text-[#1e3a8a] sm:mr-1">
+                  Período a liquidar:
+                </span>
+                {/* Quincena */}
+                <div className="grid grid-cols-2 sm:inline-flex bg-white/90 p-1 rounded-2xl border border-blue-200/80 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedQuincena(1)}
+                    className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${selectedQuincena === 1 ? 'bg-[#1e3a8a] text-white shadow-2xs font-extrabold' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                  >
+                    1ra Qna (1-15)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedQuincena(2)}
+                    className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${selectedQuincena === 2 ? 'bg-[#1e3a8a] text-white shadow-2xs font-extrabold' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                  >
+                    2da Qna (16-Fin)
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:flex items-center gap-2">
+                  {/* Mes */}
+                  <select
+                    value={selectedMes}
+                    onChange={(e) => setSelectedMes(Number(e.target.value))}
+                    className="w-full sm:w-auto bg-white border border-blue-200 text-slate-800 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 cursor-pointer shadow-2xs"
+                  >
+                    {['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'].map((m, idx) => (
+                      <option key={m} value={idx + 1}>{m}</option>
+                    ))}
+                  </select>
+
+                  {/* Año */}
+                  <select
+                    value={selectedAnio}
+                    onChange={(e) => setSelectedAnio(Number(e.target.value))}
+                    className="w-full sm:w-auto bg-white border border-blue-200 text-slate-800 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 cursor-pointer shadow-2xs"
+                  >
+                    {[2025, 2026, 2027].map(y => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
-            </div>
 
-            {/* Navegación principal del módulo en una sola fila limpia */}
-            <div className="mt-5 sm:mt-6 pt-4 border-t border-slate-100">
-              <div className="grid grid-cols-2 sm:inline-flex flex-wrap items-stretch sm:items-center gap-1.5 bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/80 w-full sm:w-auto">
+              <span className="text-xs text-slate-600 font-medium lg:text-right">
+                Período: <strong className="text-slate-900 font-bold">{periodoInicio}</strong> al <strong className="text-slate-900 font-bold">{periodoFin}</strong>
+              </span>
+            </div>
+          )}
+
+          {/* Configuración de Tasa BCV Oficial */}
+          <div className="order-3 lg:order-2 bg-slate-50/90 border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 flex items-center justify-between gap-4 w-full lg:w-auto shrink-0 shadow-2xs">
+            <div>
+              <div className="flex items-center gap-2 mb-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="text-[10px] font-black uppercase tracking-wider text-slate-600">Tasa Oficial del Día (BCV)</span>
+                <span className="text-[9px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">En Vivo</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-slate-800 font-extrabold text-base">Bs.</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={tasaCambio}
+                  onChange={(e) => setTasaCambio(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-28 bg-white border border-slate-300 rounded-xl px-2.5 py-1 text-sm font-black text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 shadow-2xs"
+                  title="Tasa oficial del BCV del día"
+                />
                 <button
-                  onClick={() => setActiveTab('quincena_actual')}
-                  className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer text-center whitespace-nowrap ${activeTab === 'quincena_actual' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const res = await fetch('https://ve.dolarapi.com/v1/dolares/oficial');
+                      const data = await res.json();
+                      if (data?.promedio) {
+                        setTasaCambio(data.promedio);
+                        localStorage.setItem('rd_bcv_usd', String(data.promedio));
+                        window.dispatchEvent(new CustomEvent('rd_bcv_updated', { detail: data.promedio }));
+                      }
+                    } catch { }
+                  }}
+                  title="Actualizar con la tasa oficial BCV de hoy"
+                  className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-slate-200/70 rounded-xl transition-all cursor-pointer"
                 >
-                  Quincena en Curso
-                </button>
-                <button
-                  onClick={() => setActiveTab('pagos_especiales')}
-                  className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center cursor-pointer text-center whitespace-nowrap ${activeTab === 'pagos_especiales' ? 'bg-white text-amber-800 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                >
-                  <span>Pagos Especiales ({recibosEspecialesCount})</span>
-                </button>
-                <button
-                  onClick={() => setActiveTab('historial')}
-                  className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer text-center whitespace-nowrap ${activeTab === 'historial' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                >
-                  Historial ({recibosHistorial.length})
-                </button>
-                <button
-                  onClick={() => setActiveTab('expedientes_personal')}
-                  className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center cursor-pointer text-center whitespace-nowrap ${activeTab === 'expedientes_personal' ? 'bg-white text-indigo-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                >
-                  <span>Expedientes RRHH ({plantillaPersonal.length})</span>
+                  <RefreshCw className="w-4 h-4" />
                 </button>
               </div>
             </div>
           </div>
 
+          {/* Navegación principal del módulo */}
+          <div className="order-4 lg:col-span-2 pt-3 border-t border-slate-100">
+            <div className="grid grid-cols-2 sm:inline-flex flex-wrap items-stretch sm:items-center gap-1.5 bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/80 w-full sm:w-auto">
+              <button
+                onClick={() => setActiveTab('quincena_actual')}
+                className={`min-h-[40px] px-2.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer text-center whitespace-nowrap ${activeTab === 'quincena_actual' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+              >
+                Quincena en Curso
+              </button>
+              <button
+                onClick={() => setActiveTab('pagos_especiales')}
+                className={`min-h-[40px] px-2.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center cursor-pointer text-center whitespace-nowrap ${activeTab === 'pagos_especiales' ? 'bg-white text-amber-800 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+              >
+                <span>Pagos Especiales ({recibosEspecialesCount})</span>
+              </button>
+              <button
+                onClick={() => setActiveTab('historial')}
+                className={`min-h-[40px] px-2.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer text-center whitespace-nowrap ${activeTab === 'historial' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+              >
+                Historial ({recibosHistorial.length})
+              </button>
+              <button
+                onClick={() => setActiveTab('expedientes_personal')}
+                className={`min-h-[40px] px-2.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center cursor-pointer text-center whitespace-nowrap ${activeTab === 'expedientes_personal' ? 'bg-white text-indigo-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+              >
+                <span>Expedientes RRHH ({plantillaPersonal.length})</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
           {activeTab === 'quincena_actual' && (
             <>
-              {/* Selector de Quincena, Mes y Año (exclusivo de Quincena en Curso) */}
-              <div className="bg-white rounded-3xl border border-slate-200/90 p-3.5 sm:p-4 shadow-2xs flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3">
-                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 w-full lg:w-auto">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 sm:mr-1">
-                    Período a liquidar:
-                  </span>
-                  {/* Quincena */}
-                  <div className="grid grid-cols-2 sm:inline-flex bg-slate-100/90 p-1 rounded-2xl border border-slate-200/80 w-full sm:w-auto">
-                    <button
-                      onClick={() => setSelectedQuincena(1)}
-                      className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${selectedQuincena === 1 ? 'bg-white text-blue-700 shadow-2xs font-extrabold' : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                    >
-                      1ra Qna (1-15)
-                    </button>
-                    <button
-                      onClick={() => setSelectedQuincena(2)}
-                      className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${selectedQuincena === 2 ? 'bg-white text-blue-700 shadow-2xs font-extrabold' : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                    >
-                      2da Qna (16-Fin)
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:flex items-center gap-2">
-                    {/* Mes */}
-                    <select
-                      value={selectedMes}
-                      onChange={(e) => setSelectedMes(Number(e.target.value))}
-                      className="w-full sm:w-auto bg-slate-50 border border-slate-200 text-slate-800 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 cursor-pointer shadow-2xs"
-                    >
-                      {['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'].map((m, idx) => (
-                        <option key={m} value={idx + 1}>{m}</option>
-                      ))}
-                    </select>
-
-                    {/* Año */}
-                    <select
-                      value={selectedAnio}
-                      onChange={(e) => setSelectedAnio(Number(e.target.value))}
-                      className="w-full sm:w-auto bg-slate-50 border border-slate-200 text-slate-800 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 cursor-pointer shadow-2xs"
-                    >
-                      {[2025, 2026, 2027].map(y => (
-                        <option key={y} value={y}>{y}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <span className="text-xs text-slate-500 font-medium lg:text-right">
-                  Período: <strong className="text-slate-800 font-bold">{periodoInicio}</strong> al <strong className="text-slate-800 font-bold">{periodoFin}</strong>
-                </span>
-              </div>
-
               {/* 2. KPIs y Métricas de la Quincena */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {/* KPI: Total Quincena en Bolívares */}
