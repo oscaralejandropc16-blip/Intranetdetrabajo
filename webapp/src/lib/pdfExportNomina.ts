@@ -242,33 +242,64 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
 
   const finalY = (doc as any).lastAutoTable.finalY || currentY + 25;
 
-  // 4. Fila de Totales en Blanco y Negro
-  const totalsY = finalY + 1.8;
-  doc.setFillColor(242, 242, 242);
-  doc.rect(marginX, totalsY, contentWidth, 6.8, 'F');
-  doc.setDrawColor(150, 150, 150);
+  // 4. Fila de Subtotales y Total Neto en Divisas (Blanco y Negro)
+  const subY = finalY + 1.5;
+  const subH = 6.0;
+  doc.setFillColor(246, 246, 246);
+  doc.rect(marginX, subY, contentWidth, subH, 'F');
+  doc.setDrawColor(165, 165, 165);
   doc.setLineWidth(0.3);
-  doc.rect(marginX, totalsY, contentWidth, 6.8, 'D');
+  doc.rect(marginX, subY, contentWidth, subH, 'D');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(17, 17, 17);
-  doc.text('TOTALES:', marginX + (contentWidth * 0.50) - 4, totalsY + 4.5, { align: 'right' });
+  doc.setFontSize(7.1);
+  doc.setTextColor(55, 55, 55);
+  doc.text('SUBTOTALES:', marginX + (contentWidth * 0.50) - 4, subY + 4.1, { align: 'right' });
   doc.text(
     esMonedaBs ? formatMonto(recibo.netoPagarVes, 'VES') : formatMonto(recibo.totalDevengado, 'USD'),
     marginX + (contentWidth * 0.83) - 2,
-    totalsY + 4.5,
+    subY + 4.1,
     { align: 'right' }
   );
   doc.text(
-    recibo.totalDeducciones > 0 ? formatMonto(recibo.totalDeducciones, 'USD') : '—',
+    recibo.totalDeducciones > 0 ? `-${formatMonto(recibo.totalDeducciones, 'USD')}` : '—',
     pageWidth - marginX - 2,
-    totalsY + 4.5,
+    subY + 4.1,
+    { align: 'right' }
+  );
+
+  // Fila destacada de Total Divisas (Neto tras restar deducciones)
+  const netRowY = subY + subH;
+  const netRowH = 6.4;
+  doc.setFillColor(235, 235, 235);
+  doc.rect(marginX, netRowY, contentWidth, netRowH, 'F');
+  doc.setDrawColor(120, 120, 120);
+  doc.setLineWidth(0.35);
+  doc.rect(marginX, netRowY, contentWidth, netRowH, 'D');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.4);
+  doc.setTextColor(17, 17, 17);
+  const netFormulaNote =
+    !esMonedaBs && recibo.totalDeducciones > 0
+      ? `  (${formatMonto(recibo.totalDevengado, 'USD')} - ${formatMonto(recibo.totalDeducciones, 'USD')})`
+      : '';
+  doc.text(
+    `${esMonedaBs ? 'TOTAL DIVISAS (REF. USD)' : 'TOTAL DIVISAS (NETO USD)'}${netFormulaNote}:`,
+    marginX + (contentWidth * 0.83) - 2,
+    netRowY + 4.4,
+    { align: 'right' }
+  );
+  doc.setFontSize(8.2);
+  doc.text(
+    formatMonto(recibo.netoPagarUsd, 'USD'),
+    pageWidth - marginX - 2,
+    netRowY + 4.5,
     { align: 'right' }
   );
 
   // 5. Constancia de Pago (Izquierda) y Neto a Pagar (Derecha)
-  const netY = totalsY + 9;
+  const netY = netRowY + netRowH + 2.2;
   const boxHeight = 14.5;
   const leftWidth = contentWidth * 0.46;
   const rightStartX = marginX + (contentWidth * 0.49);
@@ -326,7 +357,7 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.5);
   doc.setTextColor(55, 55, 55);
-  const refTxt = `Ref. ${formatMonto(recibo.netoPagarUsd, 'USD')}${recibo.referenciaPago ? ` • Ref: ${recibo.referenciaPago}` : ''}`;
+  const refTxt = `${esMonedaBs ? 'Ref. Divisas:' : 'Total Divisas:'} ${formatMonto(recibo.netoPagarUsd, 'USD')}${recibo.referenciaPago ? ` • Ref. Pago: ${recibo.referenciaPago}` : ''}`;
   doc.text(refTxt, pageWidth - marginX - 3.5, netY + 11, { align: 'right' });
 
   // 6. Pie Ejecutivo Único: Firma Román & Delgado | Sello Oficial | Recibido / Trabajador

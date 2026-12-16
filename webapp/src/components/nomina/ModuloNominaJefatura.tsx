@@ -3222,7 +3222,14 @@ Lo que se mantendrá 100% seguro e intacto:
                       Bs. {editingRecibo.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
                     </div>
                     <div className="text-xs text-slate-600 font-bold mt-2 flex flex-wrap items-center gap-2">
-                      <span>Equiv: <strong className="text-slate-900">$ {editingRecibo.netoPagarUsd.toFixed(2)} USD</strong></span>
+                      <span>
+                        Total Divisas: <strong className="text-slate-900">$ {editingRecibo.netoPagarUsd.toFixed(2)} USD</strong>
+                        {editingRecibo.totalDeducciones > 0 && (
+                          <span className="text-slate-500 font-semibold ml-1">
+                            (${editingRecibo.totalDevengado.toFixed(2)} - ${editingRecibo.totalDeducciones.toFixed(2)})
+                          </span>
+                        )}
+                      </span>
                       <span className="text-slate-400">•</span>
                       <span>Tasa BCV: <strong className="text-slate-900">{formatTasaBcvDisplay(editingRecibo.tasaCambio || tasaCambio)} Bs./$</strong></span>
                     </div>
@@ -3927,6 +3934,22 @@ Lo que se mantendrá 100% seguro e intacto:
                               </div>
                             );
                           })}
+                        </div>
+                        {/* Resumen de Totales del Desglose en Divisas */}
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-3 text-slate-600 font-semibold">
+                            <span>
+                              Subtotal Devengado: <strong className="text-emerald-700">$ {editingRecibo.totalDevengado.toFixed(2)}</strong>
+                            </span>
+                            {editingRecibo.totalDeducciones > 0 && (
+                              <span>
+                                Deducciones: <strong className="text-rose-700">-$ {editingRecibo.totalDeducciones.toFixed(2)}</strong>
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-black text-slate-900">
+                            Total Divisas (Neto): <span className="text-emerald-700">$ {editingRecibo.netoPagarUsd.toFixed(2)} USD</span>
+                          </div>
                         </div>
                       </div>
                     )}
