@@ -290,6 +290,106 @@ export async function deliverTransactionalEmail({
   }
 }
 
+const JEFATURA_NOMINA_EMAILS = {
+  victor: 'victorroman@romanydelgado.com',
+  luis: 'luisdelgado@romanydelgado.com',
+};
+
+function resolveNominaConsultaRecipients(destinatario) {
+  const clean = String(destinatario || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  if (clean.includes('victor') || clean.includes('roman')) {
+    return [JEFATURA_NOMINA_EMAILS.victor];
+  }
+  if (clean.includes('luis') || clean.includes('delgado')) {
+    return [JEFATURA_NOMINA_EMAILS.luis];
+  }
+  return [JEFATURA_NOMINA_EMAILS.victor, JEFATURA_NOMINA_EMAILS.luis];
+}
+
+function buildNominaConsultaServerEmail(payload, authUser) {
+  const colaborador = cleanHeaderText(payload.empleadoNombre || authUser?.u || 'Colaborador', 120);
+  const usuarioSesion = cleanHeaderText(authUser?.u || '', 80);
+  const numeroRecibo = cleanHeaderText(payload.numeroRecibo || 'S/N', 80);
+  const periodo = cleanHeaderText(payload.periodo || 'Período actual', 120);
+  const montoVes = cleanHeaderText(payload.montoVes || '', 50);
+  const montoUsd = cleanHeaderText(payload.montoUsd || '', 50);
+  const referencia = cleanHeaderText(payload.referenciaPago || '', 60);
+  const motivo = cleanHeaderText(payload.motivo || 'Consulta de Nómina', 140);
+  const diasReportados = cleanHeaderText(payload.diasReportados || '', 240);
+  const detalle = String(payload.detalle || '').trim().slice(0, 2500);
+
+  const recipients = resolveNominaConsultaRecipients(payload.destinatario);
+  const subject = cleanHeaderText(
+    `[Consulta Nómina] ${colaborador} • ${numeroRecibo} • ${motivo}`,
+    200
+  );
+
+  const montoDisplay = [montoVes ? `Bs. ${montoVes}` : '', montoUsd ? `Ref. $ ${montoUsd}` : '']
+    .filter(Boolean)
+    .join(' / ');
+
+  const text = [
+    'ROMÁN & DELGADO C.A. — AVISO DE CONSULTA / DÍAS EXTRA DE NÓMINA',
+    '',
+    `Colaborador: ${colaborador}${usuarioSesion ? ` (@${usuarioSesion})` : ''}`,
+    `Recibo: ${numeroRecibo} (${periodo})`,
+    montoDisplay ? `Monto emitido: ${montoDisplay}${referencia ? ` • Ref: ${referencia}` : ''}` : '',
+    `Motivo: ${motivo}`,
+    diasReportados ? `Días / Fechas reportadas: ${diasReportados}` : '',
+    '',
+    'Detalle / Actividades reportadas:',
+    detalle,
+    '',
+    '—',
+    'Este aviso también quedó registrado en el Chat en Vivo de Jefatura dentro de KANT para responder directamente al colaborador y verificar su liquidación en la 2da quincena.'
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const detailHtml = escapeEmailHtml(detalle).replace(/\n/g, '<br />');
+  const html = `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 580px; margin: 0 auto; color: #111827; border: 1px solid #dbeafe; border-radius: 12px; overflow: hidden;">
+      <div style="background: #172554; color: #ffffff; padding: 16px 20px;">
+        <div style="font-size: 11px; letter-spacing: 0.8px; text-transform: uppercase; color: #bfdbfe;">Román &amp; Delgado C.A. • Buzón de Nómina KANT</div>
+        <h2 style="margin: 6px 0 0; font-size: 16px;">${escapeEmailHtml(motivo)}</h2>
+      </div>
+      <div style="padding: 18px 20px; font-size: 13px; line-height: 1.55;">
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 12.5px;">
+          <tr>
+            <td style="padding: 7px 10px; border: 1px solid #e5e7eb; background: #f8fafc; color: #475569; width: 34%;">Colaborador</td>
+            <td style="padding: 7px 10px; border: 1px solid #e5e7eb; font-weight: bold;">${escapeEmailHtml(colaborador)}${usuarioSesion ? ` <span style="color: #64748b; font-weight: normal;">(@${escapeEmailHtml(usuarioSesion)})</span>` : ''}</td>
+          </tr>
+          <tr>
+            <td style="padding: 7px 10px; border: 1px solid #e5e7eb; background: #f8fafc; color: #475569;">Recibo / Período</td>
+            <td style="padding: 7px 10px; border: 1px solid #e5e7eb;"><strong>${escapeEmailHtml(numeroRecibo)}</strong> • ${escapeEmailHtml(periodo)}</td>
+          </tr>
+          ${montoDisplay ? `
+          <tr>
+            <td style="padding: 7px 10px; border: 1px solid #e5e7eb; background: #f8fafc; color: #475569;">Monto Emitido</td>
+            <td style="padding: 7px 10px; border: 1px solid #e5e7eb;">${escapeEmailHtml(montoDisplay)}${referencia ? ` • Ref: ${escapeEmailHtml(referencia)}` : ''}</td>
+          </tr>` : ''}
+          ${diasReportados ? `
+          <tr>
+            <td style="padding: 7px 10px; border: 1px solid #e5e7eb; background: #f8fafc; color: #475569;">Días Reportados</td>
+            <td style="padding: 7px 10px; border: 1px solid #e5e7eb; font-weight: bold; color: #1d4ed8;">${escapeEmailHtml(diasReportados)}</td>
+          </tr>` : ''}
+        </table>
+        <div style="padding: 12px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #1d4ed8; border-radius: 8px; margin-bottom: 14px;">
+          <div style="font-size: 11px; font-weight: bold; text-transform: uppercase; color: #475569; margin-bottom: 4px;">Detalle / Actividades Reportadas</div>
+          <div style="color: #0f172a;">${detailHtml}</div>
+        </div>
+        <p style="margin: 0; font-size: 12px; color: #475569;">Este reporte también quedó enviado en tu <strong>Chat en Vivo de Jefatura</strong> en KANT para responderle al colaborador y verificar su cuadre en la <strong>2da quincena</strong>.</p>
+      </div>
+    </div>
+  `.trim();
+
+  return { recipients, subject, text, html, detalle };
+}
+
 /**
  * Envía un correo transaccional o circular oficial (1 o múltiples destinatarios,
  * con PDF adjunto opcional) usando Resend API o SMTP directo (PrivateEmail / Google Workspace).
@@ -312,14 +412,6 @@ export async function handleSendEmailRequest({
     return { status: 401, body: { data: null, error: { code: 'UNAUTHORIZED', message: 'Sesión no válida o expirada.' } } };
   }
 
-  const role = String(auth.user.r || '').toLowerCase();
-  if (!auth.user.a && role !== 'jefatura' && role !== 'sistemas') {
-    return {
-      status: 403,
-      body: { data: null, error: { code: 'FORBIDDEN', message: 'Solo Jefatura o Sistemas pueden enviar correos desde KANT.' } }
-    };
-  }
-
   let payload = body;
   if (typeof payload === 'string') {
     try {
@@ -329,6 +421,57 @@ export async function handleSendEmailRequest({
     }
   }
   payload = payload || {};
+
+  // Canal acotado para empleados: notificación de duda o días extra de nómina hacia los buzones oficiales de Jefatura
+  if (payload.kind === 'consulta_nomina') {
+    const consulta = buildNominaConsultaServerEmail(payload, auth.user);
+    if (!consulta.detalle) {
+      return {
+        status: 400,
+        body: { data: null, error: { code: 'EMPTY_BODY', message: 'Debes describir tu consulta antes de enviarla.' } }
+      };
+    }
+
+    const consultaResult = await deliverTransactionalEmail({
+      recipients: consulta.recipients,
+      subject: consulta.subject,
+      text: consulta.text,
+      html: consulta.html,
+      attachments: [],
+      env,
+      fetchImpl,
+      createTransportImpl
+    });
+
+    if (!consultaResult.ok) {
+      return {
+        status: consultaResult.status,
+        body: {
+          data: null,
+          error: {
+            code: consultaResult.errorCode,
+            message: consultaResult.errorMessage
+          }
+        }
+      };
+    }
+
+    return {
+      status: 200,
+      body: {
+        data: consultaResult.data,
+        error: null
+      }
+    };
+  }
+
+  const role = String(auth.user.r || '').toLowerCase();
+  if (!auth.user.a && role !== 'jefatura' && role !== 'sistemas') {
+    return {
+      status: 403,
+      body: { data: null, error: { code: 'FORBIDDEN', message: 'Solo Jefatura o Sistemas pueden enviar correos desde KANT.' } }
+    };
+  }
 
   const parsedTo = parseRecipients(payload.to);
   if (!parsedTo.valid) {

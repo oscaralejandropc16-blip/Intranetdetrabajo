@@ -16,6 +16,7 @@ import {
   buildMensajeConsultaNominaChat
 } from '../../types/nomina';
 import { supabaseGetRecibosNomina, checkIsSistemas } from '../../lib/supabaseAdapter';
+import { enviarAlertaCorreoConsultaNomina } from '../../lib/emailClient';
 import { submitToServer } from '../../lib/api';
 import { exportarReciboNominaPDF } from '../../lib/pdfExportNomina';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
@@ -158,16 +159,29 @@ export default function ModuloNominaEmpleado({ onOpenChat }: ModuloNominaEmplead
         date: dateIso
       });
 
+      const mailRes = await enviarAlertaCorreoConsultaNomina({
+        recibo: consultaRecibo,
+        destinatario: consultaDestinatario,
+        motivo: consultaMotivo,
+        diasReportados: consultaDias,
+        detalle: consultaDetalle,
+        empleadoNombre: currentUserName
+      });
+
       window.dispatchEvent(new Event('rd_employee_messages_updated'));
       const targetForChat = consultaDestinatario === 'Jefatura' ? 'Victor Roman' : consultaDestinatario;
       const reciboNum = consultaRecibo.numeroRecibo;
       setConsultaRecibo(null);
 
+      const correoConfirmTxt = mailRes.ok && mailRes.sent.length > 0
+        ? ` Además se envió aviso automático a ${mailRes.sent.join(' y ')}.`
+        : '';
+
       setSystemAlert({
         isOpen: true,
         type: 'success',
         title: 'Consulta Enviada a Jefatura',
-        message: `Tu reporte sobre el recibo ${reciboNum} se envió directo al Chat en Vivo de ${consultaDestinatario === 'Jefatura' ? 'Jefatura (Víctor Román / Luis Delgado)' : consultaDestinatario}.\n\nRecuerda que los días adicionales verificados se cuadran y pagan en la 2da quincena.`,
+        message: `Tu reporte sobre el recibo ${reciboNum} se envió directo al Chat en Vivo de ${consultaDestinatario === 'Jefatura' ? 'Jefatura (Víctor Román / Luis Delgado)' : consultaDestinatario}.${correoConfirmTxt}\n\nRecuerda que los días adicionales verificados se cuadran y pagan en la 2da quincena.`,
         showCancel: Boolean(onOpenChat),
         confirmText: onOpenChat ? 'Ver en Chat en Vivo' : 'Entendido',
         cancelText: 'Cerrar',

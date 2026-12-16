@@ -708,3 +708,58 @@ export async function enviarCorreoCandidatoBolsa(params: {
     };
   }
 }
+
+export async function enviarAlertaCorreoConsultaNomina(params: {
+  recibo: ReciboNomina;
+  destinatario: 'Jefatura' | 'Victor Roman' | 'Luis Delgado';
+  motivo: string;
+  diasReportados?: string;
+  detalle: string;
+  empleadoNombre: string;
+}): Promise<{ ok: boolean; sent: string[]; errorMessage?: string }> {
+  try {
+    const periodo = getReciboPeriodoTexto(params.recibo);
+    const montoVes = (params.recibo.netoPagarVes || 0).toLocaleString('es-VE', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+    const montoUsd = (params.recibo.netoPagarUsd || 0).toFixed(2);
+    const response = await fetch('/api/send-email', {
+      method: 'POST',
+      headers: getAuthHeaders(true),
+      body: JSON.stringify({
+        kind: 'consulta_nomina',
+        destinatario: params.destinatario,
+        empleadoNombre: params.empleadoNombre,
+        numeroRecibo: params.recibo.numeroRecibo,
+        periodo: isPagoEspecialRecibo(params.recibo)
+          ? `${getReciboNominaTitulo(params.recibo)} • ${periodo}`
+          : `Q${params.recibo.quincena} • ${periodo}`,
+        montoVes,
+        montoUsd,
+        referenciaPago: params.recibo.referenciaPago || '',
+        motivo: params.motivo,
+        diasReportados: params.diasReportados || '',
+        detalle: params.detalle
+      })
+    });
+    const json = await response.json().catch(() => ({}));
+    if (!response.ok || json?.error) {
+      return {
+        ok: false,
+        sent: [],
+        errorMessage: json?.error?.message || `Error HTTP ${response.status}`
+      };
+    }
+    const sent = Array.isArray(json?.data?.sent)
+      ? json.data.sent
+      : (json?.data?.to ? [json.data.to] : []);
+    return { ok: true, sent };
+  } catch (err: any) {
+    return {
+      ok: false,
+      sent: [],
+      errorMessage: err?.message || 'No se pudo enviar el aviso por correo.'
+    };
+  }
+}
