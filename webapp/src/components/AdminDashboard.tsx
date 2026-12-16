@@ -3677,7 +3677,6 @@ export default function AdminDashboard() {
       <AttendanceReportModal
         isOpen={showAttendanceModal}
         onClose={() => setShowAttendanceModal(false)}
-        initialEmployee="Carmen Luisa"
       />
 
       {/* NOTIFICACIÓN FLOTANTE DE MENSAJE NUEVO DE CHAT */}

@@ -57,9 +57,17 @@ export function calcDuration(inStr?: string | null, outStr?: string | null): { d
   return { diffMin: diff, text: `${hours}h ${mins < 10 ? '0' : ''}${mins}m` };
 }
 
+function formatDateIso(raw?: string): string {
+  const s = String(raw || '').trim();
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : s;
+}
+
 function getDayShort(dateStr: string): string {
   try {
-    const parts = dateStr.split('-');
+    const clean = formatDateIso(dateStr);
+    const parts = clean.split('-');
+    if (parts.length < 3) return '';
     const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
     const days = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
     return days[d.getDay()] || '';
@@ -70,7 +78,9 @@ function getDayShort(dateStr: string): string {
 
 function formatDateShort(dateStr: string): string {
   try {
-    const parts = dateStr.split('-');
+    const clean = formatDateIso(dateStr);
+    const parts = clean.split('-');
+    if (parts.length < 3) return clean;
     return `${parts[2]}/${parts[1]}/${parts[0]}`;
   } catch {
     return dateStr;
@@ -86,24 +96,24 @@ const monthNamesEs: Record<string, string> = {
 export async function exportarReporteAsistenciaPDF(options: ExportAsistenciaOptions): Promise<void> {
   const {
     employeeName,
-    employeeEmail = 'abgcarmendelgado.990@gmail.com',
-    employeeRole = 'Abogada / Gestión de Casos',
+    employeeEmail = '',
+    employeeRole = 'Personal del Despacho',
     periodLabel,
     bitacoras
   } = options;
 
   // Filtrar y ordenar bitácoras cronológicamente
   const sortedBitacoras = [...bitacoras].sort((a, b) => {
-    const dateA = a.fecha || a.date || '';
-    const dateB = b.fecha || b.date || '';
+    const dateA = formatDateIso(a.fecha || a.date || '');
+    const dateB = formatDateIso(b.fecha || b.date || '');
     return dateA.localeCompare(dateB);
   });
 
   // Agrupar por mes (YYYY-MM)
   const groupedByMonth: Record<string, BitacoraAsistenciaItem[]> = {};
   sortedBitacoras.forEach(item => {
-    const d = item.fecha || item.date || 'Sin Fecha';
-    const monthKey = d.length >= 7 ? d.substring(0, 7) : 'Otros';
+    const d = formatDateIso(item.fecha || item.date || '') || 'Sin Fecha';
+    const monthKey = /^\d{4}-\d{2}/.test(d) ? d.substring(0, 7) : 'Otros';
     if (!groupedByMonth[monthKey]) groupedByMonth[monthKey] = [];
     groupedByMonth[monthKey].push(item);
   });
@@ -176,6 +186,8 @@ export async function exportarReporteAsistenciaPDF(options: ExportAsistenciaOpti
 
   const col1X = marginX + 4;
   const col2X = marginX + (contentWidth / 2) + 4;
+  const col1MaxW = (contentWidth / 2) - 26;
+  const col2MaxW = (contentWidth / 2) - 24;
 
   // Fila 1
   doc.setFont('helvetica', 'bold');
@@ -184,14 +196,14 @@ export async function exportarReporteAsistenciaPDF(options: ExportAsistenciaOpti
   doc.text('Empleado:', col1X, currentY + 5.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(15, 23, 42);
-  doc.text(employeeName, col1X + 22, currentY + 5.5);
+  doc.text(employeeName, col1X + 22, currentY + 5.5, { maxWidth: col1MaxW });
 
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(71, 85, 105);
   doc.text('Período:', col2X, currentY + 5.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(15, 23, 42);
-  doc.text(periodLabel, col2X + 20, currentY + 5.5);
+  doc.text(periodLabel, col2X + 20, currentY + 5.5, { maxWidth: col2MaxW });
 
   // Fila 2
   doc.setFont('helvetica', 'bold');
@@ -199,7 +211,7 @@ export async function exportarReporteAsistenciaPDF(options: ExportAsistenciaOpti
   doc.text('Cargo:', col1X, currentY + 11);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(15, 23, 42);
-  doc.text(employeeRole, col1X + 22, currentY + 11);
+  doc.text(employeeRole || 'Personal del Despacho', col1X + 22, currentY + 11, { maxWidth: col1MaxW });
 
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(71, 85, 105);
@@ -214,7 +226,7 @@ export async function exportarReporteAsistenciaPDF(options: ExportAsistenciaOpti
   doc.text('Correo:', col1X, currentY + 16.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(15, 23, 42);
-  doc.text(employeeEmail, col1X + 22, currentY + 16.5);
+  doc.text(employeeEmail || 'No registrado', col1X + 22, currentY + 16.5, { maxWidth: col1MaxW });
 
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(71, 85, 105);
