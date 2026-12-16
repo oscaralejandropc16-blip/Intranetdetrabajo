@@ -520,7 +520,21 @@ export default function ModuloNominaJefatura() {
       (c.devengado !== undefined && c.devengado > 0) ||
       (c.deduccion !== undefined && c.deduccion > 0)
     );
-    const conceptosFinales = conceptosLimpios.length > 0 ? conceptosLimpios : rawConceptos;
+    const conceptosFinales = (conceptosLimpios.length > 0 ? conceptosLimpios : rawConceptos).map(c => ({ ...c }));
+    const resumenOpen = getResumenDiasNomina({
+      modalidadLiquidacion: recibo.modalidadLiquidacion,
+      diasLaborados: recibo.diasLaborados,
+      conceptos: conceptosFinales
+    });
+    if (
+      recibo.modalidadLiquidacion !== 'pago_especial' &&
+      conceptosFinales.length > 0 &&
+      (resumenOpen.diasFalta > 0 || resumenOpen.diasExtra > 0) &&
+      (conceptosFinales[0].devengado || 0) > 0 &&
+      /^\d+\s*DIAS?$/i.test((conceptosFinales[0].dht || '').trim())
+    ) {
+      conceptosFinales[0].dht = `${resumenOpen.baseDias} DIAS`;
+    }
 
     const extractMotivo = (id: string) => {
       const item = conceptosFinales.find(c => c.id === id);
@@ -668,8 +682,7 @@ export default function ModuloNominaJefatura() {
       conceptos.length > 0 &&
       !isCobraFinMesSinCobro
     ) {
-      const diasRowBase = Math.max(0, resumenDias.baseDias - resumenDias.diasFalta);
-      conceptos[0].dht = `${diasRowBase} DIAS`;
+      conceptos[0].dht = `${resumenDias.baseDias} DIAS`;
     }
 
     let totalDev = 0;
@@ -3948,7 +3961,8 @@ Lo que se mantendrá 100% seguro e intacto:
                             )}
                           </div>
                           <div className="font-black text-slate-900">
-                            Total Divisas (Neto): <span className="text-emerald-700">$ {editingRecibo.netoPagarUsd.toFixed(2)} USD</span>
+                            Total Divisas ({resumenModal.diasFalta > 0 || resumenModal.diasExtra > 0 ? `${resumenModal.diasEfectivos} días netos` : 'Neto'}):{' '}
+                            <span className="text-emerald-700">$ {editingRecibo.netoPagarUsd.toFixed(2)} USD</span>
                           </div>
                         </div>
                       </div>

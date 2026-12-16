@@ -189,18 +189,24 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
 
   const esMonedaBs = esEspecial && recibo.monedaPrincipal === 'VES' && recibo.netoPagarVes > 0;
   const tableData = conceptosParaTabla.map((c, idx) => {
+    const conceptoLabel =
+      idx === 0 && recibo.observaciones && esEspecial
+        ? `${c.concepto} — ${recibo.observaciones}`
+        : idx === 0 && !esEspecial && (resumenDias.diasFalta > 0 || resumenDias.diasExtra > 0) && /^sueldo\s+(quincenal|mensual|base)\s*$/i.test((c.concepto || '').trim())
+          ? `${c.concepto.trim()} (Base ${resumenDias.baseDias} días)`
+          : c.concepto;
+
     const dhtDisplay =
       idx === 0 &&
       !esEspecial &&
-      resumenDias.diasFalta > 0 &&
+      (resumenDias.diasFalta > 0 || resumenDias.diasExtra > 0) &&
+      (c.devengado || 0) > 0 &&
       /^\d+\s*DIAS?$/i.test((c.dht || '').trim())
-        ? `${Math.max(0, resumenDias.baseDias - resumenDias.diasFalta)} DIAS`
+        ? `${resumenDias.baseDias} DIAS`
         : (c.dht || '—');
 
     return [
-      idx === 0 && recibo.observaciones && esEspecial
-        ? `${c.concepto} — ${recibo.observaciones}`
-        : c.concepto,
+      conceptoLabel,
       dhtDisplay,
       c.devengado !== undefined && c.devengado > 0
         ? (esMonedaBs && idx === 0 && conceptosParaTabla.length === 1
@@ -278,14 +284,18 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
   doc.rect(marginX, netRowY, contentWidth, netRowH, 'D');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.4);
+  doc.setFontSize(7.3);
   doc.setTextColor(17, 17, 17);
+  const diasNetosLabel =
+    !esEspecial && (resumenDias.diasFalta > 0 || resumenDias.diasExtra > 0)
+      ? ` ${resumenDias.diasEfectivos} DÍAS`
+      : '';
   const netFormulaNote =
     !esMonedaBs && recibo.totalDeducciones > 0
       ? `  (${formatMonto(recibo.totalDevengado, 'USD')} - ${formatMonto(recibo.totalDeducciones, 'USD')})`
       : '';
   doc.text(
-    `${esMonedaBs ? 'TOTAL DIVISAS (REF. USD)' : 'TOTAL DIVISAS (NETO USD)'}${netFormulaNote}:`,
+    `${esMonedaBs ? 'TOTAL DIVISAS (REF. USD)' : `TOTAL DIVISAS (NETO${diasNetosLabel} USD)`}${netFormulaNote}:`,
     marginX + (contentWidth * 0.83) - 2,
     netRowY + 4.4,
     { align: 'right' }
