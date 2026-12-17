@@ -167,14 +167,15 @@ export default function AjusteTasaCambiariaCard({
     setLoadingMercado(true);
     setMercadoStatusMsg('');
     try {
-      const res = await fetchMarketParallelRate(undefined, true);
+      const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(fechaPago) ? fechaPago : undefined;
+      const res = await fetchMarketParallelRate(targetDate, true);
       if (res && res.rate > 0) {
         setTasaAltaStr(res.rate.toFixed(2));
         if (!etiquetaTasaAlta.trim()) {
           setEtiquetaTasaAlta('tasa más alta del mercado');
         }
         setMercadoStatusMsg(
-          `Referencia de mercado en vivo: ${res.rate.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bs./$ (editable)`
+          `Referencia de mercado (${res.effectiveDate}): ${res.rate.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bs./$ (editable)`
         );
       } else {
         setMercadoStatusMsg('No se pudo consultar en línea; ingresa la tasa de mayor valor manualmente.');
