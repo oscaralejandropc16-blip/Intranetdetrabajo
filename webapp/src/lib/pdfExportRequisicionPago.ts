@@ -3,10 +3,12 @@ import type { RequisicionPago } from '../types/recibos';
 import { checkIsHectorUser } from './supabaseAdapter';
 import {
   drawCorporateVoucherHeader,
+  drawObservacionSaldoPendienteBox,
   EMPRESA_CORPORATE_INFO,
   formatMontoPdf,
   getCorporateLogoBase64,
   getSocioFirmanteAssets,
+  measureObservacionBoxMetrics,
   numeroALetrasPdf,
   triggerPdfDownload,
 } from './pdfCorporateHeader';
@@ -221,9 +223,8 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
   const letrasLines = doc.splitTextToSize(montoLetras, contentWidth - 38).slice(0, 2);
   const hasCanal = Boolean(req.metodoPagoSugerido || req.bancoDestino || req.referenciaPago);
 
-  doc.setFontSize(6.4);
-  const notaLines = notaTexto ? doc.splitTextToSize(notaTexto, contentWidth - 11.5).slice(0, 3) : [];
-  const reqNotaBoxH = notaLines.length > 0 ? Math.max(9.8, 5.6 + notaLines.length * 3.0) : 0;
+  const obsMetrics = measureObservacionBoxMetrics(doc, notaTexto, contentWidth, req.ajusteCambiario);
+  const reqNotaBoxH = obsMetrics.boxH;
 
   const belowBox2H =
     3.0 +
@@ -340,23 +341,15 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
 
   if (notaTexto && reqNotaBoxH > 0) {
     currentY += 2.6;
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(15, 23, 42);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(boxX, currentY, boxW, reqNotaBoxH, 1.2, 1.2, 'FD');
-
-    doc.setFillColor(15, 23, 42);
-    doc.rect(boxX, currentY, 1.6, reqNotaBoxH, 'F');
-
-    doc.setFontSize(6.3);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(15, 23, 42);
-    doc.text('CONDICIÓN / OBSERVACIÓN:', marginX + 6.5, currentY + 3.4);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.4);
-    doc.setTextColor(30, 41, 59);
-    doc.text(notaLines, marginX + 6.5, currentY + 6.6, { lineHeightFactor: 1.15 });
+    drawObservacionSaldoPendienteBox(doc, {
+      boxX,
+      boxW,
+      marginX,
+      pageWidth,
+      currentY,
+      defaultTitle: 'CONDICIÓN / OBSERVACIÓN:',
+      metrics: obsMetrics,
+    });
   }
 
   // Pie formal: Firma Emisor | Recuadro Sello Oficial | Firma Autorizada / Cliente

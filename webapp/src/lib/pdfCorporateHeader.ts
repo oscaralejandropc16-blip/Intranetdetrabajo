@@ -1,5 +1,5 @@
 import type { jsPDF } from 'jspdf';
-import type { TipoLogoDocumento } from '../types/recibos';
+import type { AjusteTasaCambiaria, TipoLogoDocumento } from '../types/recibos';
 import firmaVictorUrl from '../assets/firmas/firma_victor.png';
 import firmaLuisUrl from '../assets/firmas/firma_luis.png';
 import selloRdUrl from '../assets/firmas/sello_rd.png';
@@ -123,7 +123,7 @@ export async function getSocioFirmanteAssets(
   try {
     activeName = localStorage.getItem('rd_user_name') || '';
     activeEmail = localStorage.getItem('rd_user_email') || '';
-  } catch {}
+  } catch { }
 
   const activeSocio = detectSocioFirmante(activeName) || detectSocioFirmante(activeEmail);
   const docSocio = detectSocioFirmante(docAuthorName);
@@ -365,7 +365,7 @@ export function drawCorporateVoucherHeader(doc: jsPDF, opts: CorporateHeaderOpti
         doc.roundedRect(marginX + 3, currentY, 16, 16, 1.8, 1.8, 'F');
         doc.addImage(logoBase64, 'PNG', marginX + 3.6, currentY + 0.6, 14.8, 14.8);
       }
-    } catch {}
+    } catch { }
   }
 
   const textHeaderX = logoBase64 ? marginX + 21.5 : marginX + 3.5;
@@ -416,6 +416,107 @@ export function drawCorporateVoucherHeader(doc: jsPDF, opts: CorporateHeaderOpti
   doc.line(marginX + 3, currentY, pageWidth - marginX - 3, currentY);
 
   return currentY;
+}
+
+export interface ObservacionBoxMetrics {
+  notaLines: string[];
+  boxH: number;
+  hasSaldo: boolean;
+  saldoUsd: number;
+  saldoBs: number;
+}
+
+/** Calcula líneas y dimensiones del recuadro inferior de observación / saldo pendiente. */
+export function measureObservacionBoxMetrics(
+  doc: jsPDF,
+  notaTexto: string,
+  contentWidth: number,
+  ajusteCambiario?: AjusteTasaCambiaria
+): ObservacionBoxMetrics {
+  if (!notaTexto) {
+    return { notaLines: [], boxH: 0, hasSaldo: false, saldoUsd: 0, saldoBs: 0 };
+  }
+  const hasSaldo = Boolean(ajusteCambiario?.activo && ajusteCambiario.diferenciaPendienteUsd > 0);
+  const saldoUsd = hasSaldo ? Number(ajusteCambiario?.diferenciaPendienteUsd || 0) : 0;
+  const rawBs = hasSaldo ? Number(ajusteCambiario?.diferenciaPendienteBs || 0) : 0;
+  const fallbackRate = Number(ajusteCambiario?.tasaMercadoAlta || 0);
+  const saldoBs =
+    rawBs > 0 ? rawBs : (hasSaldo && fallbackRate > 0 ? Math.round(saldoUsd * fallbackRate * 100) / 100 : 0);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.5);
+  const textMaxW = hasSaldo ? Math.max(60, contentWidth - 71) : contentWidth - 11.5;
+  const notaLines = doc.splitTextToSize(notaTexto, textMaxW).slice(0, 3);
+  const minH = hasSaldo ? 14.4 : 9.8;
+  const boxH = Math.max(minH, 5.8 + notaLines.length * 3.0);
+  return { notaLines, boxH, hasSaldo, saldoUsd, saldoBs };
+}
+
+/** Dibuja el recuadro inferior con observación a la izquierda y saldo pendiente destacado en Bs. y USD a la derecha. */
+export function drawObservacionSaldoPendienteBox(
+  doc: jsPDF,
+  params: {
+    boxX: number;
+    boxW: number;
+    marginX: number;
+    pageWidth: number;
+    currentY: number;
+    defaultTitle: string;
+    metrics: ObservacionBoxMetrics;
+  }
+): void {
+  const { boxX, boxW, marginX, pageWidth, currentY, defaultTitle, metrics } = params;
+  const { notaLines, boxH, hasSaldo, saldoUsd, saldoBs } = metrics;
+  if (!notaLines.length || boxH <= 0) return;
+
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(boxX, currentY, boxW, boxH, 1.2, 1.2, 'FD');
+
+  doc.setFillColor(15, 23, 42);
+  doc.rect(boxX, currentY, 1.6, boxH, 'F');
+
+  doc.setFontSize(6.4);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(15, 23, 42);
+  doc.text(hasSaldo ? 'OBSERVACIÓN / SALDO PENDIENTE:' : defaultTitle, marginX + 6.5, currentY + 3.6);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.4);
+  doc.setTextColor(30, 41, 59);
+  doc.text(notaLines, marginX + 6.5, currentY + 7.1, { lineHeightFactor: 1.14 });
+
+  if (hasSaldo && saldoUsd > 0) {
+    const saldoBoxX = pageWidth - marginX - 58;
+    const saldoBoxW = 55;
+    const saldoCenterX = saldoBoxX + saldoBoxW / 2;
+
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(15, 23, 42);
+    doc.setLineWidth(0.42);
+    doc.roundedRect(saldoBoxX, currentY + 0.9, saldoBoxW, boxH - 1.8, 1.2, 1.2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.8);
+    doc.setTextColor(51, 65, 85);
+    doc.text('SALDO PENDIENTE', saldoCenterX, currentY + 3.6, { align: 'center' });
+
+    if (saldoBs > 0) {
+      const bsStr = formatMontoPdf(saldoBs, 'VES');
+      doc.setFontSize(bsStr.length >= 15 ? 9.2 : 10.6);
+      doc.setTextColor(15, 23, 42);
+      doc.text(bsStr, saldoCenterX, currentY + 8.3, { align: 'center' });
+
+      doc.setFontSize(8.2);
+      doc.setTextColor(30, 41, 59);
+      doc.text(`${formatMontoPdf(saldoUsd, 'USD')} USD`, saldoCenterX, currentY + 12.2, { align: 'center' });
+    } else {
+      doc.setFontSize(10.6);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`${formatMontoPdf(saldoUsd, 'USD')} USD`, saldoCenterX, currentY + 9.4, { align: 'center' });
+    }
+  }
 }
 
 export function triggerPdfDownload(blob: Blob, fileName: string) {

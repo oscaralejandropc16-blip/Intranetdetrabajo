@@ -3,9 +3,11 @@ import type { ReciboCliente } from '../types/recibos';
 import { checkIsHectorUser } from './supabaseAdapter';
 import {
   drawCorporateVoucherHeader,
+  drawObservacionSaldoPendienteBox,
   formatMontoPdf,
   getCorporateLogoBase64,
   getSocioFirmanteAssets,
+  measureObservacionBoxMetrics,
   numeroALetrasPdf,
   triggerPdfDownload,
 } from './pdfCorporateHeader';
@@ -260,47 +262,17 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
   // Nota de diferencial cambiario / constancia de saldo pendiente
   if (notaTexto) {
     currentY += 2.8;
-    const tieneSaldoPendiente = Boolean(
-      recibo.ajusteCambiario?.activo && recibo.ajusteCambiario.diferenciaPendienteUsd > 0
-    );
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.6);
-    const notaLines = doc.splitTextToSize(notaTexto, contentWidth - 11.5).slice(0, 3);
-    const notaBoxH = notaLines.length >= 3 ? 14.5 : (notaLines.length === 2 ? 12.2 : 9.8);
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(15, 23, 42);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(boxX, currentY, boxW, notaBoxH, 1.2, 1.2, 'FD');
-
-    doc.setFillColor(15, 23, 42);
-    doc.rect(boxX, currentY, 1.6, notaBoxH, 'F');
-
-    doc.setFontSize(6.4);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(15, 23, 42);
-    doc.text(
-      tieneSaldoPendiente
-        ? 'OBSERVACIÓN / SALDO PENDIENTE:'
-        : 'OBSERVACIÓN:',
-      marginX + 6.5,
-      currentY + 3.6
-    );
-
-    if (tieneSaldoPendiente && recibo.ajusteCambiario) {
-      doc.setTextColor(15, 23, 42);
-      doc.text(
-        `SALDO PENDIENTE: $ ${recibo.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`,
-        pageWidth - marginX - 5,
-        currentY + 3.6,
-        { align: 'right' }
-      );
-    }
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.6);
-    doc.setTextColor(30, 41, 59);
-    doc.text(notaLines, marginX + 6.5, currentY + 7.2, { lineHeightFactor: 1.15 });
-    currentY += notaBoxH + 3.2;
+    const obsMetrics = measureObservacionBoxMetrics(doc, notaTexto, contentWidth, recibo.ajusteCambiario);
+    drawObservacionSaldoPendienteBox(doc, {
+      boxX,
+      boxW,
+      marginX,
+      pageWidth,
+      currentY,
+      defaultTitle: 'OBSERVACIÓN:',
+      metrics: obsMetrics,
+    });
+    currentY += obsMetrics.boxH + 3.0;
   } else {
     currentY += 4.5;
   }

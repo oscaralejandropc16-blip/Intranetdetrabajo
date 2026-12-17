@@ -1631,7 +1631,7 @@ export default function ModuloRecibosHonorarios({
                         </span>
                         {ajusteCambiario.diferenciaPendienteUsd > 0 && (
                           <span className="inline-block text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
-                            Saldo: $ {ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            Saldo: {(ajusteCambiario.diferenciaPendienteBs ?? 0) > 0 ? `Bs. ${(ajusteCambiario.diferenciaPendienteBs ?? 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} • ` : ''}$ {ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                           </span>
                         )}
                       </div>
