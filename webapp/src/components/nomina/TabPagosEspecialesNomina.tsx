@@ -1038,112 +1038,116 @@ export default function TabPagosEspecialesNomina({
               </div>
             </div>
 
-            {/* Calculadora opcional de fracción por meses (oculta por defecto para no recargar cuando se transcriben captures) */}
-            {sueldoBaseMensual > 0 && !showFraccionHelper && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setShowFraccionHelper(true)}
-                  className="inline-flex items-center px-3 py-1 rounded-xl text-[11px] font-bold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100/80 border border-indigo-200/80 transition-colors cursor-pointer"
-                >
-                  <span>Calcular fracción por meses (opcional)</span>
-                </button>
+            {!monedaEntrada ? (
+              <div className="p-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 text-xs text-slate-500 font-medium text-center">
+                Elige primero <strong className="text-slate-700">Exacto Bs. (Capture)</strong> o <strong className="text-slate-700">Monto en $ USD</strong> arriba para habilitar el monto y la tasa BCV.
               </div>
-            )}
-
-            {sueldoBaseMensual > 0 && showFraccionHelper && (
-              <div className="p-3 bg-indigo-50/70 border border-indigo-200/80 rounded-2xl flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs text-indigo-950">
-                  <span>
-                    Base ref. <strong>$ {sueldoBaseMensual.toFixed(2)}/mes</strong> • Fracción:
-                  </span>
-                  <input
-                    type="number"
-                    min="0.5"
-                    max="24"
-                    step="0.5"
-                    value={mesesFraccion}
-                    onChange={(e) => setMesesFraccion(e.target.value)}
-                    className="w-14 px-2 py-1 rounded-lg border border-indigo-300 bg-white text-xs font-black text-center text-indigo-900"
-                  />
-                  <span className="font-bold">/ 12 meses = <strong>$ {fraccionSugeridaUsd.toFixed(2)}</strong></span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {[3, 6, 9, 12].map((m) => (
+            ) : (
+              <>
+                {/* Calculadora opcional de fracción por meses (oculta por defecto para no recargar cuando se transcriben captures) */}
+                {sueldoBaseMensual > 0 && !showFraccionHelper && (
+                  <div className="flex justify-end">
                     <button
-                      key={m}
                       type="button"
-                      onClick={() => setMesesFraccion(String(m))}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${Number(mesesFraccion) === m
-                        ? 'bg-indigo-600 text-white border-indigo-600'
-                        : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-100'
-                        }`}
+                      onClick={() => setShowFraccionHelper(true)}
+                      className="inline-flex items-center px-3 py-1 rounded-xl text-[11px] font-bold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100/80 border border-indigo-200/80 transition-colors cursor-pointer"
                     >
-                      {m}m
+                      <span>Calcular fracción por meses (opcional)</span>
                     </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={handleAplicarFraccion}
-                    className="px-2.5 py-1 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-[11px] font-black cursor-pointer"
-                  >
-                    Aplicar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowFraccionHelper(false)}
-                    className="p-1 text-indigo-500 hover:bg-indigo-100 rounded-lg cursor-pointer"
-                    title="Ocultar calculadora"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  </div>
+                )}
+
+                {sueldoBaseMensual > 0 && showFraccionHelper && (
+                  <div className="p-3 bg-indigo-50/70 border border-indigo-200/80 rounded-2xl flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs text-indigo-950">
+                      <span>
+                        Base ref. <strong>$ {sueldoBaseMensual.toFixed(2)}/mes</strong> • Fracción:
+                      </span>
+                      <input
+                        type="number"
+                        min="0.5"
+                        max="24"
+                        step="0.5"
+                        value={mesesFraccion}
+                        onChange={(e) => setMesesFraccion(e.target.value)}
+                        className="w-14 px-2 py-1 rounded-lg border border-indigo-300 bg-white text-xs font-black text-center text-indigo-900"
+                      />
+                      <span className="font-bold">/ 12 meses = <strong>$ {fraccionSugeridaUsd.toFixed(2)}</strong></span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {[3, 6, 9, 12].map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setMesesFraccion(String(m))}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${Number(mesesFraccion) === m
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                            }`}
+                        >
+                          {m}m
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={handleAplicarFraccion}
+                        className="px-2.5 py-1 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-[11px] font-black cursor-pointer"
+                      >
+                        Aplicar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowFraccionHelper(false)}
+                        className="p-1 text-indigo-500 hover:bg-indigo-100 rounded-lg cursor-pointer"
+                        title="Ocultar calculadora"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-500 block mb-1">
+                      {monedaEntrada === 'VES' ? 'Monto Exacto Pagado (Bs.)' : 'Monto Pactado ($ USD)'}
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={montoInput}
+                      onChange={(e) => setMontoInput(e.target.value)}
+                      placeholder={monedaEntrada === 'USD' ? 'Ej: 200.00' : 'Ej: 85.450,00'}
+                      className="w-full px-4 py-3 rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 text-lg font-black font-mono text-slate-900 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-bold text-slate-500">Tasa BCV (Bs./$)</label>
+                      <button
+                        type="button"
+                        onClick={handleConsultarBcvFecha}
+                        disabled={isFetchingBcv}
+                        className="text-[11px] font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        {isFetchingBcv ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                        <span>BCV fecha</span>
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={tasaInput}
+                      onChange={(e) => setTasaInput(e.target.value)}
+                      placeholder="Ej: 450.00"
+                      className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-white text-lg font-black font-mono text-slate-900 focus:outline-none focus:border-blue-500"
+                    />
+                    {bcvStatusNote && <p className="text-[10px] font-semibold text-blue-700 mt-1">{bcvStatusNote}</p>}
+                  </div>
                 </div>
-              </div>
+              </>
             )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-[11px] font-bold text-slate-500 block mb-1">
-                  {monedaEntrada === 'VES'
-                    ? 'Monto Exacto Pagado (Bs.)'
-                    : monedaEntrada === 'USD'
-                      ? 'Monto Pactado ($ USD)'
-                      : 'Monto del Pago (elige Bs. o $ USD arriba)'}
-                </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={montoInput}
-                  onChange={(e) => setMontoInput(e.target.value)}
-                  placeholder={monedaEntrada === 'USD' ? 'Ej: 200.00' : 'Ej: 85.450,00'}
-                  className="w-full px-4 py-3 rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 text-lg font-black font-mono text-slate-900 focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-bold text-slate-500">Tasa BCV (Bs./$)</label>
-                  <button
-                    type="button"
-                    onClick={handleConsultarBcvFecha}
-                    disabled={isFetchingBcv}
-                    className="text-[11px] font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    {isFetchingBcv ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
-                    <span>BCV fecha</span>
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={tasaInput}
-                  onChange={(e) => setTasaInput(e.target.value)}
-                  placeholder="Ej: 450.00"
-                  className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-white text-lg font-black font-mono text-slate-900 focus:outline-none focus:border-blue-500"
-                />
-                {bcvStatusNote && <p className="text-[10px] font-semibold text-blue-700 mt-1">{bcvStatusNote}</p>}
-              </div>
-            </div>
           </div>
 
           <hr className="border-slate-100" />

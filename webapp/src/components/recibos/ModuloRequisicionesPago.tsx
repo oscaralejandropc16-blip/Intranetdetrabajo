@@ -958,20 +958,22 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                     <span>2. Monto, Moneda y Forma de Pago</span>
                   </span>
 
-                  <button
-                    type="button"
-                    onClick={() => setShowCalculadoraDif(prev => !prev)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${showCalculadoraDif || ajusteCambiario?.activo
-                      ? 'bg-amber-600 text-white border-amber-600'
-                      : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
-                      }`}
-                  >
-                    {showCalculadoraDif ? 'Ocultar diferencia' : '± ¿Faltó diferencia / Quedó saldo?'}
-                  </button>
+                  {formData.moneda && (
+                    <button
+                      type="button"
+                      onClick={() => setShowCalculadoraDif(prev => !prev)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${showCalculadoraDif || ajusteCambiario?.activo
+                        ? 'bg-amber-600 text-white border-amber-600'
+                        : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
+                        }`}
+                    >
+                      {showCalculadoraDif ? 'Ocultar diferencia' : '± ¿Faltó diferencia / Quedó saldo?'}
+                    </button>
+                  )}
                 </div>
 
-                {/* Fila principal limpia: Moneda | Monto | Forma de pago | Fecha */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                {/* Fila principal limpia: Moneda primero; al elegirla habilita Monto | Forma de pago | Fecha */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
                   <div>
                     <label className="text-[11px] font-bold text-slate-700 block mb-1">Moneda *</label>
                     <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 rounded-xl border border-slate-200">
@@ -998,13 +1000,19 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                     </div>
                   </div>
 
+                  {!formData.moneda ? (
+                    <div className="sm:col-span-1 lg:col-span-3 px-4 py-2.5 rounded-xl border border-dashed border-slate-300 bg-white/80 text-xs text-slate-500 font-medium">
+                      Elige primero <strong className="text-slate-700">$ USD</strong> o <strong className="text-slate-700">Bs.</strong> para habilitar monto, ¿cómo se paga? y fecha.
+                    </div>
+                  ) : (
+                    <>
                   <div>
                     <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                      Monto {formData.moneda === 'USD' ? '($ USD)' : formData.moneda === 'VES' ? '(Bs.)' : ''} *
+                      Monto ({formData.moneda === 'USD' ? '$ USD' : 'Bs.'}) *
                     </label>
                     <div className="relative">
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-black text-slate-500">
-                        {formData.moneda === 'USD' ? '$' : formData.moneda === 'VES' ? 'Bs.' : '—'}
+                        {formData.moneda === 'USD' ? '$' : 'Bs.'}
                       </span>
                       <input
                         type="text"
@@ -1040,6 +1048,8 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                       className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
                     />
                   </div>
+                    </>
+                  )}
                 </div>
 
                 {/* ¿Se paga solo en $ / USDT o con equivalente en Bolívares? */}
@@ -1113,8 +1123,8 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   </div>
                 )}
 
-                {/* Calculadora simple de diferencia por tasa */}
-                {(formData.conceptoCategoria === 'Diferencial Cambiario' || showCalculadoraDif) && (
+                {/* Calculadora simple de diferencia por tasa (solo tras elegir moneda) */}
+                {formData.moneda && (formData.conceptoCategoria === 'Diferencial Cambiario' || showCalculadoraDif) && (
                   <AjusteTasaCambiariaCard
                     key={ajusteResetKey}
                     mode="requisicion"

@@ -1286,20 +1286,22 @@ export default function ModuloRecibosHonorarios({
                           BCV: {formData.tasaBcv || '—'} Bs./$
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setShowCalculadoraDif(prev => !prev)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${showCalculadoraDif || ajusteCambiario?.activo
-                          ? 'bg-amber-600 text-white border-amber-600'
-                          : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
-                          }`}
-                      >
-                        {showCalculadoraDif ? 'Ocultar diferencia' : '± ¿Faltó diferencia / Quedó saldo?'}
-                      </button>
+                      {formData.moneda && (
+                        <button
+                          type="button"
+                          onClick={() => setShowCalculadoraDif(prev => !prev)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${showCalculadoraDif || ajusteCambiario?.activo
+                            ? 'bg-amber-600 text-white border-amber-600'
+                            : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
+                            }`}
+                        >
+                          {showCalculadoraDif ? 'Ocultar diferencia' : '± ¿Faltó diferencia / Quedó saldo?'}
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
                     <div>
                       <label className="text-[11px] font-bold text-slate-700 block mb-1">Moneda *</label>
                       <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 rounded-xl border border-slate-200">
@@ -1328,6 +1330,12 @@ export default function ModuloRecibosHonorarios({
                       </div>
                     </div>
 
+                    {!formData.moneda ? (
+                      <div className="sm:col-span-1 lg:col-span-3 px-4 py-2.5 rounded-xl border border-dashed border-slate-300 bg-white/80 text-xs text-slate-500 font-medium">
+                        Elige primero <strong className="text-slate-700">$ USD</strong> o <strong className="text-slate-700">Bs.</strong> para habilitar monto, forma de pago y fecha.
+                      </div>
+                    ) : (
+                      <>
                     <div>
                       <label className="text-[11px] font-bold text-slate-700 block mb-1">Monto Recibido *</label>
                       <div className="relative">
@@ -1396,10 +1404,12 @@ export default function ModuloRecibosHonorarios({
                         className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
                       />
                     </div>
+                      </>
+                    )}
                   </div>
 
-                  {/* Banco y Referencia solo cuando seleccionó un método distinto a efectivo físico */}
-                  {hasMetodo && (isEfectivo ? (
+                  {/* Banco y Referencia solo cuando seleccionó moneda y método distinto a efectivo físico */}
+                  {formData.moneda && hasMetodo && (isEfectivo ? (
                     <div className="px-3.5 py-2.5 bg-emerald-50/70 border border-emerald-200/80 rounded-xl flex items-center gap-2.5 text-xs text-emerald-950">
                       <Banknote className="w-4 h-4 text-emerald-700 shrink-0" />
                       <span className="font-semibold">
@@ -1467,7 +1477,7 @@ export default function ModuloRecibosHonorarios({
                   )}
 
                   {/* Calculadora simple de diferencia por tasa */}
-                  {showCalculadoraDif && (
+                  {formData.moneda && showCalculadoraDif && (
                     <AjusteTasaCambiariaCard
                       key={ajusteResetKey}
                       mode="recibo"
