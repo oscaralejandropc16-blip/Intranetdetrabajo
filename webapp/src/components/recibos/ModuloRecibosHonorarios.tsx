@@ -1252,7 +1252,7 @@ export default function ModuloRecibosHonorarios({
                             : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
                         }`}
                       >
-                        {showCalculadoraDif ? 'Ocultar diferencial' : '± Calcular Diferencial (Bs. vs $)'}
+                        {showCalculadoraDif ? 'Ocultar diferencia' : '± ¿Faltó diferencia / Quedó saldo?'}
                       </button>
                     </div>
                   </div>
@@ -1422,18 +1422,22 @@ export default function ModuloRecibosHonorarios({
                     </div>
                   )}
 
-                  {/* Calculadora de Diferencial Cambiario (oculta hasta ser solicitada para no saturar) */}
-                  <div className={showCalculadoraDif ? 'pt-1' : 'hidden'}>
+                  {/* Calculadora simple de diferencia por tasa */}
+                  {showCalculadoraDif && (
                     <AjusteTasaCambiariaCard
                       key={ajusteResetKey}
                       mode="recibo"
+                      isOpen
+                      onClose={() => setShowCalculadoraDif(false)}
                       defaultDate={formData.fecha}
+                      defaultMoneda={formData.moneda}
+                      defaultMonto={formData.monto}
                       onChange={setAjusteCambiario}
                       onValidationErrorChange={setAjusteValidationError}
                       onApplyToDocument={({ montoUsd, moneda, tasaBcvReferencia, notaTexto }) => {
                         setFormData(prev => ({
                           ...prev,
-                          moneda: moneda || 'USD',
+                          moneda: moneda || prev.moneda,
                           monto: montoUsd.toFixed(2),
                           tasaBcv: tasaBcvReferencia ? tasaBcvReferencia.toFixed(2) : prev.tasaBcv,
                           notasInternas: notaTexto,
@@ -1441,7 +1445,7 @@ export default function ModuloRecibosHonorarios({
                         if (notaTexto) setShowNotaVisible(true);
                       }}
                     />
-                  </div>
+                  )}
                 </div>
 
                 {/* PASO 3: CONCEPTO DEL RECIBO */}

@@ -208,10 +208,16 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
     doc.text(dirLines, marginX + 35, dirRowY, { lineHeightFactor: 1.15 });
   }
 
+  // Si es cobro en USD con equivalente activo en Bs. (Mayor Tasa / BCV), destacar Bolívares arriba para evitar errores de pago
+  const showBsAsPrimary = Boolean(req.moneda === 'USD' && req.tasaBcv && req.tasaBcv > 0 && req.tasaModo !== 'ninguna' && !req.incluirIva);
+  const equivBsMonto = showBsAsPrimary ? req.monto * (req.tasaBcv || 0) : 0;
+
   // Calcular reservas inferiores antes de fijar altura del cuadro Descripción + Monto
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.7);
-  const montoLetras = numeroALetrasPdf(req.monto, req.moneda);
+  const montoLetras = showBsAsPrimary
+    ? `${numeroALetrasPdf(equivBsMonto, 'VES')} (EQUIV. ${formatMontoPdf(req.monto, 'USD')})`
+    : numeroALetrasPdf(req.monto, req.moneda);
   const letrasLines = doc.splitTextToSize(montoLetras, contentWidth - 38).slice(0, 2);
   const hasCanal = Boolean(req.metodoPagoSugerido || req.bancoDestino || req.referenciaPago);
 
@@ -262,37 +268,48 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
   doc.setTextColor(51, 65, 85);
   doc.text(req.incluirIva ? 'TOTAL REQUERIDO (CON IVA)' : 'MONTO REQUERIDO', boxMontoX + 27.5, currentY + 3.7, { align: 'center' });
 
-  doc.setFontSize(11.6);
-  doc.setTextColor(15, 23, 42);
-  doc.text(formatMontoPdf(req.monto, req.moneda), boxMontoX + 27.5, currentY + 9.0, { align: 'center' });
+  if (showBsAsPrimary) {
+    const bsPrimaryStr = formatMontoPdf(equivBsMonto, 'VES');
+    doc.setFontSize(bsPrimaryStr.length >= 15 ? 9.8 : 11.2);
+    doc.setTextColor(15, 23, 42);
+    doc.text(bsPrimaryStr, boxMontoX + 27.5, currentY + 8.9, { align: 'center' });
 
-  doc.setFontSize(6.1);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(51, 65, 85);
-  if (req.incluirIva && req.baseImponible && req.ivaMonto) {
-    const unitSuffix = req.moneda === 'USD' ? '$' : 'Bs.';
-    doc.text(
-      `Base: ${req.baseImponible.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unitSuffix}`,
-      boxMontoX + 27.5,
-      currentY + 12.4,
-      { align: 'center' }
-    );
-    doc.text(
-      `IVA ${req.ivaPorcentaje || 16}%: ${req.ivaMonto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unitSuffix}`,
-      boxMontoX + 27.5,
-      currentY + 15.2,
-      { align: 'center' }
-    );
-    if (req.tasaBcv && req.tasaModo === 'bcv' && conceptHeight >= 19.5) {
-      doc.text(`Tasa BCV: ${req.tasaBcv.toFixed(2)} Bs./$`, boxMontoX + 27.5, currentY + 18.0, { align: 'center' });
+    const rateLabel = req.tasaModo === 'mayor_valor' ? 'Mayor Tasa' : 'BCV';
+    doc.setFontSize(6.3);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(30, 41, 59);
+    doc.text(`Equiv: ${formatMontoPdf(req.monto, 'USD')} USD`, boxMontoX + 27.5, currentY + 12.8, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(51, 65, 85);
+    doc.text(`${rateLabel}: ${(req.tasaBcv || 0).toFixed(2)} Bs./$`, boxMontoX + 27.5, currentY + 15.8, { align: 'center' });
+  } else {
+    doc.setFontSize(11.6);
+    doc.setTextColor(15, 23, 42);
+    doc.text(formatMontoPdf(req.monto, req.moneda), boxMontoX + 27.5, currentY + 9.0, { align: 'center' });
+
+    doc.setFontSize(6.1);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(51, 65, 85);
+    if (req.incluirIva && req.baseImponible && req.ivaMonto) {
+      const unitSuffix = req.moneda === 'USD' ? '$' : 'Bs.';
+      doc.text(
+        `Base: ${req.baseImponible.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unitSuffix}`,
+        boxMontoX + 27.5,
+        currentY + 12.4,
+        { align: 'center' }
+      );
+      doc.text(
+        `IVA ${req.ivaPorcentaje || 16}%: ${req.ivaMonto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unitSuffix}`,
+        boxMontoX + 27.5,
+        currentY + 15.2,
+        { align: 'center' }
+      );
+      if (req.tasaBcv && req.tasaModo === 'bcv' && conceptHeight >= 19.5) {
+        doc.text(`Tasa BCV: ${req.tasaBcv.toFixed(2)} Bs./$`, boxMontoX + 27.5, currentY + 18.0, { align: 'center' });
+      }
+    } else if (req.metodoPagoSugerido) {
+      doc.text(`Vía: ${req.metodoPagoSugerido}`, boxMontoX + 27.5, currentY + Math.min(14.8, conceptHeight - 2.2), { align: 'center' });
     }
-  } else if (req.tasaBcv && req.moneda === 'USD' && req.tasaModo !== 'ninguna') {
-    const equivBs = req.monto * req.tasaBcv;
-    const rateLabel = req.tasaModo === 'mayor_valor' ? 'Ref. Mayor Tasa' : 'Tasa BCV';
-    doc.text(`${rateLabel}: ${req.tasaBcv.toFixed(2)} Bs./$`, boxMontoX + 27.5, currentY + 12.8, { align: 'center' });
-    doc.text(`Equiv: ${formatMontoPdf(equivBs, 'VES')}`, boxMontoX + 27.5, currentY + 15.8, { align: 'center' });
-  } else if (req.metodoPagoSugerido) {
-    doc.text(`Vía: ${req.metodoPagoSugerido}`, boxMontoX + 27.5, currentY + Math.min(14.8, conceptHeight - 2.2), { align: 'center' });
   }
 
   currentY += conceptHeight + 3.0;

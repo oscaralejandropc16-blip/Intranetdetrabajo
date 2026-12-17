@@ -921,7 +921,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                         : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
                     }`}
                   >
-                    {showCalculadoraDif ? 'Ocultar diferencial' : '± Calcular Diferencial (Bs. vs $)'}
+                    {showCalculadoraDif ? 'Ocultar diferencia' : '± ¿Faltó diferencia / Quedó saldo?'}
                   </button>
                 </div>
 
@@ -1071,12 +1071,21 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   </div>
                 )}
 
-                {/* Calculadora de Diferencial Cambiario: oculta hasta ser solicitada */}
-                <div className={formData.conceptoCategoria === 'Diferencial Cambiario' || showCalculadoraDif || Boolean(ajusteCambiario) ? 'pt-1' : 'hidden'}>
+                {/* Calculadora simple de diferencia por tasa */}
+                {(formData.conceptoCategoria === 'Diferencial Cambiario' || showCalculadoraDif) && (
                   <AjusteTasaCambiariaCard
                     key={ajusteResetKey}
                     mode="requisicion"
+                    isOpen
+                    onClose={() => {
+                      setShowCalculadoraDif(false);
+                      if (formData.conceptoCategoria === 'Diferencial Cambiario') {
+                        setFormData(prev => ({ ...prev, conceptoCategoria: 'Honorarios / Servicios Externos' }));
+                      }
+                    }}
                     defaultDate={formData.fecha}
+                    defaultMoneda={formData.moneda}
+                    defaultMonto={formData.monto}
                     onChange={setAjusteCambiario}
                     onValidationErrorChange={setAjusteValidationError}
                     onApplyToDocument={({ montoUsd, moneda, tasaBcvReferencia, notaTexto }) => {
@@ -1091,7 +1100,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                       if (notaTexto) setShowNotaVisible(true);
                     }}
                   />
-                </div>
+                )}
               </div>
 
               {/* 3. CONCEPTO */}
@@ -1282,13 +1291,19 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
                     Monto Requerido
                   </span>
-                  <p className="text-3xl font-black text-slate-900 tabular-nums">
-                    {formData.moneda === 'USD' ? `$ ${formatMoneyEs(validMonto)}` : `Bs. ${formatMoneyEs(validMonto)}`}
-                  </p>
-                  {equivBs > 0 && (
-                    <span className="text-[11px] font-bold text-emerald-700 block">
-                      Equiv ({formData.tasaModo === 'mayor_valor' ? 'Mayor Tasa' : 'BCV'}): Bs. {formatMoneyEs(equivBs)}
-                    </span>
+                  {equivBs > 0 ? (
+                    <>
+                      <p className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums">
+                        Bs. {formatMoneyEs(equivBs)}
+                      </p>
+                      <span className="text-xs font-extrabold text-emerald-700 block">
+                        Equiv: $ {formatMoneyEs(validMonto)} USD ({formData.tasaModo === 'mayor_valor' ? 'Mayor Tasa' : 'BCV'}: {parsedTasa.toFixed(2)})
+                      </span>
+                    </>
+                  ) : (
+                    <p className="text-3xl font-black text-slate-900 tabular-nums">
+                      {formData.moneda === 'USD' ? `$ ${formatMoneyEs(validMonto)}` : `Bs. ${formatMoneyEs(validMonto)}`}
+                    </p>
                   )}
                 </div>
 

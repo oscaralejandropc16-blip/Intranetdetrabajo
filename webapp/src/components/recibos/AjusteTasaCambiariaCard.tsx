@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightLeft, Calculator, ExternalLink, RefreshCw, ChevronDown, ChevronUp, CheckCircle2 } from 'lucide-react';
+import { ArrowRightLeft, Calculator, CheckCircle2, ExternalLink, RefreshCw, X } from 'lucide-react';
 import type { AjusteTasaCambiaria } from '../../types/recibos';
 import {
   calcularDiferencialCambiario,
@@ -11,7 +11,11 @@ import {
 
 interface AjusteTasaCambiariaCardProps {
   mode: 'recibo' | 'requisicion';
+  isOpen?: boolean;
+  onClose?: () => void;
   defaultDate?: string;
+  defaultMoneda?: 'USD' | 'VES';
+  defaultMonto?: string;
   onChange: (ajuste: AjusteTasaCambiaria | undefined) => void;
   onValidationErrorChange?: (errorMsg: string | null) => void;
   onApplyToDocument: (params: {
@@ -26,40 +30,97 @@ interface AjusteTasaCambiariaCardProps {
 
 export default function AjusteTasaCambiariaCard({
   mode,
+  isOpen = true,
+  onClose,
   defaultDate,
+  defaultMoneda,
+  defaultMonto,
   onChange,
   onValidationErrorChange,
   onApplyToDocument,
 }: AjusteTasaCambiariaCardProps) {
-  const [activo, setActivo] = useState(false);
-  const [fechaPago, setFechaPago] = useState(defaultDate || new Date().toISOString().split('T')[0]);
-  const [montoBsStr, setMontoBsStr] = useState('');
-  const [tasaBcvStr, setTasaBcvStr] = useState('');
+  const [manualFechaPago, setManualFechaPago] = useState(defaultDate || new Date().toISOString().split('T')[0]);
+  const [manualMontoBsStr, setManualMontoBsStr] = useState('');
+  const [tasaBcvReferencia, setTasaBcvReferencia] = useState(0);
   const [montoPactadoUsdStr, setMontoPactadoUsdStr] = useState('');
   const [tasaAltaStr, setTasaAltaStr] = useState('');
-  const [etiquetaTasaAlta, setEtiquetaTasaAlta] = useState('tasa más alta del mercado');
-
-  const [loadingBcvFecha, setLoadingBcvFecha] = useState(false);
   const [loadingMercado, setLoadingMercado] = useState(false);
-  const [bcvStatusMsg, setBcvStatusMsg] = useState('');
   const [mercadoStatusMsg, setMercadoStatusMsg] = useState('');
   const [appliedNotice, setAppliedNotice] = useState('');
-  const lastAutoBcvDateRef = useRef<string>('');
+  const userEditedRateRef = useRef(false);
+  const lastAutoRateDateRef = useRef('');
 
-  useEffect(() => {
-    if (defaultDate && !montoBsStr) {
-      setFechaPago(defaultDate);
-    }
-  }, [defaultDate, montoBsStr]);
-
-  const montoBolivaresPagado = parseNumericInput(montoBsStr);
-  const tasaBcvReferencia = parseNumericInput(tasaBcvStr);
+  const fechaPago = defaultDate || manualFechaPago;
+  const parentBsValue = defaultMoneda === 'VES' ? parseNumericInput(defaultMonto) : 0;
+  const usingParentBs = parentBsValue > 0;
+  const montoBolivaresPagado = usingParentBs ? parentBsValue : parseNumericInput(manualMontoBsStr);
   const montoPactadoManual = parseNumericInput(montoPactadoUsdStr);
   const tasaMercadoAlta = parseNumericInput(tasaAltaStr);
-  // No considerar tasaBcvStr auto-cargada como entrada del usuario al calcular validación
-  const hasAnyInput = Boolean(
-    montoBsStr.trim() || tasaAltaStr.trim() || montoPactadoUsdStr.trim()
-  );
+
+  // Consultar tasa de mercado y referencia BCV en segundo plano al abrir o cambiar la fecha
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaPago)) return;
+    const year = Number(fechaPago.slice(0, 4));
+    if (year < 2020 || year > 2035) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const bcvRes = await fetchOfficialBcvByDate(fechaPago, false);
+        if (!cancelled && bcvRes?.rate) {
+          setTasaBcvReferencia(bcvRes.rate);
+        }
+      } catch {
+        // BCV es solo referencia secundaria
+      }
+
+      if (userEditedRateRef.current && lastAutoRateDateRef.current === fechaPago) {
+        return;
+      }
+
+      setLoadingMercado(true);
+      try {
+        const res = await fetchMarketParallelRate(fechaPago, false);
+        if (cancelled) return;
+        if (res && res.rate > 0 && !userEditedRateRef.current) {
+          lastAutoRateDateRef.current = fechaPago;
+          setTasaAltaStr(res.rate.toFixed(2));
+          setMercadoStatusMsg(
+            `Tasa paralela del ${res.effectiveDate}: ${formatMoneyEs(res.rate)} Bs./$`
+          );
+        }
+      } finally {
+        if (!cancelled) setLoadingMercado(false);
+      }
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, fechaPago]);
+
+  const handleLookupLiveMarket = async () => {
+    setLoadingMercado(true);
+    setMercadoStatusMsg('');
+    userEditedRateRef.current = false;
+    try {
+      const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(fechaPago) ? fechaPago : undefined;
+      const res = await fetchMarketParallelRate(targetDate, true);
+      if (res && res.rate > 0) {
+        lastAutoRateDateRef.current = fechaPago;
+        setTasaAltaStr(res.rate.toFixed(2));
+        setMercadoStatusMsg(
+          `Tasa del ${res.effectiveDate}: ${formatMoneyEs(res.rate)} Bs./$`
+        );
+      } else {
+        setMercadoStatusMsg('No se pudo consultar; escribe la tasa manualmente.');
+      }
+    } finally {
+      setLoadingMercado(false);
+    }
+  };
 
   const calculo = useMemo(() => {
     return calcularDiferencialCambiario({
@@ -67,13 +128,13 @@ export default function AjusteTasaCambiariaCard({
       tasaBcvReferencia,
       tasaMercadoAlta,
       montoPactadoUsdManual: montoPactadoManual > 0 ? montoPactadoManual : undefined,
-      etiquetaTasaAlta,
+      etiquetaTasaAlta: 'tasa más alta del mercado',
       fechaPago,
     });
-  }, [montoBolivaresPagado, tasaBcvReferencia, tasaMercadoAlta, montoPactadoManual, etiquetaTasaAlta, fechaPago]);
+  }, [montoBolivaresPagado, tasaBcvReferencia, tasaMercadoAlta, montoPactadoManual, fechaPago]);
 
   const ajusteObjeto: AjusteTasaCambiaria | undefined = useMemo(() => {
-    if (!activo || montoBolivaresPagado <= 0 || tasaMercadoAlta <= 0 || montoPactadoManual <= 0) {
+    if (!isOpen || montoBolivaresPagado <= 0 || tasaMercadoAlta <= 0 || montoPactadoManual <= 0) {
       return undefined;
     }
     return {
@@ -86,24 +147,28 @@ export default function AjusteTasaCambiariaCard({
       montoRealUsd: calculo.montoRealUsd,
       diferenciaPendienteUsd: calculo.diferenciaPendienteUsd,
       diferenciaPendienteBs: calculo.diferenciaPendienteBs,
-      etiquetaTasaAlta,
+      etiquetaTasaAlta: 'tasa más alta del mercado',
       notaDiferencia: calculo.notaSugerida,
     };
-  }, [activo, fechaPago, montoBolivaresPagado, tasaBcvReferencia, tasaMercadoAlta, montoPactadoManual, calculo, etiquetaTasaAlta]);
+  }, [isOpen, fechaPago, montoBolivaresPagado, tasaBcvReferencia, tasaMercadoAlta, montoPactadoManual, calculo]);
+
+  const hasUserInputs = Boolean(
+    montoPactadoUsdStr.trim() || (!usingParentBs && manualMontoBsStr.trim())
+  );
 
   const validationError = useMemo(() => {
-    if (!activo || !hasAnyInput) return null;
+    if (!isOpen || !hasUserInputs) return null;
     if (montoBolivaresPagado <= 0) {
-      return 'Ingresa los "Bolívares recibidos (Bs.)" en el Ajuste Cambiario (o cierra la sección si no aplica).';
+      return 'Ingresa cuántos Bolívares pagó el cliente (o cierra la calculadora de diferencia).';
     }
     if (montoPactadoManual <= 0) {
-      return 'Debes ingresar el "Monto pactado en $ USD" en el Ajuste Cambiario para calcular el diferencial y poder continuar.';
+      return 'Indica cuánto debía pagar en $ USD (ej: 500) para calcular la diferencia.';
     }
     if (tasaMercadoAlta <= 0) {
-      return 'Ingresa la "Tasa más alta del mercado (Bs./$)" en el Ajuste Cambiario (o cierra la sección si no aplica).';
+      return 'Ingresa la tasa de cambio (Bs./$) para calcular la diferencia.';
     }
     return null;
-  }, [activo, hasAnyInput, montoBolivaresPagado, montoPactadoManual, tasaMercadoAlta]);
+  }, [isOpen, hasUserInputs, montoBolivaresPagado, montoPactadoManual, tasaMercadoAlta]);
 
   useEffect(() => {
     onChange(ajusteObjeto);
@@ -113,79 +178,15 @@ export default function AjusteTasaCambiariaCard({
     onValidationErrorChange?.(validationError);
   }, [validationError, onValidationErrorChange]);
 
-  const applyBcvResult = (res: Awaited<ReturnType<typeof fetchOfficialBcvByDate>>, targetDate: string) => {
-    if (res && res.rate > 0) {
-      lastAutoBcvDateRef.current = targetDate;
-      setTasaBcvStr(res.rate.toFixed(4));
-      setBcvStatusMsg(
-        res.exactMatch
-          ? `BCV oficial (${res.effectiveDate}): ${res.rate.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} Bs./$`
-          : `Último día hábil BCV (${res.effectiveDate}): ${res.rate.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} Bs./$`
-      );
-    } else {
-      setBcvStatusMsg('No se pudo consultar histórico automático; ingresa la tasa BCV manualmente.');
-    }
-  };
-
-  const handleLookupBcvDate = async () => {
-    setLoadingBcvFecha(true);
-    setBcvStatusMsg('');
-    try {
-      const res = await fetchOfficialBcvByDate(fechaPago, true);
-      applyBcvResult(res, fechaPago);
-    } finally {
-      setLoadingBcvFecha(false);
-    }
-  };
-
+  // Limpiar si el componente se desmonta al cerrarse
   useEffect(() => {
-    if (!activo) return;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaPago)) return;
-    const year = Number(fechaPago.slice(0, 4));
-    if (year < 2020 || year > 2035) return;
-    if (lastAutoBcvDateRef.current === fechaPago) return;
-
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setLoadingBcvFecha(true);
-      try {
-        const res = await fetchOfficialBcvByDate(fechaPago, false);
-        if (cancelled) return;
-        applyBcvResult(res, fechaPago);
-      } finally {
-        if (!cancelled) setLoadingBcvFecha(false);
-      }
-    }, 220);
-
     return () => {
-      cancelled = true;
-      clearTimeout(timer);
+      onChange(undefined);
+      onValidationErrorChange?.(null);
     };
-  }, [activo, fechaPago]);
+  }, [onChange, onValidationErrorChange]);
 
-  const handleLookupLiveMarket = async () => {
-    setLoadingMercado(true);
-    setMercadoStatusMsg('');
-    try {
-      const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(fechaPago) ? fechaPago : undefined;
-      const res = await fetchMarketParallelRate(targetDate, true);
-      if (res && res.rate > 0) {
-        setTasaAltaStr(res.rate.toFixed(2));
-        if (!etiquetaTasaAlta.trim()) {
-          setEtiquetaTasaAlta('tasa más alta del mercado');
-        }
-        setMercadoStatusMsg(
-          `Referencia de mercado (${res.effectiveDate}): ${res.rate.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bs./$ (editable)`
-        );
-      } else {
-        setMercadoStatusMsg('No se pudo consultar en línea; ingresa la tasa de mayor valor manualmente.');
-      }
-    } finally {
-      setLoadingMercado(false);
-    }
-  };
-
-  const handleApplyAmount = (targetAmount: number, label: string, targetMoneda: 'USD' | 'VES' = 'USD') => {
+  const handleApplyToDoc = (targetAmount: number, targetMoneda: 'USD' | 'VES', msg: string) => {
     if (!ajusteObjeto || targetAmount <= 0) return;
     onApplyToDocument({
       montoUsd: targetAmount,
@@ -195,249 +196,206 @@ export default function AjusteTasaCambiariaCard({
       fechaPago,
       ajuste: ajusteObjeto,
     });
-    const amountTxt = targetMoneda === 'VES'
-      ? `Bs. ${formatMoneyEs(targetAmount)}`
-      : `$ ${formatMoneyEs(targetAmount)} USD`;
-    setAppliedNotice(`Aplicado (${label}): ${amountTxt} + nota al documento.`);
-    setTimeout(() => setAppliedNotice(''), 4000);
+    setAppliedNotice(msg);
+    setTimeout(() => setAppliedNotice(''), 3500);
   };
 
+  if (!isOpen) return null;
+
   return (
-    <div className="rounded-2xl border border-amber-200/90 bg-amber-50/50 overflow-hidden transition-all">
-      <button
-        type="button"
-        onClick={() => setActivo(prev => !prev)}
-        className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-amber-50 transition-colors cursor-pointer"
-      >
+    <div className="rounded-2xl border border-amber-300/90 bg-amber-50/50 overflow-hidden">
+      {/* Encabezado simple */}
+      <div className="px-4 py-3 flex items-center justify-between gap-2 bg-amber-50 border-b border-amber-200/80">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="w-7 h-7 rounded-xl bg-amber-100 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0">
+          <span className="w-7 h-7 rounded-xl bg-amber-100 border border-amber-300 text-amber-800 flex items-center justify-center shrink-0">
             <Calculator className="w-4 h-4" />
           </span>
           <div className="min-w-0">
-            <p className="text-xs font-black text-slate-900 uppercase tracking-wide flex items-center gap-2 flex-wrap">
-              <span>Ajuste por Diferencial Cambiario (BCV vs. Tasa de Mayor Valor)</span>
-              {activo && ajusteObjeto && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-200 text-amber-950">
-                  Real: $ {formatMoneyEs(calculo.montoRealUsd)} • Dif: $ {formatMoneyEs(calculo.diferenciaPendienteUsd)}
-                </span>
-              )}
+            <p className="text-xs font-black text-slate-900">
+              ¿Faltó una diferencia por la tasa?
             </p>
             <p className="text-[11px] text-slate-600 font-medium truncate">
-              Calcula el valor real en USD de un pago en Bolívares y genera la nota de saldo pendiente.
+              {usingParentBs
+                ? `Calculando con los Bs. ${formatMoneyEs(montoBolivaresPagado)} recibidos el ${fechaPago}`
+                : 'Compara lo que pagó en Bs. contra el monto en $ que debía pagar.'}
             </p>
           </div>
         </div>
-        {activo ? <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" /> : <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />}
-      </button>
 
-      {activo && (
-        <div className="p-4 pt-3 border-t border-amber-200/80 bg-white/85 space-y-3.5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 text-[11px] font-bold cursor-pointer shrink-0"
+            title="Quitar cálculo de diferencia"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>Quitar</span>
+          </button>
+        )}
+      </div>
+
+      {/* Solo los campos necesarios */}
+      <div className="p-4 bg-white/90 space-y-3.5">
+        <div className={`grid grid-cols-1 gap-3.5 ${usingParentBs ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
+          {!usingParentBs && (
             <div>
               <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                Fecha real del pago en Bs.
+                ¿Cuántos Bs. pagó? *
               </label>
+              <input
+                type="text"
+                placeholder="ej: 502520"
+                value={manualMontoBsStr}
+                onChange={(e) => setManualMontoBsStr(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+              />
+            </div>
+          )}
+
+          {!defaultDate && (
+            <div>
+              <label className="text-[11px] font-bold text-slate-700 block mb-1">Fecha del pago *</label>
               <input
                 type="date"
-                value={fechaPago}
-                onChange={(e) => setFechaPago(e.target.value)}
-                className="w-full min-w-[170px] px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                value={manualFechaPago}
+                onChange={(e) => setManualFechaPago(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500"
               />
             </div>
+          )}
 
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label className="text-[11px] font-bold text-slate-700">Tasa BCV de esa fecha (Bs./$)</label>
-                <button
-                  type="button"
-                  onClick={handleLookupBcvDate}
-                  disabled={loadingBcvFecha}
-                  title="Volver a consultar tasa oficial BCV de esa fecha"
-                  className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 hover:text-blue-900 cursor-pointer disabled:opacity-60 shrink-0"
-                >
-                  <RefreshCw className={`w-2.5 h-2.5 ${loadingBcvFecha ? 'animate-spin' : ''}`} />
-                  <span>{loadingBcvFecha ? 'Consultando BCV...' : 'Actualizar BCV'}</span>
-                </button>
-              </div>
+          <div>
+            <label className="text-[11px] font-bold text-slate-700 block mb-1">
+              ¿Cuánto debía pagar en $? <span className="text-red-600">*</span>
+            </label>
+            <div className="relative">
+              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-black text-slate-500">$</span>
               <input
                 type="text"
-                placeholder="ej: 928.54"
-                value={tasaBcvStr}
-                onChange={(e) => setTasaBcvStr(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
-              />
-              {bcvStatusMsg && <p className="text-[10px] text-blue-700 font-semibold mt-1">{bcvStatusMsg}</p>}
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold text-slate-700 block mb-1">Bolívares recibidos (Bs.) *</label>
-              <input
-                type="text"
-                placeholder="ej: 464270"
-                value={montoBsStr}
-                onChange={(e) => setMontoBsStr(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
-              />
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                Monto pactado en $ USD <span className="text-red-600">*</span>
-              </label>
-              <input
-                type="text"
-                placeholder="ej: 500.00"
+                placeholder="ej: 500"
                 value={montoPactadoUsdStr}
                 onChange={(e) => setMontoPactadoUsdStr(e.target.value)}
-                className={`w-full px-3.5 py-2.5 bg-white rounded-xl border text-xs font-bold font-mono text-slate-900 outline-none transition-all ${
-                  hasAnyInput && montoPactadoManual <= 0
-                    ? 'border-red-400 focus:border-red-500 ring-2 ring-red-500/15'
-                    : 'border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20'
-                }`}
+                className="w-full pl-8 pr-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-black font-mono text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
               />
-              {hasAnyInput && montoPactadoManual <= 0 && (
-                <p className="text-[10px] text-red-700 font-bold mt-1">
-                  Obligatorio: indica el monto acordado en $ para continuar.
-                </p>
-              )}
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
-                <label className="text-[11px] font-bold text-slate-700">Tasa más alta del mercado (Bs./$) *</label>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleLookupLiveMarket}
-                    disabled={loadingMercado}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 hover:text-blue-900 cursor-pointer whitespace-nowrap"
-                  >
-                    <RefreshCw className={`w-2.5 h-2.5 ${loadingMercado ? 'animate-spin' : ''}`} />
-                    <span>Ref. mercado</span>
-                  </button>
-                  <a
-                    href="https://p2p.binance.com/es/trade/all-payments/USDT?fiat=VES"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-800 hover:underline whitespace-nowrap"
-                    title="Abrir referencia de cotización de mercado en vivo"
-                  >
-                    <span>Cotización P2P</span>
-                    <ExternalLink className="w-2.5 h-2.5" />
-                  </a>
-                </div>
-              </div>
-              <input
-                type="text"
-                placeholder="ej: 1082.80"
-                value={tasaAltaStr}
-                onChange={(e) => setTasaAltaStr(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-amber-300 text-xs font-bold font-mono text-slate-900 outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-500/20"
-              />
-              {mercadoStatusMsg && <p className="text-[10px] text-amber-800 font-semibold mt-1">{mercadoStatusMsg}</p>}
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold text-slate-700 block mb-1">Referencia usada en nota</label>
-              <input
-                type="text"
-                placeholder="tasa más alta del mercado"
-                value={etiquetaTasaAlta}
-                onChange={(e) => setEtiquetaTasaAlta(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:border-amber-500"
-              />
-              <p className="text-[10px] text-slate-500 mt-1">
-                Ej: &ldquo;tasa de mayor valor&rdquo; o &ldquo;tasa más alta del mercado&rdquo;.
-              </p>
             </div>
           </div>
 
-          {activo && hasAnyInput && montoPactadoManual <= 0 && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800">
-              Obligatorio: ingresa el <strong>Monto pactado en $ USD</strong> (ej: 500) para calcular el valor real y poder aplicar o emitir el documento.
-            </div>
-          )}
-
-          {montoBolivaresPagado > 0 && tasaMercadoAlta > 0 && montoPactadoManual > 0 && (
-            <div className="space-y-3 pt-1">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] font-bold uppercase text-slate-500 block">Monto Pactado</span>
-                  <span className="text-sm font-black text-slate-900 tabular-nums">$ {formatMoneyEs(calculo.montoPactadoUsd)}</span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200">
-                  <span className="text-[10px] font-bold uppercase text-blue-700 block">Valor Real (Mayor Valor)</span>
-                  <span className="text-sm font-black text-blue-900 tabular-nums">$ {formatMoneyEs(calculo.montoRealUsd)} USD</span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-amber-100/70 border border-amber-300">
-                  <span className="text-[10px] font-bold uppercase text-amber-900 block">Diferencia Pendiente</span>
-                  <span className="text-sm font-black text-amber-950 tabular-nums">$ {formatMoneyEs(calculo.diferenciaPendienteUsd)} USD</span>
-                  {calculo.diferenciaPendienteBs > 0 && (
-                    <span className="text-[10px] font-semibold text-amber-800 block">
-                      ≈ Bs. {formatMoneyEs(calculo.diferenciaPendienteBs)}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 leading-relaxed">
-                <strong className="text-slate-900 block mb-0.5">Vista previa de nota para el documento:</strong>
-                {calculo.notaSugerida}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {mode === 'recibo' ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleApplyAmount(calculo.montoRealUsd, 'Valor Real USD', 'USD')}
-                      className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
-                    >
-                      <ArrowRightLeft className="w-3.5 h-3.5" />
-                      <span>Aplicar Valor Real en USD ($ {formatMoneyEs(calculo.montoRealUsd)})</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleApplyAmount(montoBolivaresPagado, 'Pago en Bs.', 'VES')}
-                      className="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-900 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <ArrowRightLeft className="w-3.5 h-3.5" />
-                      <span>O dejar Recibo en Bs. (Bs. {formatMoneyEs(montoBolivaresPagado)})</span>
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleApplyAmount(calculo.diferenciaPendienteUsd > 0 ? calculo.diferenciaPendienteUsd : calculo.montoRealUsd, 'Diferencial Pendiente')}
-                      disabled={calculo.diferenciaPendienteUsd <= 0}
-                      className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
-                    >
-                      <ArrowRightLeft className="w-3.5 h-3.5" />
-                      <span>Cobrar / Requerir Diferencial ($ {formatMoneyEs(calculo.diferenciaPendienteUsd)})</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleApplyAmount(calculo.montoRealUsd, 'Valor Real Recibido')}
-                      className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
-                    >
-                      <ArrowRightLeft className="w-3.5 h-3.5" />
-                      <span>Aplicar Valor Real ($ {formatMoneyEs(calculo.montoRealUsd)}) y Nota</span>
-                    </button>
-                  </>
-                )}
-
-                {appliedNotice && (
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
-                    <CheckCircle2 className="w-4 h-4" />
-                    {appliedNotice}
-                  </span>
-                )}
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
+              <label className="text-[11px] font-bold text-slate-700">Tasa acordada (Bs./$) *</label>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleLookupLiveMarket}
+                  disabled={loadingMercado}
+                  className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 hover:text-blue-900 cursor-pointer whitespace-nowrap"
+                >
+                  <RefreshCw className={`w-2.5 h-2.5 ${loadingMercado ? 'animate-spin' : ''}`} />
+                  <span>{loadingMercado ? 'Buscando...' : 'Actualizar tasa'}</span>
+                </button>
+                <a
+                  href="https://p2p.binance.com/es/trade/all-payments/USDT?fiat=VES"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-800 hover:underline whitespace-nowrap"
+                >
+                  <span>P2P</span>
+                  <ExternalLink className="w-2.5 h-2.5" />
+                </a>
               </div>
             </div>
-          )}
+            <input
+              type="text"
+              placeholder="ej: 1061.36"
+              value={tasaAltaStr}
+              onChange={(e) => {
+                userEditedRateRef.current = true;
+                setTasaAltaStr(e.target.value);
+              }}
+              className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-amber-300 text-xs font-bold font-mono text-slate-900 outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-500/20"
+            />
+            {mercadoStatusMsg && (
+              <p className="text-[10px] text-amber-800 font-semibold mt-1">{mercadoStatusMsg}</p>
+            )}
+          </div>
         </div>
-      )}
+
+        {montoBolivaresPagado > 0 && tasaMercadoAlta > 0 && montoPactadoManual > 0 && (
+          <div className="space-y-3 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <span className="text-[10px] font-bold uppercase text-slate-500 block">Debía Pagar</span>
+                <span className="text-sm font-black text-slate-900 tabular-nums">$ {formatMoneyEs(calculo.montoPactadoUsd)}</span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200">
+                <span className="text-[10px] font-bold uppercase text-blue-700 block">Acredita en Reales</span>
+                <span className="text-sm font-black text-blue-900 tabular-nums">$ {formatMoneyEs(calculo.montoRealUsd)} USD</span>
+              </div>
+              <div className={`p-2.5 rounded-xl border ${calculo.diferenciaPendienteUsd > 0 ? 'bg-amber-100/75 border-amber-300' : 'bg-emerald-50 border-emerald-200'}`}>
+                <span className={`text-[10px] font-bold uppercase block ${calculo.diferenciaPendienteUsd > 0 ? 'text-amber-900' : 'text-emerald-800'}`}>
+                  {calculo.diferenciaPendienteUsd > 0 ? 'Faltó por Pagar' : 'Saldo Pendiente'}
+                </span>
+                <span className={`text-sm font-black tabular-nums ${calculo.diferenciaPendienteUsd > 0 ? 'text-amber-950' : 'text-emerald-900'}`}>
+                  $ {formatMoneyEs(calculo.diferenciaPendienteUsd)} USD
+                </span>
+              </div>
+            </div>
+
+            {mode === 'recibo' ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-950">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>
+                    {calculo.diferenciaPendienteUsd > 0
+                      ? `Listo: se incluirá automáticamente el saldo pendiente de $ ${formatMoneyEs(calculo.diferenciaPendienteUsd)} USD en el PDF.`
+                      : 'Listo: el pago cubre el monto acordado a esa tasa.'}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleApplyToDoc(
+                      montoBolivaresPagado,
+                      'VES',
+                      'Nota copiada para editar abajo.'
+                    )
+                  }
+                  className="text-[11px] font-bold text-blue-700 hover:underline cursor-pointer shrink-0"
+                >
+                  Editar nota en Paso 3
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                {calculo.diferenciaPendienteUsd > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleApplyToDoc(
+                        calculo.diferenciaPendienteUsd,
+                        'USD',
+                        `Aplicada diferencia de $ ${formatMoneyEs(calculo.diferenciaPendienteUsd)} USD.`
+                      )
+                    }
+                    className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
+                  >
+                    <ArrowRightLeft className="w-3.5 h-3.5" />
+                    <span>Cobrar estos $ {formatMoneyEs(calculo.diferenciaPendienteUsd)} en esta requisición</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {appliedNotice && (
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{appliedNotice}</span>
+              </span>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
