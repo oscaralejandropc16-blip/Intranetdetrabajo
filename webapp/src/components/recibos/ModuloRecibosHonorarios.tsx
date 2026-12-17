@@ -33,9 +33,10 @@ import {
   Phone,
   Briefcase
 } from 'lucide-react';
-import type { ReciboCliente, TipoReciboCliente, MetodoPagoCliente, AjusteTasaCambiaria } from '../../types/recibos';
+import type { ReciboCliente, RequisicionPago, TipoReciboCliente, MetodoPagoCliente, AjusteTasaCambiaria } from '../../types/recibos';
 import {
   supabaseLoadHonorariosData,
+  supabaseLoadRequisicionesData,
   supabaseEmitirReciboCliente,
   supabaseAnularReciboCliente,
   supabaseGetExpedientes,
@@ -49,8 +50,10 @@ import { detectSocioFirmante } from '../../lib/pdfCorporateHeader';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 import AjusteTasaCambiariaCard from './AjusteTasaCambiariaCard';
 import CedulaRifInput from './CedulaRifInput';
+import ClienteAutocompleteInput from './ClienteAutocompleteInput';
 import ExpedienteComboboxInput from './ExpedienteComboboxInput';
 import { validateCedulaRif } from '../../lib/cedulaRif';
+import { buildKnownClientsDirectory, type KnownClientRecord } from '../../lib/knownClients';
 import { fetchOfficialBcvByDate } from '../../lib/exchangeRates';
 
 interface ModuloRecibosHonorariosProps {
@@ -319,6 +322,7 @@ export default function ModuloRecibosHonorarios({
     }
     return [];
   });
+  const [siblingRequisiciones, setSiblingRequisiciones] = useState<RequisicionPago[]>([]);
   const [loadingBcv, setLoadingBcv] = useState(false);
 
   // Filtros de búsqueda y orden por correlativo
@@ -347,7 +351,7 @@ export default function ModuloRecibosHonorarios({
     monto: '',
     moneda: 'USD' as 'USD' | 'VES',
     tasaBcv: getInitialBcvRate(),
-    metodoPago: 'Efectivo Divisas ($)' as MetodoPagoCliente,
+    metodoPago: '' as MetodoPagoCliente | '',
     bancoDestino: '',
     referenciaPago: '',
     fecha: new Date().toISOString().split('T')[0],
@@ -494,8 +498,32 @@ export default function ModuloRecibosHonorarios({
     return syncBcvForDate(formData.fecha, true);
   }, [formData.fecha, syncBcvForDate]);
 
+  const knownClients = useMemo(
+    () => buildKnownClientsDirectory(recibos, siblingRequisiciones, expedientesList),
+    [recibos, siblingRequisiciones, expedientesList]
+  );
+
+  const handleSelectClient = (client: KnownClientRecord) => {
+    setFormData(prev => ({
+      ...prev,
+      clienteNombre: client.nombre,
+      clienteCedula: client.cedulaRif || prev.clienteCedula,
+      clienteTelefono: client.telefono ? formatTelefonoInput(client.telefono) : prev.clienteTelefono,
+      clienteEmail: client.email || prev.clienteEmail,
+      expedienteRelacionado: prev.expedienteRelacionado || client.expedienteRelacionado || '',
+    }));
+    if (client.telefono || client.email) {
+      setShowExtraCliente(true);
+    }
+  };
+
   useEffect(() => {
     loadRecibos();
+    supabaseLoadRequisicionesData()
+      .then(res => {
+        if (Array.isArray(res?.requisiciones)) setSiblingRequisiciones(res.requisiciones);
+      })
+      .catch(() => {});
 
     const handleBcvUpdate = (e: any) => {
       const rate = e.detail;
@@ -571,7 +599,7 @@ export default function ModuloRecibosHonorarios({
         targetMoneda === 'USD' ? 'Efectivo Divisas ($)' : 'Efectivo Bolívares (Bs.)';
       const cashToSwap: MetodoPagoCliente =
         targetMoneda === 'USD' ? 'Efectivo Bolívares (Bs.)' : 'Efectivo Divisas ($)';
-      const newMetodo: MetodoPagoCliente =
+      const newMetodo: MetodoPagoCliente | '' =
         prev.metodoPago === cashToSwap ? cashForTarget : prev.metodoPago;
       const isCash = newMetodo === cashForTarget;
 
@@ -599,7 +627,8 @@ export default function ModuloRecibosHonorarios({
     });
   };
 
-  // Forma de pago en efectivo físico (divisas o bolívares)
+  // Forma de pago seleccionada y detección de efectivo físico
+  const hasMetodo = Boolean(formData.metodoPago);
   const isEfectivo = formData.metodoPago === 'Efectivo Divisas ($)' || formData.metodoPago === 'Efectivo Bolívares (Bs.)';
 
   // Guardar y emitir recibo
@@ -619,6 +648,7 @@ export default function ModuloRecibosHonorarios({
     if (!formData.clienteNombre.trim()) faltantes.push('Nombre Completo del Cliente');
     if (!formData.clienteCedula.trim()) faltantes.push('Cédula o RIF');
     if (!formData.monto) faltantes.push('Monto Recibido');
+    if (!formData.metodoPago) faltantes.push('Forma de Pago');
     if (!formData.fecha) faltantes.push('Fecha del Recibo');
 
     if (faltantes.length > 0) {
@@ -694,7 +724,7 @@ export default function ModuloRecibosHonorarios({
         moneda: formData.moneda,
         tasaBcv: tasaNum,
         montoEquivalente: (formData.moneda === 'USD' && tasaNum) ? montoNum * tasaNum : undefined,
-        metodoPago: formData.metodoPago,
+        metodoPago: formData.metodoPago as MetodoPagoCliente,
         bancoDestino: isEfectivo ? undefined : (formData.bancoDestino.trim() || undefined),
         referenciaPago: isEfectivo ? undefined : (formData.referenciaPago.trim() || undefined),
         fecha: formData.fecha || now.toISOString().split('T')[0],
@@ -738,7 +768,7 @@ export default function ModuloRecibosHonorarios({
         monto: '',
         moneda: 'USD',
         tasaBcv: formData.tasaBcv || getInitialBcvRate(),
-        metodoPago: 'Efectivo Divisas ($)',
+        metodoPago: '' as MetodoPagoCliente | '',
         bancoDestino: '',
         referenciaPago: '',
         fecha: new Date().toISOString().split('T')[0],
@@ -1155,14 +1185,13 @@ export default function ModuloRecibosHonorarios({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                     <div className="sm:col-span-2">
-                      <label className="text-[11px] font-bold text-slate-700 block mb-1">Nombre / Razón Social del Cliente *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Ej: SOLUCIONES VIN-AGRO, C.A. / Yanny Lilibeth Solís"
+                      <ClienteAutocompleteInput
+                        label="Nombre / Razón Social del Cliente *"
                         value={formData.clienteNombre}
-                        onChange={(e) => setFormData(prev => ({ ...prev, clienteNombre: e.target.value }))}
-                        className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
+                        clients={knownClients}
+                        placeholder="Escribe para buscar o registrar (ej: Vinagro, Lilibeth...)"
+                        onChangeName={(nextName) => setFormData(prev => ({ ...prev, clienteNombre: nextName }))}
+                        onSelectClient={handleSelectClient}
                       />
                     </div>
 
@@ -1306,37 +1335,39 @@ export default function ModuloRecibosHonorarios({
                     <div>
                       <label className="text-[11px] font-bold text-slate-700 block mb-1">Forma de Pago *</label>
                       <select
+                        required
                         value={formData.metodoPago}
                         onChange={(e) => {
-                          const newMetodo = e.target.value as MetodoPagoCliente;
+                          const newMetodo = e.target.value as MetodoPagoCliente | '';
                           const isCash = newMetodo === 'Efectivo Divisas ($)' || newMetodo === 'Efectivo Bolívares (Bs.)';
                           setFormData(prev => ({
                             ...prev,
                             metodoPago: newMetodo,
-                            ...(isCash ? { bancoDestino: '', referenciaPago: '' } : {})
+                            ...(isCash || !newMetodo ? { bancoDestino: '', referenciaPago: '' } : {})
                           }));
                         }}
-                        className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer"
+                        className={`w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer ${formData.metodoPago ? 'text-slate-800' : 'text-slate-400'}`}
                       >
+                        <option value="">Seleccionar...</option>
                         {formData.moneda === 'USD' ? (
                           <>
-                            <option value="Efectivo Divisas ($)">Efectivo Divisas ($)</option>
-                            <option value="USDT (Binance)">USDT (Binance)</option>
-                            <option value="Zelle">Zelle</option>
-                            <option value="Pago Móvil">Pago Móvil (Bs.)</option>
-                            <option value="Transferencia Bancaria">Transferencia Bancaria</option>
-                            <option value="Efectivo Bolívares (Bs.)">Efectivo Bolívares (Bs.)</option>
-                            <option value="Otro">Otro medio de pago</option>
+                            <option value="Efectivo Divisas ($)" className="text-slate-900">Efectivo Divisas ($)</option>
+                            <option value="USDT (Binance)" className="text-slate-900">USDT (Binance)</option>
+                            <option value="Zelle" className="text-slate-900">Zelle</option>
+                            <option value="Pago Móvil" className="text-slate-900">Pago Móvil (Bs.)</option>
+                            <option value="Transferencia Bancaria" className="text-slate-900">Transferencia Bancaria</option>
+                            <option value="Efectivo Bolívares (Bs.)" className="text-slate-900">Efectivo Bolívares (Bs.)</option>
+                            <option value="Otro" className="text-slate-900">Otro medio de pago</option>
                           </>
                         ) : (
                           <>
-                            <option value="Pago Móvil">Pago Móvil</option>
-                            <option value="Transferencia Bancaria">Transferencia Bancaria (Bs.)</option>
-                            <option value="Efectivo Bolívares (Bs.)">Efectivo Bolívares (Bs.)</option>
-                            <option value="Efectivo Divisas ($)">Efectivo Divisas ($)</option>
-                            <option value="USDT (Binance)">USDT (Binance)</option>
-                            <option value="Zelle">Zelle</option>
-                            <option value="Otro">Otro medio en Bs.</option>
+                            <option value="Pago Móvil" className="text-slate-900">Pago Móvil</option>
+                            <option value="Transferencia Bancaria" className="text-slate-900">Transferencia Bancaria (Bs.)</option>
+                            <option value="Efectivo Bolívares (Bs.)" className="text-slate-900">Efectivo Bolívares (Bs.)</option>
+                            <option value="Efectivo Divisas ($)" className="text-slate-900">Efectivo Divisas ($)</option>
+                            <option value="USDT (Binance)" className="text-slate-900">USDT (Binance)</option>
+                            <option value="Zelle" className="text-slate-900">Zelle</option>
+                            <option value="Otro" className="text-slate-900">Otro medio en Bs.</option>
                           </>
                         )}
                       </select>
@@ -1354,8 +1385,8 @@ export default function ModuloRecibosHonorarios({
                     </div>
                   </div>
 
-                  {/* Banco y Referencia solo cuando NO es efectivo físico */}
-                  {isEfectivo ? (
+                  {/* Banco y Referencia solo cuando seleccionó un método distinto a efectivo físico */}
+                  {hasMetodo && (isEfectivo ? (
                     <div className="px-3.5 py-2.5 bg-emerald-50/70 border border-emerald-200/80 rounded-xl flex items-center gap-2.5 text-xs text-emerald-950">
                       <Banknote className="w-4 h-4 text-emerald-700 shrink-0" />
                       <span className="font-semibold">
@@ -1389,7 +1420,7 @@ export default function ModuloRecibosHonorarios({
                         />
                       </div>
                     </div>
-                  )}
+                  ))}
 
                   {/* Ajuste manual de Tasa BCV (solo cuando el usuario pulsa el chip BCV) */}
                   {formData.moneda === 'USD' && showTasaBcv && (
@@ -1660,8 +1691,8 @@ export default function ModuloRecibosHonorarios({
 
                     <div className="flex items-center justify-between gap-2 pt-2.5">
                       <span className="text-slate-500 font-medium">Método de Pago:</span>
-                      <span className="font-bold text-slate-800 text-right">
-                        {formData.metodoPago}
+                      <span className={`font-bold text-right ${formData.metodoPago ? 'text-slate-800' : 'text-slate-400 font-semibold'}`}>
+                        {formData.metodoPago || 'Por definir'}
                       </span>
                     </div>
 

@@ -25,7 +25,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import type { AjusteTasaCambiaria, MetodoPagoCliente, RequisicionPago, TipoLogoDocumento } from '../../types/recibos';
+import type { AjusteTasaCambiaria, MetodoPagoCliente, ReciboCliente, RequisicionPago, TipoLogoDocumento } from '../../types/recibos';
 import {
   checkIsHectorUser,
   checkIsJefatura,
@@ -33,6 +33,7 @@ import {
   supabaseAnularRequisicionPago,
   supabaseEmitirRequisicionPago,
   supabaseGetExpedientes,
+  supabaseLoadHonorariosData,
   supabaseLoadRequisicionesData,
   supabaseUpdateRequisicionEstado,
 } from '../../lib/supabaseAdapter';
@@ -42,8 +43,10 @@ import { fetchMarketParallelRate, fetchOfficialBcvByDate, formatMoneyEs, parseNu
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 import AjusteTasaCambiariaCard from './AjusteTasaCambiariaCard';
 import CedulaRifInput from './CedulaRifInput';
+import ClienteAutocompleteInput from './ClienteAutocompleteInput';
 import ExpedienteComboboxInput from './ExpedienteComboboxInput';
 import { validateCedulaRif } from '../../lib/cedulaRif';
+import { buildKnownClientsDirectory, type KnownClientRecord } from '../../lib/knownClients';
 
 interface ModuloRequisicionesPagoProps {
   currentUser: string;
@@ -117,6 +120,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [expedientesList, setExpedientesList] = useState<any[]>(globalExpedientes || []);
+  const [siblingRecibos, setSiblingRecibos] = useState<ReciboCliente[]>([]);
   const [loadingBcv, setLoadingBcv] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -140,7 +144,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
     tasaModo: 'ninguna' as 'ninguna' | 'mayor_valor' | 'bcv',
     tasaBcv: '',
     fecha: new Date().toISOString().split('T')[0],
-    metodoPagoSugerido: 'Transferencia Bancaria' as MetodoPagoCliente,
+    metodoPagoSugerido: '' as MetodoPagoCliente | '',
     notaVisible: '',
     logoTipo: (savedMembrete.logoTipo === 'kant' ? 'kant' : 'empresa') as TipoLogoDocumento,
     empresaRazonSocial: savedMembrete.empresaRazonSocial || EMPRESA_CORPORATE_INFO.razonSocial,
@@ -160,6 +164,25 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
     ? CATEGORIAS_COBRO_CLIENTE
     : CATEGORIAS_EGRESO;
 
+  const knownClients = useMemo(
+    () => buildKnownClientsDirectory(siblingRecibos, requisiciones, expedientesList),
+    [siblingRecibos, requisiciones, expedientesList]
+  );
+
+  const handleSelectClient = (client: KnownClientRecord) => {
+    setFormData(prev => ({
+      ...prev,
+      beneficiarioNombre: client.nombre,
+      beneficiarioCedulaRif: client.cedulaRif || prev.beneficiarioCedulaRif,
+      beneficiarioTelefono: client.telefono || prev.beneficiarioTelefono,
+      beneficiarioDireccion: client.direccion || prev.beneficiarioDireccion,
+      expedienteRelacionado: prev.expedienteRelacionado || client.expedienteRelacionado || '',
+    }));
+    if (client.telefono || client.direccion) {
+      setShowExtraCliente(true);
+    }
+  };
+
   const handleSelectOperacion = (tipo: 'cobro_cliente' | 'egreso') => {
     setFormData(prev => {
       const allowed = tipo === 'cobro_cliente' ? CATEGORIAS_COBRO_CLIENTE : CATEGORIAS_EGRESO;
@@ -170,9 +193,6 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         ...prev,
         tipoOperacion: tipo,
         conceptoCategoria: nextCat,
-        metodoPagoSugerido: tipo === 'cobro_cliente' && prev.metodoPagoSugerido === 'Transferencia Bancaria'
-          ? 'USDT (Binance)'
-          : prev.metodoPagoSugerido,
       };
     });
   };
@@ -255,6 +275,11 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
 
   useEffect(() => {
     loadRequisiciones(false, false);
+    supabaseLoadHonorariosData()
+      .then(r => {
+        if (Array.isArray(r?.recibos)) setSiblingRecibos(r.recibos);
+      })
+      .catch(() => {});
   }, [loadRequisiciones]);
 
   useEffect(() => {
@@ -362,6 +387,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
     }
     if (!formData.fecha.trim()) faltantes.push('Fecha de Emisión');
     if (!formData.monto && validMonto <= 0) faltantes.push('Monto Requerido');
+    if (!formData.metodoPagoSugerido) faltantes.push('¿Cómo se paga?');
     if (!formData.concepto.trim()) faltantes.push('Concepto');
 
     if (faltantes.length > 0) {
@@ -433,7 +459,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         tasaBcv: parsedTasa > 0 ? parsedTasa : undefined,
         montoEquivalente: equivBs > 0 ? equivBs : undefined,
         fecha: formData.fecha || now.toISOString().split('T')[0],
-        metodoPagoSugerido: formData.metodoPagoSugerido,
+        metodoPagoSugerido: formData.metodoPagoSugerido as MetodoPagoCliente,
         notaVisible: formData.notaVisible.trim() || undefined,
         ajusteCambiario: ajusteCambiario
           ? {
@@ -473,6 +499,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         monto: '',
         tasaModo: 'ninguna' as 'ninguna' | 'mayor_valor' | 'bcv',
         tasaBcv: '',
+        metodoPagoSugerido: '' as MetodoPagoCliente | '',
         notaVisible: '',
       }));
       setAjusteCambiario(undefined);
@@ -843,16 +870,13 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   <div className="sm:col-span-2">
-                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                      {formData.tipoOperacion === 'cobro_cliente' ? 'Cliente / Empresa a Cobrar *' : 'Beneficiario / Pagadero a *'}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder={formData.tipoOperacion === 'cobro_cliente' ? 'Ej: SOLUCIONES VIN-AGRO, C.A.' : 'Nombre completo del abogado, proveedor o entidad'}
+                    <ClienteAutocompleteInput
+                      label={formData.tipoOperacion === 'cobro_cliente' ? 'Cliente / Empresa a Cobrar *' : 'Beneficiario / Pagadero a *'}
                       value={formData.beneficiarioNombre}
-                      onChange={(e) => setFormData(prev => ({ ...prev, beneficiarioNombre: e.target.value }))}
-                      className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
+                      clients={knownClients}
+                      placeholder={formData.tipoOperacion === 'cobro_cliente' ? 'Escribe para buscar o registrar (ej: Vinagro, Lilibeth...)' : 'Escribe para buscar o registrar persona/empresa...'}
+                      onChangeName={(nextName) => setFormData(prev => ({ ...prev, beneficiarioNombre: nextName }))}
+                      onSelectClient={handleSelectClient}
                     />
                   </div>
                   <CedulaRifInput
@@ -975,13 +999,15 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-bold text-slate-700 block mb-1">¿Cómo se paga?</label>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">¿Cómo se paga? *</label>
                     <select
+                      required
                       value={formData.metodoPagoSugerido}
-                      onChange={(e) => setFormData(prev => ({ ...prev, metodoPagoSugerido: e.target.value as MetodoPagoCliente }))}
-                      className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold text-slate-800 outline-none focus:border-blue-500"
+                      onChange={(e) => setFormData(prev => ({ ...prev, metodoPagoSugerido: e.target.value as MetodoPagoCliente | '' }))}
+                      className={`w-full px-3 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold outline-none focus:border-blue-500 cursor-pointer ${formData.metodoPagoSugerido ? 'text-slate-800' : 'text-slate-400'}`}
                     >
-                      {METODOS_PAGO.map(m => <option key={m} value={m}>{m}</option>)}
+                      <option value="">Seleccionar...</option>
+                      {METODOS_PAGO.map(m => <option key={m} value={m} className="text-slate-900">{m}</option>)}
                     </select>
                   </div>
 
@@ -1332,7 +1358,9 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   </div>
                   <div className="flex justify-between gap-2 pt-2">
                     <span className="text-slate-500">Vía de Pago:</span>
-                    <strong className="text-slate-800">{formData.metodoPagoSugerido}</strong>
+                    <strong className={formData.metodoPagoSugerido ? 'text-slate-800' : 'text-slate-400 font-semibold'}>
+                      {formData.metodoPagoSugerido || 'Por definir'}
+                    </strong>
                   </div>
                 </div>
 
