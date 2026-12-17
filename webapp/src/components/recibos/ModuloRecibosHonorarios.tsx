@@ -361,31 +361,6 @@ export default function ModuloRecibosHonorarios({
   const [showCalculadoraDif, setShowCalculadoraDif] = useState(false);
   const [showNotaVisible, setShowNotaVisible] = useState(false);
 
-  const recentClients = useMemo(() => {
-    const map = new Map<string, ReciboCliente>();
-    for (const r of recibos) {
-      const key = (r.clienteNombre || '').trim().toUpperCase();
-      if (!key || map.has(key)) continue;
-      map.set(key, r);
-      if (map.size >= 6) break;
-    }
-    return Array.from(map.values());
-  }, [recibos]);
-
-  const handleApplyRecentClient = (sample: ReciboCliente) => {
-    setFormData(prev => ({
-      ...prev,
-      clienteNombre: sample.clienteNombre || prev.clienteNombre,
-      clienteCedula: sample.clienteCedula || '',
-      clienteTelefono: sample.clienteTelefono || '',
-      clienteEmail: sample.clienteEmail || '',
-      expedienteRelacionado: sample.expedienteRelacionado || '',
-    }));
-    if (sample.clienteTelefono || sample.clienteEmail) {
-      setShowExtraCliente(true);
-    }
-  };
-
   const handleDuplicateFromHistory = (rec: ReciboCliente) => {
     setFormData(prev => ({
       ...prev,
@@ -1178,24 +1153,6 @@ export default function ModuloRecibosHonorarios({
                     </button>
                   </div>
 
-                  {recentClients.length > 0 && (
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
-                        Recientes:
-                      </span>
-                      {recentClients.map(rc => (
-                        <button
-                          key={rc.id}
-                          type="button"
-                          onClick={() => handleApplyRecentClient(rc)}
-                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-800 border border-slate-200 text-[11px] font-bold cursor-pointer transition-colors"
-                        >
-                          {rc.clienteNombre}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                     <div className="sm:col-span-2">
                       <label className="text-[11px] font-bold text-slate-700 block mb-1">Nombre / Razón Social del Cliente *</label>
@@ -1559,13 +1516,16 @@ export default function ModuloRecibosHonorarios({
                     )}
                   </div>
 
-                  <textarea
-                    rows={2}
-                    placeholder="Ej: Abono a honorarios profesionales por servicios jurídicos..."
-                    value={formData.concepto}
-                    onChange={(e) => setFormData(prev => ({ ...prev, concepto: e.target.value }))}
-                    className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all leading-relaxed"
-                  />
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Concepto *</label>
+                    <textarea
+                      rows={2}
+                      placeholder="Ej: Abono a honorarios profesionales por servicios jurídicos..."
+                      value={formData.concepto}
+                      onChange={(e) => setFormData(prev => ({ ...prev, concepto: e.target.value }))}
+                      className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all leading-relaxed"
+                    />
+                  </div>
 
                   {(showNotaVisible || Boolean(formData.notasInternas) || Boolean(ajusteCambiario?.activo)) && (
                     <div>
