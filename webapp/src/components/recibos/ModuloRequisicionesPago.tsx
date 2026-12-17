@@ -31,6 +31,7 @@ import type { AjusteTasaCambiaria, MetodoPagoCliente, RequisicionPago, TipoLogoD
 import {
   checkIsHectorUser,
   checkIsJefatura,
+  sortRequisicionesDesc,
   supabaseAnularRequisicionPago,
   supabaseEmitirRequisicionPago,
   supabaseGetExpedientes,
@@ -123,6 +124,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
   const [searchQuery, setSearchQuery] = useState('');
   const [filterEstado, setFilterEstado] = useState<'todos' | 'Emitida' | 'Pagada'>('todos');
   const [filterMoneda, setFilterMoneda] = useState<'todas' | 'USD' | 'VES'>('todas');
+  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(5);
 
@@ -547,10 +549,12 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
       };
 
       const saved = await supabaseEmitirRequisicionPago(nuevaReq);
-      setRequisiciones(prev => [
-        saved.requisicion,
-        ...prev.filter(r => r.id !== saved.requisicion.id && r.numeroRequisicion !== saved.requisicion.numeroRequisicion),
-      ]);
+      setRequisiciones(prev =>
+        sortRequisicionesDesc([
+          saved.requisicion,
+          ...prev.filter(r => r.id !== saved.requisicion.id && r.numeroRequisicion !== saved.requisicion.numeroRequisicion),
+        ])
+      );
       setNextCorrelativo(saved.nextCorrelativo);
       setCorrelativoLoaded(true);
       setSyncError(null);
@@ -672,7 +676,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
   }, [requisiciones]);
 
   const filteredList = useMemo(() => {
-    return requisiciones.filter(r => {
+    const filtered = requisiciones.filter(r => {
       if (filterEstado !== 'todos' && r.estado !== filterEstado) return false;
       if (filterMoneda !== 'todas' && r.moneda !== filterMoneda) return false;
       if (searchQuery.trim()) {
@@ -686,7 +690,9 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
       }
       return true;
     });
-  }, [requisiciones, filterEstado, filterMoneda, searchQuery]);
+    const sorted = sortRequisicionesDesc(filtered);
+    return sortOrder === 'asc' ? [...sorted].reverse() : sorted;
+  }, [requisiciones, filterEstado, filterMoneda, searchQuery, sortOrder]);
 
   const totalPages = Math.max(1, Math.ceil(filteredList.length / itemsPerPage));
   const safePage = Math.min(currentPage, totalPages);
@@ -1648,6 +1654,16 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                 <option value="todas">Moneda: Todas</option>
                 <option value="USD">USD ($)</option>
                 <option value="VES">VES (Bs.)</option>
+              </select>
+
+              <select
+                value={sortOrder}
+                onChange={(e) => { setSortOrder(e.target.value as 'desc' | 'asc'); setCurrentPage(1); }}
+                className="px-3 py-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                title="Ordenar historial por número correlativo"
+              >
+                <option value="desc">Correlativo: Más nuevo</option>
+                <option value="asc">Correlativo: 001 primero</option>
               </select>
 
               {(searchQuery || filterEstado !== 'todos' || filterMoneda !== 'todas') && (

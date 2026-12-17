@@ -4002,12 +4002,50 @@ function computeNextCorrelativoFromList(recibos: ReciboCliente[], year: number):
   return `${prefix}${(maxNum + 1).toString().padStart(3, '0')}`;
 }
 
-function sortRecibosClientesDesc(list: ReciboCliente[]): ReciboCliente[] {
-  return [...list].sort((a, b) => {
-    const tA = new Date(a.created_at || a.fecha).getTime() || 0;
-    const tB = new Date(b.created_at || b.fecha).getTime() || 0;
-    return tB - tA;
-  });
+function parseCorrelativoSortKey(rawNumber?: string): { year: number; seq: number; raw: string } {
+  const raw = String(rawNumber || '').trim().toUpperCase();
+  const match = raw.match(/(\d{4})-(\d+)/);
+  if (match) {
+    return {
+      year: parseInt(match[1], 10) || 0,
+      seq: parseInt(match[2], 10) || 0,
+      raw,
+    };
+  }
+  const trailing = raw.match(/(\d+)$/);
+  return {
+    year: 0,
+    seq: trailing ? parseInt(trailing[1], 10) || 0 : 0,
+    raw,
+  };
+}
+
+export function compareCorrelativoNumbersDesc(
+  numA?: string,
+  numB?: string,
+  fallbackTimeA?: string,
+  fallbackTimeB?: string
+): number {
+  const kA = parseCorrelativoSortKey(numA);
+  const kB = parseCorrelativoSortKey(numB);
+  if (kA.year !== kB.year) return kB.year - kA.year;
+  if (kA.seq !== kB.seq) return kB.seq - kA.seq;
+  if (kA.raw !== kB.raw) return kB.raw.localeCompare(kA.raw);
+
+  const tA = new Date(fallbackTimeA || '').getTime() || 0;
+  const tB = new Date(fallbackTimeB || '').getTime() || 0;
+  return tB - tA;
+}
+
+export function sortRecibosClientesDesc(list: ReciboCliente[]): ReciboCliente[] {
+  return [...list].sort((a, b) =>
+    compareCorrelativoNumbersDesc(
+      a.numeroRecibo,
+      b.numeroRecibo,
+      a.created_at || a.fecha,
+      b.created_at || b.fecha
+    )
+  );
 }
 
 export async function supabaseLoadHonorariosData(targetYear?: number, forceRefresh = false): Promise<HonorariosSyncData> {
@@ -4108,8 +4146,8 @@ export async function supabaseEmitirReciboCliente(
     const filtered = current.filter(
       r => r.id !== savedRecibo.id && r.numeroRecibo !== savedRecibo.numeroRecibo
     );
-    filtered.unshift(savedRecibo);
-    localStorage.setItem(STORAGE_KEY_RECIBOS_CLIENTES, JSON.stringify(filtered));
+    const updatedList = sortRecibosClientesDesc([savedRecibo, ...filtered]);
+    localStorage.setItem(STORAGE_KEY_RECIBOS_CLIENTES, JSON.stringify(updatedList));
     if (nextCorrelativo) {
       localStorage.setItem(STORAGE_KEY_CORRELATIVO_HONORARIOS, nextCorrelativo);
     }
@@ -4273,12 +4311,15 @@ function computeNextRequisicionFromList(list: RequisicionPago[], year: number): 
   return `${prefix}${(maxNum + 1).toString().padStart(3, '0')}`;
 }
 
-function sortRequisicionesDesc(list: RequisicionPago[]): RequisicionPago[] {
-  return [...list].sort((a, b) => {
-    const tA = new Date(a.created_at || a.fecha).getTime() || 0;
-    const tB = new Date(b.created_at || b.fecha).getTime() || 0;
-    return tB - tA;
-  });
+export function sortRequisicionesDesc(list: RequisicionPago[]): RequisicionPago[] {
+  return [...list].sort((a, b) =>
+    compareCorrelativoNumbersDesc(
+      a.numeroRequisicion,
+      b.numeroRequisicion,
+      a.created_at || a.fecha,
+      b.created_at || b.fecha
+    )
+  );
 }
 
 export async function supabaseLoadRequisicionesData(targetYear?: number, forceRefresh = false): Promise<RequisicionesSyncData> {
@@ -4369,8 +4410,8 @@ export async function supabaseEmitirRequisicionPago(
     const current = readLocalRequisiciones().filter(
       r => r.id !== saved.id && r.numeroRequisicion !== saved.numeroRequisicion
     );
-    current.unshift(saved);
-    localStorage.setItem(STORAGE_KEY_REQUISICIONES_PAGO, JSON.stringify(current));
+    const updatedList = sortRequisicionesDesc([saved, ...current]);
+    localStorage.setItem(STORAGE_KEY_REQUISICIONES_PAGO, JSON.stringify(updatedList));
     if (nextCorrelativo) {
       localStorage.setItem(STORAGE_KEY_CORRELATIVO_REQUISICIONES, nextCorrelativo);
     }

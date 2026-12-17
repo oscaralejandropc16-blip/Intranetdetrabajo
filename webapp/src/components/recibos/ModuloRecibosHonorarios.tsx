@@ -21,13 +21,14 @@ import {
   Banknote,
   CheckSquare,
   RotateCcw,
+  ChevronDown,
+  ChevronUp,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   Calendar,
   Building2,
-  Hash,
   Mail,
   Phone,
   Briefcase
@@ -41,7 +42,7 @@ import {
   checkIsHectorUser,
   checkIsJefatura,
   checkIsSistemas,
-  sortHistoryDesc
+  sortRecibosClientesDesc
 } from '../../lib/supabaseAdapter';
 import { exportarReciboClientePDF } from '../../lib/pdfExportReciboCliente';
 import { detectSocioFirmante } from '../../lib/pdfCorporateHeader';
@@ -263,6 +264,15 @@ const formatTelefonoInput = (raw: string, prev: string = ''): string => {
   return digits;
 };
 
+function getCurrentMonthReceiptConcept(): string {
+  const meses = [
+    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+  ];
+  const now = new Date();
+  return `Honorarios profesionales correspondientes al mes de ${meses[now.getMonth()]} ${now.getFullYear()}.`;
+}
+
 const EMPTY_EXPEDIENTES: any[] = [];
 
 export default function ModuloRecibosHonorarios({
@@ -311,10 +321,11 @@ export default function ModuloRecibosHonorarios({
   });
   const [loadingBcv, setLoadingBcv] = useState(false);
 
-  // Filtros de búsqueda
+  // Filtros de búsqueda y orden por correlativo
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMoneda, setFilterMoneda] = useState<'todas' | 'USD' | 'VES'>('todas');
   const [filterTipo, setFilterTipo] = useState<'todos' | 'Honorarios Profesionales' | 'Provisión de Gastos'>('todos');
+  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
 
   // Paginación del Historial
   const [currentPage, setCurrentPage] = useState(1);
@@ -322,7 +333,7 @@ export default function ModuloRecibosHonorarios({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, filterMoneda, filterTipo]);
+  }, [searchQuery, filterMoneda, filterTipo, sortOrder]);
 
   // Formulario de emisión
   const [formData, setFormData] = useState({
@@ -345,6 +356,65 @@ export default function ModuloRecibosHonorarios({
   const [ajusteCambiario, setAjusteCambiario] = useState<AjusteTasaCambiaria | undefined>(undefined);
   const [ajusteValidationError, setAjusteValidationError] = useState<string | null>(null);
   const [ajusteResetKey, setAjusteResetKey] = useState(0);
+  const [showExtraCliente, setShowExtraCliente] = useState(false);
+  const [showTasaBcv, setShowTasaBcv] = useState(false);
+  const [showCalculadoraDif, setShowCalculadoraDif] = useState(false);
+  const [showNotaVisible, setShowNotaVisible] = useState(false);
+
+  const recentClients = useMemo(() => {
+    const map = new Map<string, ReciboCliente>();
+    for (const r of recibos) {
+      const key = (r.clienteNombre || '').trim().toUpperCase();
+      if (!key || map.has(key)) continue;
+      map.set(key, r);
+      if (map.size >= 6) break;
+    }
+    return Array.from(map.values());
+  }, [recibos]);
+
+  const handleApplyRecentClient = (sample: ReciboCliente) => {
+    setFormData(prev => ({
+      ...prev,
+      clienteNombre: sample.clienteNombre || prev.clienteNombre,
+      clienteCedula: sample.clienteCedula || '',
+      clienteTelefono: sample.clienteTelefono || '',
+      clienteEmail: sample.clienteEmail || '',
+      expedienteRelacionado: sample.expedienteRelacionado || '',
+    }));
+    if (sample.clienteTelefono || sample.clienteEmail) {
+      setShowExtraCliente(true);
+    }
+  };
+
+  const handleDuplicateFromHistory = (rec: ReciboCliente) => {
+    setFormData(prev => ({
+      ...prev,
+      tipoRecibo: rec.tipoRecibo || 'Honorarios Profesionales',
+      clienteNombre: rec.clienteNombre || '',
+      clienteCedula: rec.clienteCedula || '',
+      clienteTelefono: rec.clienteTelefono || '',
+      clienteEmail: rec.clienteEmail || '',
+      expedienteRelacionado: rec.expedienteRelacionado || '',
+      moneda: rec.moneda || 'USD',
+      monto: String(rec.monto || ''),
+      metodoPago: rec.metodoPago || 'Efectivo Divisas ($)',
+      bancoDestino: rec.bancoDestino || '',
+      referenciaPago: '',
+      concepto: rec.concepto || '',
+      notasInternas: rec.notasInternas || '',
+      fecha: new Date().toISOString().split('T')[0],
+      tasaBcv: rec.tasaBcv ? String(rec.tasaBcv) : prev.tasaBcv,
+    }));
+    setAjusteCambiario(undefined);
+    setAjusteValidationError(null);
+    setAjusteResetKey(prev => prev + 1);
+    setShowExtraCliente(Boolean(rec.clienteTelefono || rec.clienteEmail));
+    setShowNotaVisible(Boolean(rec.notasInternas));
+    setShowTasaBcv(false);
+    setShowCalculadoraDif(false);
+    setSubTab('emitir');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   // Alerta modal
   const [alert, setAlert] = useState<{
@@ -671,10 +741,12 @@ export default function ModuloRecibosHonorarios({
       const savedResult = await supabaseEmitirReciboCliente(nuevoRecibo);
       const savedRecibo = savedResult.recibo;
 
-      setRecibos(prev => [
-        savedRecibo,
-        ...prev.filter(r => r.id !== savedRecibo.id && r.numeroRecibo !== savedRecibo.numeroRecibo)
-      ]);
+      setRecibos(prev =>
+        sortRecibosClientesDesc([
+          savedRecibo,
+          ...prev.filter(r => r.id !== savedRecibo.id && r.numeroRecibo !== savedRecibo.numeroRecibo)
+        ])
+      );
       setNextCorrelativo(savedResult.nextCorrelativo);
       setCorrelativoLoaded(true);
       setSyncError(null);
@@ -700,6 +772,10 @@ export default function ModuloRecibosHonorarios({
       setAjusteCambiario(undefined);
       setAjusteValidationError(null);
       setAjusteResetKey(prev => prev + 1);
+      setShowExtraCliente(false);
+      setShowTasaBcv(false);
+      setShowCalculadoraDif(false);
+      setShowNotaVisible(false);
 
       // 3. Mostrar alerta de éxito confirmada
       const reasignadoMsg = savedRecibo.numeroRecibo !== correlativoParaEmitir
@@ -808,27 +884,24 @@ export default function ModuloRecibosHonorarios({
     }
   };
 
-  // Filtrado de recibos para historial (ordenados de la fecha más reciente a la más vieja)
+  // Filtrado y ordenamiento estricto por correlativo (RD-REC-YYYY-NNN)
   const filteredRecibos = useMemo(() => {
-    return recibos
-      .filter(r => {
-        // Filtro por moneda
-        if (filterMoneda !== 'todas' && r.moneda !== filterMoneda) return false;
-        // Filtro por tipo
-        if (filterTipo !== 'todos' && r.tipoRecibo !== filterTipo) return false;
-        // Filtro por texto
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase().trim();
-          const matchName = (r.clienteNombre || '').toLowerCase().includes(q);
-          const matchCed = (r.clienteCedula || '').toLowerCase().includes(q);
-          const matchNum = (r.numeroRecibo || '').toLowerCase().includes(q);
-          const matchConcepto = (r.concepto || '').toLowerCase().includes(q);
-          return matchName || matchCed || matchNum || matchConcepto;
-        }
-        return true;
-      })
-      .sort(sortHistoryDesc);
-  }, [filterMoneda, filterTipo, recibos, searchQuery]);
+    const filtered = recibos.filter(r => {
+      if (filterMoneda !== 'todas' && r.moneda !== filterMoneda) return false;
+      if (filterTipo !== 'todos' && r.tipoRecibo !== filterTipo) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim();
+        const matchName = (r.clienteNombre || '').toLowerCase().includes(q);
+        const matchCed = (r.clienteCedula || '').toLowerCase().includes(q);
+        const matchNum = (r.numeroRecibo || '').toLowerCase().includes(q);
+        const matchConcepto = (r.concepto || '').toLowerCase().includes(q);
+        return matchName || matchCed || matchNum || matchConcepto;
+      }
+      return true;
+    });
+    const sorted = sortRecibosClientesDesc(filtered);
+    return sortOrder === 'asc' ? [...sorted].reverse() : sorted;
+  }, [filterMoneda, filterTipo, recibos, searchQuery, sortOrder]);
 
   // Paginación calculada del historial
   const totalPages = Math.max(1, Math.ceil(filteredRecibos.length / itemsPerPage));
@@ -871,34 +944,29 @@ export default function ModuloRecibosHonorarios({
   return (
     <div className="space-y-4 sm:space-y-6 animate-in fade-in duration-300">
 
-      {/* HEADER EJECUTIVO DE FACTURACIÓN & RECIBOS */}
-      <div className="bg-white rounded-3xl p-6 lg:p-7 shadow-md shadow-blue-950/8 border border-blue-200 relative overflow-hidden">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-5 border-b border-blue-100">
+      {/* HEADER DE RECIBOS & HONORARIOS */}
+      <div className="bg-white rounded-3xl p-5 sm:p-6 lg:p-7 shadow-md shadow-blue-950/8 border border-blue-200 relative overflow-hidden">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-blue-100">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap mb-2.5">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-blue-100/80 text-[#1e3a8a] border border-blue-200">
-                <Receipt className="w-3.5 h-3.5 text-blue-700" />
-                <span>Román &amp; Delgado &bull; Facturación</span>
-              </span>
-              <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-bold">
-                Sistema KANT
-              </span>
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-blue-100/80 text-[#1e3a8a] border border-blue-200 mb-2">
+              <Receipt className="w-3.5 h-3.5 text-blue-700" />
+              <span>Román &amp; Delgado &bull; Recibos Oficiales</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex items-center gap-3">
-              <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#172554] to-[#1d4ed8] text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-900/20">
-                <Receipt className="w-6 h-6" />
+              <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#172554] to-[#1d4ed8] text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-900/20">
+                <Receipt className="w-5 h-5" />
               </span>
-              <span>Recibos de Honorarios &amp; Clientes</span>
+              <span>Recibos &amp; Honorarios</span>
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 font-medium mt-1 max-w-2xl leading-relaxed">
-              Emisión de comprobantes oficiales con correlativo automático, talón dual en PDF y modelos contractuales del despacho.
+            <p className="text-xs sm:text-sm text-slate-500 font-medium mt-1 max-w-2xl">
+              Emite recibos de pago en 3 pasos con correlativo oficial automático y descarga inmediata en PDF.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 self-start md:self-center shrink-0">
-            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-50/70 border border-indigo-200/80 whitespace-nowrap">
+            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-50/80 border border-indigo-200 whitespace-nowrap">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-              <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider">Correlativo:</span>
+              <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider">Siguiente:</span>
               <span className="text-xs sm:text-sm font-black text-indigo-950 font-mono">{nextCorrelativo}</span>
             </div>
 
@@ -916,7 +984,7 @@ export default function ModuloRecibosHonorarios({
         </div>
 
         {/* NAVEGACIÓN PRINCIPAL DE PESTAÑAS */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4">
           <div className="flex items-center gap-1.5 p-1.5 bg-blue-100/85 rounded-2xl border border-blue-200 overflow-x-auto scrollbar-none flex-nowrap shadow-2xs">
             <button
               type="button"
@@ -927,7 +995,7 @@ export default function ModuloRecibosHonorarios({
                 }`}
             >
               <Receipt className="w-4 h-4 shrink-0" />
-              <span>Formulario de Recibo</span>
+              <span>Emitir Recibo</span>
             </button>
 
             <button
@@ -957,7 +1025,7 @@ export default function ModuloRecibosHonorarios({
 
           <div className="hidden lg:flex items-center gap-2 text-xs text-slate-500 font-medium">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>Emisor activo: <strong className="text-slate-800">{loggedUser}</strong></span>
+            <span>Firma y Sello: <strong className="text-slate-800">{activeFirmanteSocio === 'luis' ? 'Dr. Luis Delgado' : 'Dr. Víctor Román'}</strong></span>
           </div>
         </div>
       </div>
@@ -982,18 +1050,18 @@ export default function ModuloRecibosHonorarios({
         </div>
       )}
 
-      {/* MÉTRICAS RÁPIDAS DE FACTURACIÓN (4 TARJETAS KPI EJECUTIVAS) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      {/* MÉTRICAS RÁPIDAS SIN RECORTES */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs flex items-center gap-3.5">
           <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
             <DollarSign className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block truncate">Total Recaudado ($)</span>
-            <p className="text-lg sm:text-2xl font-black text-slate-900 tabular-nums truncate mt-0.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">Total Recaudado ($)</span>
+            <p className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums mt-0.5 break-words">
               $ {totals.totalUsd.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
             </p>
-            <span className="text-[10px] text-emerald-700 font-semibold block truncate">Divisas USD / Zelle</span>
+            <span className="text-[11px] text-emerald-700 font-semibold block">Divisas USD / USDT / Zelle</span>
           </div>
         </div>
 
@@ -1002,47 +1070,31 @@ export default function ModuloRecibosHonorarios({
             <Coins className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block truncate">Total en Bolívares</span>
-            <p className="text-lg sm:text-2xl font-black text-slate-900 tabular-nums truncate mt-0.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">Total en Bolívares</span>
+            <p className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums mt-0.5 break-words">
               Bs. {totals.totalVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
             </p>
-            <span className="text-[10px] text-blue-700 font-semibold block truncate">Pago Móvil &amp; Transf.</span>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
-            <Receipt className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block truncate">Recibos Emitidos</span>
-            <p className="text-lg sm:text-2xl font-black text-slate-900 tabular-nums truncate mt-0.5">
-              {totals.count}
-            </p>
-            <span className="text-[10px] text-slate-500 font-medium block truncate">
-              {totals.honorariosCount} honorarios &bull; {totals.gastosCount} gastos
-            </span>
+            <span className="text-[11px] text-blue-700 font-semibold block">Pago Móvil &amp; Transferencias</span>
           </div>
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs flex items-center gap-3.5">
           <div className="w-11 h-11 rounded-2xl bg-indigo-50 border border-indigo-200/80 text-indigo-700 flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-5 h-5" />
+            <Receipt className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block truncate">Siguiente Correlativo</span>
-            <p className="text-sm sm:text-lg font-black text-indigo-900 tracking-tight font-mono whitespace-nowrap truncate mt-0.5">
-              {nextCorrelativo}
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">Recibos Emitidos</span>
+            <p className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums mt-0.5">
+              {totals.count}
             </p>
-            <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-1.5 truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-              Secuencia oficial activa
+            <span className="text-[11px] text-slate-600 font-medium block">
+              {totals.honorariosCount} honorarios &bull; {totals.gastosCount} gastos
             </span>
           </div>
         </div>
       </div>
 
-      {/* PESTAÑA 1: ESTUDIO DE EMISIÓN DE RECIBO (FORMULARIO + VISTA PREVIA EN VIVO) */}
+      {/* PESTAÑA 1: FORMULARIO SIMPLIFICADO DE EMISIÓN + VISTA PREVIA */}
       {subTab === 'emitir' && (() => {
         const parsedMonto = parseFloat((formData.monto || '').replace(',', '.'));
         const parsedTasa = parseFloat((formData.tasaBcv || '').replace(',', '.'));
@@ -1052,83 +1104,105 @@ export default function ModuloRecibosHonorarios({
 
         return (
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-            {/* COLUMNA IZQUIERDA: FORMULARIO ESTRUCTURADO */}
-            <div className="xl:col-span-8 bg-white rounded-3xl p-5 sm:p-7 border border-slate-200/90 shadow-2xs space-y-6">
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pb-5 border-b border-slate-100">
-                <div>
-                  <h3 className="text-lg sm:text-xl font-black text-slate-900 flex items-center gap-2.5">
-                    <Receipt className="w-5 h-5 text-blue-600 shrink-0" />
-                    <span>Emitir Nuevo Recibo Oficial</span>
-                  </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-1">
-                    Completa los datos del cliente y del pago. El correlativo es automático y se descargará el PDF en dos talones.
-                  </p>
-                </div>
+            {/* COLUMNA IZQUIERDA: FORMULARIO GUIADO */}
+            <div className="xl:col-span-8 bg-white rounded-3xl p-5 sm:p-7 border border-slate-200/90 shadow-2xs space-y-5">
+              <form id="form-emitir-recibo" noValidate onSubmit={handleEmitirRecibo} className="space-y-5">
 
-                <div className="inline-flex items-center gap-2 bg-indigo-50 border border-indigo-200/80 px-3.5 py-2 rounded-xl whitespace-nowrap shrink-0">
-                  <Hash className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                  <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider">Nº Asignado:</span>
-                  <span className="text-xs sm:text-sm font-black text-indigo-950 font-mono">{nextCorrelativo}</span>
-                </div>
-              </div>
-
-              <form id="form-emitir-recibo" noValidate onSubmit={handleEmitirRecibo} className="space-y-6">
-
-                {/* SELECTOR DE TIPO DE RECIBO */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setFormData(prev => ({ ...prev, tipoRecibo: 'Honorarios Profesionales' }))}
-                    className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-center gap-3.5 active:scale-95 ${formData.tipoRecibo === 'Honorarios Profesionales'
-                      ? 'bg-blue-50/70 border-blue-500 ring-2 ring-blue-500/20 shadow-2xs'
-                      : 'bg-slate-50/70 border-slate-200 hover:border-slate-300 hover:bg-white'
-                      }`}
-                  >
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${formData.tipoRecibo === 'Honorarios Profesionales' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200'
-                      }`}>
-                      <Scale className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider truncate">Honorarios Profesionales</h4>
-                      <p className="text-[11px] text-slate-500 font-medium mt-0.5 line-clamp-2 sm:line-clamp-none">Asesorías, consultas, redacción de documentos y juicios.</p>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setFormData(prev => ({ ...prev, tipoRecibo: 'Provisión de Gastos' }))}
-                    className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-center gap-3.5 active:scale-95 ${formData.tipoRecibo === 'Provisión de Gastos'
-                      ? 'bg-emerald-50/70 border-emerald-500 ring-2 ring-emerald-500/20 shadow-2xs'
-                      : 'bg-slate-50/70 border-slate-200 hover:border-slate-300 hover:bg-white'
-                      }`}
-                  >
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${formData.tipoRecibo === 'Provisión de Gastos' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200'
-                      }`}>
-                      <FileText className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider truncate">Provisión de Gastos</h4>
-                      <p className="text-[11px] text-slate-500 font-medium mt-0.5 line-clamp-2 sm:line-clamp-none">Aranceles de tribunal, notaría, timbres fiscales y copias.</p>
-                    </div>
-                  </button>
-                </div>
-
-                {/* SECCIÓN 1: DATOS DEL CLIENTE */}
-                <div className="bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4">
-                  <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
-                      <User className="w-3.5 h-3.5" />
+                {/* ¿QUÉ COMPROBANTE VAS A EMITIR? */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-black text-slate-800 uppercase tracking-wider">
+                      ¿Qué comprobante vas a emitir?
                     </span>
-                    <span>1. Datos del Cliente y Asunto Legal</span>
-                  </h4>
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] font-black font-mono text-indigo-900">
+                      {nextCorrelativo}
+                    </span>
+                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, tipoRecibo: 'Honorarios Profesionales' }))}
+                      className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center gap-3 active:scale-95 ${formData.tipoRecibo === 'Honorarios Profesionales'
+                        ? 'bg-blue-50/80 border-blue-500 ring-2 ring-blue-500/20 shadow-2xs'
+                        : 'bg-slate-50/70 border-slate-200 hover:border-slate-300 hover:bg-white'
+                        }`}
+                    >
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${formData.tipoRecibo === 'Honorarios Profesionales' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200'
+                        }`}>
+                        <Scale className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">Honorarios Profesionales</h4>
+                        <p className="text-[11px] text-slate-500 font-medium mt-0.5 leading-snug">Pago de servicios, mensualidades, consultas o abonos.</p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, tipoRecibo: 'Provisión de Gastos' }))}
+                      className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center gap-3 active:scale-95 ${formData.tipoRecibo === 'Provisión de Gastos'
+                        ? 'bg-emerald-50/80 border-emerald-500 ring-2 ring-emerald-500/20 shadow-2xs'
+                        : 'bg-slate-50/70 border-slate-200 hover:border-slate-300 hover:bg-white'
+                        }`}
+                    >
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${formData.tipoRecibo === 'Provisión de Gastos' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200'
+                        }`}>
+                        <FileText className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">Provisión de Gastos</h4>
+                        <p className="text-[11px] text-slate-500 font-medium mt-0.5 leading-snug">Aranceles de tribunal, notaría, registro y copias.</p>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                {/* PASO 1: CLIENTE Y EXPEDIENTE */}
+                <div className="bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                      <span className="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+                        <User className="w-3.5 h-3.5" />
+                      </span>
+                      <span>1. ¿A quién le recibes el pago?</span>
+                    </h4>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowExtraCliente(prev => !prev)}
+                      className="text-[11px] font-bold text-blue-700 hover:text-blue-900 cursor-pointer flex items-center gap-1"
+                    >
+                      <span>{showExtraCliente ? 'Ocultar teléfono / correo' : '+ Teléfono / Correo'}</span>
+                      {showExtraCliente ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+
+                  {recentClients.length > 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+                        Recientes:
+                      </span>
+                      {recentClients.map(rc => (
+                        <button
+                          key={rc.id}
+                          type="button"
+                          onClick={() => handleApplyRecentClient(rc)}
+                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-800 border border-slate-200 text-[11px] font-bold cursor-pointer transition-colors"
+                        >
+                          {rc.clienteNombre}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                     <div className="sm:col-span-2">
-                      <label className="text-[11px] font-bold text-slate-700 block mb-1.5">Nombre Completo del Cliente *</label>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">Nombre / Razón Social del Cliente *</label>
                       <input
                         type="text"
                         required
-                        placeholder="Ej: Aquiles Pérez / Inversiones Los Llanos C.A."
+                        placeholder="Ej: SOLUCIONES VIN-AGRO, C.A. / Yanny Lilibeth Solís"
                         value={formData.clienteNombre}
                         onChange={(e) => setFormData(prev => ({ ...prev, clienteNombre: e.target.value }))}
                         className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
@@ -1136,66 +1210,99 @@ export default function ModuloRecibosHonorarios({
                     </div>
 
                     <CedulaRifInput
-                      label="Cédula o RIF"
+                      label="Cédula o R.I.F."
                       required
                       value={formData.clienteCedula}
                       onChange={(next) => setFormData(prev => ({ ...prev, clienteCedula: next }))}
                     />
 
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-700 block mb-1.5">Teléfono / WhatsApp</label>
-                      <div className="relative">
-                        <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="text"
-                          placeholder="0414-1234567"
-                          value={formData.clienteTelefono}
-                          onChange={(e) => {
-                            const formatted = formatTelefonoInput(e.target.value, formData.clienteTelefono);
-                            setFormData(prev => ({ ...prev, clienteTelefono: formatted }));
-                          }}
-                          className="w-full pl-9 pr-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
-                        />
-                      </div>
+                    <div className="sm:col-span-2 lg:col-span-3">
+                      <ExpedienteComboboxInput
+                        label="Expediente o Caso Relacionado (opcional)"
+                        value={formData.expedienteRelacionado}
+                        expedientesList={expedientesList}
+                        onChange={handleSelectExpediente}
+                      />
                     </div>
-                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-0.5">
-                    <ExpedienteComboboxInput
-                      label="Expediente o Caso Relacionado (Opcional)"
-                      value={formData.expedienteRelacionado}
-                      expedientesList={expedientesList}
-                      onChange={handleSelectExpediente}
-                    />
+                    {showExtraCliente && (
+                      <>
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-700 block mb-1">Teléfono / WhatsApp</label>
+                          <div className="relative">
+                            <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              placeholder="0414-1234567"
+                              value={formData.clienteTelefono}
+                              onChange={(e) => {
+                                const formatted = formatTelefonoInput(e.target.value, formData.clienteTelefono);
+                                setFormData(prev => ({ ...prev, clienteTelefono: formatted }));
+                              }}
+                              className="w-full pl-9 pr-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
+                            />
+                          </div>
+                        </div>
 
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-700 block mb-1.5">Correo Electrónico (Opcional)</label>
-                      <div className="relative">
-                        <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="email"
-                          placeholder="cliente@correo.com"
-                          value={formData.clienteEmail}
-                          onChange={(e) => setFormData(prev => ({ ...prev, clienteEmail: e.target.value }))}
-                          className="w-full pl-9 pr-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
-                        />
-                      </div>
-                    </div>
+                        <div className="sm:col-span-1 lg:col-span-2">
+                          <label className="text-[11px] font-bold text-slate-700 block mb-1">Correo Electrónico (opcional)</label>
+                          <div className="relative">
+                            <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="email"
+                              placeholder="cliente@correo.com"
+                              value={formData.clienteEmail}
+                              onChange={(e) => setFormData(prev => ({ ...prev, clienteEmail: e.target.value }))}
+                              className="w-full pl-9 pr-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
+                            />
+                          </div>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
 
-                {/* SECCIÓN 2: DETALLES ECONÓMICOS Y FORMA DE PAGO */}
-                <div className="bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4">
-                  <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                      <DollarSign className="w-3.5 h-3.5" />
-                    </span>
-                    <span>2. Monto y Forma de Pago</span>
-                  </h4>
+                {/* PASO 2: MONTO, MONEDA Y FORMA DE PAGO */}
+                <div className="bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                      <span className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <DollarSign className="w-3.5 h-3.5" />
+                      </span>
+                      <span>2. ¿Cuánto pagó y cómo?</span>
+                    </h4>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {formData.moneda === 'USD' && (
+                        <button
+                          type="button"
+                          onClick={() => setShowTasaBcv(prev => !prev)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                            showTasaBcv
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-blue-50'
+                          }`}
+                        >
+                          BCV: {formData.tasaBcv || '—'} Bs./$
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowCalculadoraDif(prev => !prev)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                          showCalculadoraDif || ajusteCambiario?.activo
+                            ? 'bg-amber-600 text-white border-amber-600'
+                            : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
+                        }`}
+                      >
+                        {showCalculadoraDif ? 'Ocultar diferencial' : '± Calcular Diferencial (Bs. vs $)'}
+                      </button>
+                    </div>
+                  </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                     <div>
-                      <label className="text-[11px] font-bold text-slate-700 block mb-1.5">Moneda *</label>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">Moneda *</label>
                       <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 rounded-xl border border-slate-200">
                         <button
                           type="button"
@@ -1223,7 +1330,7 @@ export default function ModuloRecibosHonorarios({
                     </div>
 
                     <div>
-                      <label className="text-[11px] font-bold text-slate-700 block mb-1.5">Monto Recibido *</label>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">Monto Recibido *</label>
                       <div className="relative">
                         <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-black text-slate-500">
                           {formData.moneda === 'USD' ? '$' : 'Bs.'}
@@ -1231,7 +1338,7 @@ export default function ModuloRecibosHonorarios({
                         <input
                           type="text"
                           required
-                          placeholder="100.00"
+                          placeholder={formData.moneda === 'USD' ? '500.00' : '464270.00'}
                           value={formData.monto}
                           onChange={(e) => setFormData(prev => ({ ...prev, monto: e.target.value }))}
                           className="w-full pl-9 pr-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-black text-slate-900 tabular-nums outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
@@ -1240,7 +1347,7 @@ export default function ModuloRecibosHonorarios({
                     </div>
 
                     <div>
-                      <label className="text-[11px] font-bold text-slate-700 block mb-1.5">Forma de Pago *</label>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">Forma de Pago *</label>
                       <select
                         value={formData.metodoPago}
                         onChange={(e) => {
@@ -1279,7 +1386,7 @@ export default function ModuloRecibosHonorarios({
                     </div>
 
                     <div>
-                      <label className="text-[11px] font-bold text-slate-700 block mb-1.5">Fecha del Recibo *</label>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">Fecha del Pago *</label>
                       <input
                         type="date"
                         required
@@ -1290,170 +1397,194 @@ export default function ModuloRecibosHonorarios({
                     </div>
                   </div>
 
-                  {/* Fila extra: Banco y Referencia bancaria */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pt-0.5">
-                    {isEfectivo ? (
-                      <div className={`col-span-1 ${formData.moneda === 'USD' ? 'sm:col-span-2' : 'sm:col-span-2 lg:col-span-3'} p-3.5 bg-emerald-50/70 border border-emerald-200/80 rounded-2xl flex items-center gap-3 text-xs text-emerald-950 shadow-2xs`}>
-                        <div className="w-10 h-10 rounded-xl bg-emerald-100 border border-emerald-200 flex items-center justify-center shrink-0 text-emerald-700">
-                          <Banknote className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <p className="font-bold text-emerald-950 flex items-center gap-2 flex-wrap">
-                            <span>Pago en Efectivo Físico</span>
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-200/80 text-emerald-900 uppercase tracking-wide">
-                              {formData.moneda === 'USD' ? 'Divisas ($)' : 'Bolívares (Bs.)'}
-                            </span>
-                          </p>
-                          <p className="text-[11px] text-emerald-800/90 mt-0.5 font-medium">
-                            Recepción directa en efectivo. No requiere banco ni referencia bancaria.
-                          </p>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        <div>
-                          <label className="text-[11px] font-bold text-slate-700 block mb-1.5">Banco / Cuenta de Destino</label>
-                          <div className="relative">
-                            <Building2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              type="text"
-                              placeholder="Banesco / Banco de Venezuela / Zelle"
-                              value={formData.bancoDestino}
-                              onChange={(e) => setFormData(prev => ({ ...prev, bancoDestino: e.target.value }))}
-                              className="w-full pl-9 pr-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="text-[11px] font-bold text-slate-700 block mb-1.5">Nº Referencia / Comprobante</label>
+                  {/* Banco y Referencia solo cuando NO es efectivo físico */}
+                  {isEfectivo ? (
+                    <div className="px-3.5 py-2.5 bg-emerald-50/70 border border-emerald-200/80 rounded-xl flex items-center gap-2.5 text-xs text-emerald-950">
+                      <Banknote className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span className="font-semibold">
+                        Pago en efectivo físico ({formData.moneda === 'USD' ? 'Divisas $' : 'Bolívares Bs.'}): no requiere banco ni referencia.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-700 block mb-1">Banco / Plataforma Receptora</label>
+                        <div className="relative">
+                          <Building2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                           <input
                             type="text"
-                            placeholder="Ref. 00892839 / Comprobante Zelle"
-                            value={formData.referenciaPago}
-                            onChange={(e) => setFormData(prev => ({ ...prev, referenciaPago: e.target.value }))}
-                            className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all font-mono"
+                            placeholder="Ej: Banco del Tesoro / Banesco / Binance / Zelle"
+                            value={formData.bancoDestino}
+                            onChange={(e) => setFormData(prev => ({ ...prev, bancoDestino: e.target.value }))}
+                            className="w-full pl-9 pr-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
                           />
                         </div>
-                      </>
-                    )}
+                      </div>
 
-                    {formData.moneda === 'USD' && (
                       <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                          <label className="text-[11px] font-bold text-slate-700 block">
-                            Tasa Oficial BCV
-                          </label>
+                        <label className="text-[11px] font-bold text-slate-700 block mb-1">Nº de Referencia / Comprobante</label>
+                        <input
+                          type="text"
+                          placeholder="Ej: 20471946240 / ID Binance"
+                          value={formData.referenciaPago}
+                          onChange={(e) => setFormData(prev => ({ ...prev, referenciaPago: e.target.value }))}
+                          className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all font-mono"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Ajuste manual de Tasa BCV (solo cuando el usuario pulsa el chip BCV) */}
+                  {formData.moneda === 'USD' && showTasaBcv && (
+                    <div className="p-3.5 bg-white rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                      <div className="flex-1 max-w-xs">
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-[11px] font-bold text-slate-700">Tasa Oficial BCV (Bs./$)</label>
                           <button
                             type="button"
                             onClick={refreshLiveBcv}
                             disabled={loadingBcv}
-                            title="Actualizar tasa oficial BCV en vivo"
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
                           >
                             <RefreshCw className={`w-3 h-3 ${loadingBcv ? 'animate-spin' : ''}`} />
-                            {loadingBcv ? 'Actualizando...' : 'Actualizar BCV'}
+                            <span>{loadingBcv ? 'Buscando...' : 'Actualizar fecha'}</span>
                           </button>
                         </div>
                         <input
                           type="text"
-                          placeholder="887.30"
                           value={formData.tasaBcv}
                           onChange={(e) => setFormData(prev => ({ ...prev, tasaBcv: e.target.value }))}
-                          className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold text-slate-900 font-mono outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
+                          className="w-full px-3 py-2 bg-slate-50 rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-900 outline-none focus:border-blue-500"
                         />
-                        {equivBs > 0 && (
-                          <span className="text-[11px] text-emerald-700 font-bold block mt-1.5">
-                            Equivalente: Bs. {equivBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </span>
-                        )}
                       </div>
-                    )}
-                  </div>
+                      {equivBs > 0 && (
+                        <span className="text-xs font-bold text-emerald-700">
+                          Equivalente BCV: Bs. {equivBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
-                  {/* Calculadora de Diferencial Cambiario (BCV vs. Tasa de Mayor Valor) */}
-                  <AjusteTasaCambiariaCard
-                    key={ajusteResetKey}
-                    mode="recibo"
-                    defaultDate={formData.fecha}
-                    onChange={setAjusteCambiario}
-                    onValidationErrorChange={setAjusteValidationError}
-                    onApplyToDocument={({ montoUsd, moneda, tasaBcvReferencia, notaTexto }) => {
-                      setFormData(prev => ({
-                        ...prev,
-                        moneda: moneda || 'USD',
-                        monto: montoUsd.toFixed(2),
-                        tasaBcv: tasaBcvReferencia ? tasaBcvReferencia.toFixed(2) : prev.tasaBcv,
-                        notasInternas: notaTexto,
-                      }));
-                    }}
-                  />
+                  {/* Calculadora de Diferencial Cambiario (oculta hasta ser solicitada para no saturar) */}
+                  <div className={showCalculadoraDif ? 'pt-1' : 'hidden'}>
+                    <AjusteTasaCambiariaCard
+                      key={ajusteResetKey}
+                      mode="recibo"
+                      defaultDate={formData.fecha}
+                      onChange={setAjusteCambiario}
+                      onValidationErrorChange={setAjusteValidationError}
+                      onApplyToDocument={({ montoUsd, moneda, tasaBcvReferencia, notaTexto }) => {
+                        setFormData(prev => ({
+                          ...prev,
+                          moneda: moneda || 'USD',
+                          monto: montoUsd.toFixed(2),
+                          tasaBcv: tasaBcvReferencia ? tasaBcvReferencia.toFixed(2) : prev.tasaBcv,
+                          notasInternas: notaTexto,
+                        }));
+                        if (notaTexto) setShowNotaVisible(true);
+                      }}
+                    />
+                  </div>
                 </div>
 
-                {/* SECCIÓN 3: CONCEPTO DETALLADO Y SUGERENCIAS RÁPIDAS */}
-                <div className="bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-3.5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                {/* PASO 3: CONCEPTO DEL RECIBO */}
+                <div className="bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2">
                       <span className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
                         <FileText className="w-3.5 h-3.5" />
                       </span>
-                      <span>3. Concepto Detallado del Pago</span>
+                      <span>3. ¿Por qué concepto paga?</span>
                     </label>
-                    <span className="text-[11px] text-slate-500 font-medium">Se imprimirá textualmente en el recibo</span>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowNotaVisible(prev => !prev)}
+                      className={`text-[11px] font-bold cursor-pointer ${
+                        showNotaVisible || formData.notasInternas || ajusteCambiario?.activo
+                          ? 'text-amber-800'
+                          : 'text-blue-700 hover:text-blue-900'
+                      }`}
+                    >
+                      {showNotaVisible ? 'Ocultar nota adicional' : '+ Nota / Saldo pendiente en PDF'}
+                    </button>
                   </div>
 
-                  {/* Botones de sugerencias rápidas */}
+                  {/* Plantillas rápidas contextuales */}
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider flex items-center gap-1 shrink-0">
-                      <Lightbulb className="w-3.5 h-3.5 text-blue-600" /> Sugerencias:
+                      <Lightbulb className="w-3.5 h-3.5 text-blue-600" /> Plantillas:
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectPreset('Abono a honorarios profesionales por redacción de documento y trámites legales.')}
-                      className="px-3 py-1.5 bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-200 rounded-xl text-xs font-semibold transition-all cursor-pointer active:scale-95 shadow-2xs"
-                    >
-                      Abono Redacción
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectPreset('Pago de honorarios profesionales por consulta legal personalizada y estudio de expediente.')}
-                      className="px-3 py-1.5 bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-200 rounded-xl text-xs font-semibold transition-all cursor-pointer active:scale-95 shadow-2xs"
-                    >
-                      Consulta Legal
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectPreset('Provisión de fondos para aranceles judiciales, timbres fiscales y copias certificadas en tribunal.')}
-                      className="px-3 py-1.5 bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-200 hover:border-emerald-200 rounded-xl text-xs font-semibold transition-all cursor-pointer active:scale-95 shadow-2xs"
-                    >
-                      Gastos Tribunal / Copias
-                    </button>
+                    {formData.tipoRecibo === 'Honorarios Profesionales' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPreset(getCurrentMonthReceiptConcept())}
+                          className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-95"
+                        >
+                          Honorarios del Mes
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPreset('Abono a honorarios profesionales por asesoría y representación jurídica.')}
+                          className="px-3 py-1.5 bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 rounded-xl text-xs font-semibold transition-all cursor-pointer active:scale-95"
+                        >
+                          Abono a Honorarios
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPreset('Pago de honorarios profesionales por consulta legal y estudio de expediente.')}
+                          className="px-3 py-1.5 bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 rounded-xl text-xs font-semibold transition-all cursor-pointer active:scale-95"
+                        >
+                          Consulta Legal
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPreset('Provisión de fondos para aranceles judiciales, timbres fiscales y copias certificadas.')}
+                          className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-95"
+                        >
+                          Gastos Tribunal / Copias
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPreset('Provisión de gastos para derechos de registro, notaría pública y traslados.')}
+                          className="px-3 py-1.5 bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-200 rounded-xl text-xs font-semibold transition-all cursor-pointer active:scale-95"
+                        >
+                          Notaría / Registro
+                        </button>
+                      </>
+                    )}
                   </div>
 
                   <textarea
-                    rows={3}
-                    placeholder="Describe detalladamente el concepto de los honorarios o gastos recibidos..."
+                    rows={2}
+                    placeholder="Ej: Abono a honorarios profesionales por servicios jurídicos..."
                     value={formData.concepto}
                     onChange={(e) => setFormData(prev => ({ ...prev, concepto: e.target.value }))}
                     className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all leading-relaxed"
                   />
 
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                      Nota / Diferencia de Pago visible en el Recibo <span className="text-slate-400 font-normal">(opcional; se imprime en el PDF)</span>
-                    </label>
-                    <textarea
-                      rows={2}
-                      placeholder="Ej: Pago recibido en Bs. 464.270 a tasa mercado; diferencia pendiente de $ XX,XX USD..."
-                      value={formData.notasInternas}
-                      onChange={(e) => setFormData(prev => ({ ...prev, notasInternas: e.target.value }))}
-                      className="w-full px-3.5 py-2 bg-white rounded-xl border border-slate-200 text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all"
-                    />
-                  </div>
+                  {(showNotaVisible || Boolean(formData.notasInternas) || Boolean(ajusteCambiario?.activo)) && (
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                        Observación / Saldo Pendiente en PDF <span className="text-slate-400 font-normal">(opcional)</span>
+                      </label>
+                      <textarea
+                        rows={2}
+                        placeholder="Ej: Pago parcial sobre $850,00 USD acordados. Saldo pendiente: $188,26 USD."
+                        value={formData.notasInternas}
+                        onChange={(e) => setFormData(prev => ({ ...prev, notasInternas: e.target.value }))}
+                        className="w-full px-3.5 py-2 bg-white rounded-xl border border-slate-200 text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all"
+                      />
+                    </div>
+                  )}
                 </div>
 
-                {/* BOTÓN DE ACCIÓN FINAL (VISIBLE EN FORMULARIO) */}
-                <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
+                {/* BOTÓN FINAL DE EMISIÓN */}
+                <div className="pt-1 flex flex-col sm:flex-row items-center justify-between gap-4">
                   <div className="flex items-center gap-2 text-xs text-slate-500 font-medium flex-wrap">
                     <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                     <span>Atendido por: <strong className="text-slate-800">{loggedUser}</strong></span>
@@ -1474,7 +1605,7 @@ export default function ModuloRecibosHonorarios({
                     ) : (
                       <>
                         <Download className="w-4 h-4 shrink-0" />
-                        <span>Emitir Recibo Oficial y Descargar PDF</span>
+                        <span>Emitir Recibo y Descargar PDF</span>
                       </>
                     )}
                   </button>
@@ -1518,7 +1649,7 @@ export default function ModuloRecibosHonorarios({
                   {/* Caja de Monto Principal */}
                   <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 text-center space-y-1">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
-                      Monto a Recibir
+                      Total Recibido
                     </span>
                     <p className="text-3xl font-black text-slate-900 tabular-nums tracking-tight">
                       {formData.moneda === 'USD'
@@ -1530,13 +1661,13 @@ export default function ModuloRecibosHonorarios({
                       <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
                         <span className="inline-block text-[11px] font-bold text-slate-700 bg-white border border-slate-200 px-2.5 py-0.5 rounded-full">
                           {formData.moneda === 'VES'
-                            ? `Valor Real: $ ${ajusteCambiario.montoRealUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`
+                            ? `Acredita: $ ${ajusteCambiario.montoRealUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`
                             : `Pagado: Bs. ${ajusteCambiario.montoBolivaresPagado.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                           }
                         </span>
                         {ajusteCambiario.diferenciaPendienteUsd > 0 && (
                           <span className="inline-block text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
-                            Saldo Dif.: $ {ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            Saldo: $ {ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
                         )}
                       </div>
@@ -1601,7 +1732,7 @@ export default function ModuloRecibosHonorarios({
 
                   {formData.notasInternas.trim() && (
                     <div className="bg-amber-50/90 rounded-xl p-3 border border-amber-200 text-[11px] text-amber-950">
-                      <span className="font-bold block mb-0.5">Nota en Recibo:</span>
+                      <span className="font-bold block mb-0.5">Observación en Recibo:</span>
                       <span className="line-clamp-3">{formData.notasInternas}</span>
                     </div>
                   )}
@@ -1610,7 +1741,7 @@ export default function ModuloRecibosHonorarios({
                   <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
                     <span className="flex items-center gap-1.5 text-emerald-700 font-semibold">
                       <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                      <span>PDF Dual • Firma &amp; Sello ({activeFirmanteSocio === 'luis' ? 'Dr. Luis Delgado' : 'Dr. Víctor Román'})</span>
+                      <span>Media Carta • {activeFirmanteSocio === 'luis' ? 'Dr. Luis Delgado' : 'Dr. Víctor Román'}</span>
                     </span>
                     <span className="font-semibold text-slate-400">Listo</span>
                   </div>
@@ -1676,6 +1807,16 @@ export default function ModuloRecibosHonorarios({
                   <option value="todos">Tipo: Todos</option>
                   <option value="Honorarios Profesionales">Honorarios</option>
                   <option value="Provisión de Gastos">Gastos</option>
+                </select>
+
+                <select
+                  value={sortOrder}
+                  onChange={(e) => setSortOrder(e.target.value as 'desc' | 'asc')}
+                  className="w-full sm:w-auto px-3 py-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 outline-none focus:border-blue-500 cursor-pointer col-span-2 sm:col-span-1"
+                  title="Ordenar historial según número correlativo"
+                >
+                  <option value="desc">Correlativo: Más nuevo</option>
+                  <option value="asc">Correlativo: 001 primero</option>
                 </select>
               </div>
 
@@ -1801,6 +1942,15 @@ export default function ModuloRecibosHonorarios({
                         </div>
 
                         <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleDuplicateFromHistory(recibo)}
+                            title="Usar estos datos para emitir un nuevo recibo"
+                            className="p-2.5 rounded-xl bg-slate-50 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border border-slate-200/70 transition-all cursor-pointer active:scale-95"
+                          >
+                            <Copy className="w-4 h-4" />
+                          </button>
+
                           <button
                             type="button"
                             onClick={() => exportarReciboClientePDF(recibo)}
