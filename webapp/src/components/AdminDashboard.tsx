@@ -1553,7 +1553,7 @@ export default function AdminDashboard() {
       items: [
         {
           id: 'nomina',
-          label: isSistemas ? 'Mis Recibos & Nómina' : 'Nómina & Recibos',
+          label: isSistemas ? 'Mi Nómina & Pagos' : 'Nómina de Personal',
           shortLabel: 'Nómina',
           icon: <Wallet className="w-5 h-5 text-emerald-400" />,
           badge: isSistemas && paymentNotif ? 'Nuevo' : undefined,
@@ -1561,8 +1561,8 @@ export default function AdminDashboard() {
         },
         {
           id: 'recibos_honorarios',
-          label: 'Recibos & Honorarios',
-          shortLabel: 'Honorarios',
+          label: 'Recibos a Clientes',
+          shortLabel: 'Clientes',
           icon: <Receipt className="w-5 h-5 text-indigo-300" />,
         },
         {
@@ -2686,7 +2686,7 @@ export default function AdminDashboard() {
                 }`}
               >
                 <Wallet className={`w-4 h-4 ${nominaSubView === 'recibos' ? 'text-white' : 'text-emerald-600'}`} />
-                <span>Mis Recibos de Pago</span>
+                <span>Mis Pagos de Nómina</span>
               </button>
               <button
                 type="button"

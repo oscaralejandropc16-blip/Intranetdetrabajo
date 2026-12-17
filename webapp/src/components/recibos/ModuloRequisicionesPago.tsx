@@ -131,8 +131,8 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
   const [itemsPerPage, setItemsPerPage] = useState(5);
 
   const [formData, setFormData] = useState({
-    tipoOperacion: 'egreso' as 'egreso' | 'cobro_cliente',
-    conceptoCategoria: 'Viáticos',
+    tipoOperacion: '' as '' | 'egreso' | 'cobro_cliente',
+    conceptoCategoria: '',
     beneficiarioNombre: '',
     beneficiarioCedulaRif: '',
     beneficiarioTelefono: '',
@@ -140,8 +140,8 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
     expedienteRelacionado: '',
     concepto: '',
     monto: '',
-    moneda: 'USD' as 'USD' | 'VES',
-    tasaModo: 'ninguna' as 'ninguna' | 'mayor_valor' | 'bcv',
+    moneda: '' as '' | 'USD' | 'VES',
+    tasaModo: '' as '' | 'ninguna' | 'mayor_valor' | 'bcv',
     tasaBcv: '',
     fecha: new Date().toISOString().split('T')[0],
     metodoPagoSugerido: '' as MetodoPagoCliente | '',
@@ -162,7 +162,9 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
 
   const visibleCategorias = formData.tipoOperacion === 'cobro_cliente'
     ? CATEGORIAS_COBRO_CLIENTE
-    : CATEGORIAS_EGRESO;
+    : formData.tipoOperacion === 'egreso'
+      ? CATEGORIAS_EGRESO
+      : [];
 
   const knownClients = useMemo(
     () => buildKnownClientsDirectory(siblingRecibos, requisiciones, expedientesList),
@@ -186,9 +188,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
   const handleSelectOperacion = (tipo: 'cobro_cliente' | 'egreso') => {
     setFormData(prev => {
       const allowed = tipo === 'cobro_cliente' ? CATEGORIAS_COBRO_CLIENTE : CATEGORIAS_EGRESO;
-      const nextCat = allowed.includes(prev.conceptoCategoria)
-        ? prev.conceptoCategoria
-        : (tipo === 'cobro_cliente' ? 'Honorarios / Servicios Externos' : 'Viáticos');
+      const nextCat = allowed.includes(prev.conceptoCategoria) ? prev.conceptoCategoria : '';
       return {
         ...prev,
         tipoOperacion: tipo,
@@ -200,17 +200,17 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
   const handleDuplicateFromHistory = (req: RequisicionPago) => {
     setFormData(prev => ({
       ...prev,
-      tipoOperacion: req.tipoOperacion || 'cobro_cliente',
-      conceptoCategoria: req.conceptoCategoria || 'Honorarios / Servicios Externos',
+      tipoOperacion: req.tipoOperacion || '',
+      conceptoCategoria: req.conceptoCategoria || '',
       beneficiarioNombre: req.beneficiarioNombre || '',
       beneficiarioCedulaRif: req.beneficiarioCedulaRif || '',
       beneficiarioTelefono: req.beneficiarioTelefono || '',
       beneficiarioDireccion: req.beneficiarioDireccion || '',
       expedienteRelacionado: req.expedienteRelacionado || '',
-      moneda: req.moneda || 'USD',
+      moneda: req.moneda || '',
       monto: String(req.monto || ''),
-      metodoPagoSugerido: req.metodoPagoSugerido || 'USDT (Binance)',
-      tasaModo: req.tasaModo || 'ninguna',
+      metodoPagoSugerido: req.metodoPagoSugerido || '',
+      tasaModo: req.tasaModo || '',
       tasaBcv: req.tasaBcv ? String(req.tasaBcv) : '',
       concepto: req.concepto || '',
       notaVisible: req.notaVisible || '',
@@ -344,7 +344,11 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
     syncRateForMode(mode, formData.fecha, false);
   };
 
-  const refreshSelectedRate = () => syncRateForMode(formData.tasaModo, formData.fecha, true);
+  const refreshSelectedRate = () => {
+    if (formData.tasaModo) {
+      syncRateForMode(formData.tasaModo, formData.fecha, true);
+    }
+  };
 
   useEffect(() => {
     if (formData.tasaModo !== 'bcv') return;
@@ -366,7 +370,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
   }, [formData.fecha, formData.tasaModo, syncRateForMode]);
 
   const validMonto = parseNumericInput(formData.monto);
-  const parsedTasa = formData.tasaModo === 'ninguna' ? 0 : parseNumericInput(formData.tasaBcv);
+  const parsedTasa = !formData.tasaModo || formData.tasaModo === 'ninguna' ? 0 : parseNumericInput(formData.tasaBcv);
   const equivBs = formData.moneda === 'USD' && validMonto > 0 && parsedTasa > 0 ? validMonto * parsedTasa : 0;
 
   const handleEmitir = async (e: React.FormEvent) => {
@@ -382,9 +386,17 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
     }
 
     const faltantes: string[] = [];
+    if (!formData.tipoOperacion) {
+      faltantes.push('Tipo de Operación (Cobrar a Cliente o Pago Interno)');
+    }
+    if (formData.tipoOperacion && !formData.conceptoCategoria) {
+      faltantes.push('Categoría');
+    }
     if (!formData.beneficiarioNombre.trim()) {
       faltantes.push(formData.tipoOperacion === 'cobro_cliente' ? 'Cliente / Razón Social' : 'Beneficiario / Pagadero a');
     }
+    if (!formData.moneda) faltantes.push('Moneda ($ USD o Bs.)');
+    if (formData.moneda === 'USD' && !formData.tasaModo) faltantes.push('¿Imprimir equivalente en Bolívares?');
     if (!formData.fecha.trim()) faltantes.push('Fecha de Emisión');
     if (!formData.monto && validMonto <= 0) faltantes.push('Monto Requerido');
     if (!formData.metodoPagoSugerido) faltantes.push('¿Cómo se paga?');
@@ -442,10 +454,15 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
       }
 
       const now = new Date();
+      const tipoOperacionFinal = formData.tipoOperacion as 'egreso' | 'cobro_cliente';
+      const monedaFinal = formData.moneda as 'USD' | 'VES';
+      const tasaModoFinal: 'ninguna' | 'mayor_valor' | 'bcv' =
+        monedaFinal === 'USD' ? (formData.tasaModo as 'ninguna' | 'mayor_valor' | 'bcv') : 'ninguna';
+
       const nuevaReq: RequisicionPago = {
         id: `req_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         numeroRequisicion: correlativoParaEmitir,
-        tipoOperacion: formData.tipoOperacion,
+        tipoOperacion: tipoOperacionFinal,
         conceptoCategoria: formData.conceptoCategoria,
         beneficiarioNombre: formData.beneficiarioNombre.trim(),
         beneficiarioCedulaRif: formData.beneficiarioCedulaRif.trim().toUpperCase() || undefined,
@@ -454,8 +471,8 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         expedienteRelacionado: formData.expedienteRelacionado.trim() || undefined,
         concepto: formData.concepto.trim(),
         monto: validMonto,
-        moneda: formData.moneda,
-        tasaModo: formData.moneda === 'USD' ? formData.tasaModo : 'ninguna',
+        moneda: monedaFinal,
+        tasaModo: tasaModoFinal,
         tasaBcv: parsedTasa > 0 ? parsedTasa : undefined,
         montoEquivalente: equivBs > 0 ? equivBs : undefined,
         fecha: formData.fecha || now.toISOString().split('T')[0],
@@ -490,6 +507,8 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
 
       setFormData(prev => ({
         ...prev,
+        tipoOperacion: '' as '' | 'egreso' | 'cobro_cliente',
+        conceptoCategoria: '',
         beneficiarioNombre: '',
         beneficiarioCedulaRif: '',
         beneficiarioTelefono: '',
@@ -497,7 +516,8 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         expedienteRelacionado: '',
         concepto: '',
         monto: '',
-        tasaModo: 'ninguna' as 'ninguna' | 'mayor_valor' | 'bcv',
+        moneda: '' as '' | 'USD' | 'VES',
+        tasaModo: '' as '' | 'ninguna' | 'mayor_valor' | 'bcv',
         tasaBcv: '',
         metodoPagoSugerido: '' as MetodoPagoCliente | '',
         notaVisible: '',
@@ -820,6 +840,17 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                 )}
               </div>
 
+              {!formData.tipoOperacion ? (
+                <div className="p-6 sm:p-8 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 text-center space-y-1.5">
+                  <p className="text-xs sm:text-sm font-bold text-slate-700">
+                    Elige arriba si vas a Cobrar a un Cliente o hacer un Pago Interno / Viático
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Al marcar la opción se desplegarán los campos de la requisición.
+                  </p>
+                </div>
+              ) : (
+                <>
               {/* 1. DESTINATARIO / CLIENTE Y CASO */}
               <div className="bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -969,11 +1000,11 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
 
                   <div>
                     <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                      Monto ({formData.moneda === 'USD' ? '$ USD' : 'Bs.'}) *
+                      Monto {formData.moneda === 'USD' ? '($ USD)' : formData.moneda === 'VES' ? '(Bs.)' : ''} *
                     </label>
                     <div className="relative">
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-black text-slate-500">
-                        {formData.moneda === 'USD' ? '$' : 'Bs.'}
+                        {formData.moneda === 'USD' ? '$' : formData.moneda === 'VES' ? 'Bs.' : '—'}
                       </span>
                       <input
                         type="text"
@@ -1052,7 +1083,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                       </div>
                     </div>
 
-                    {formData.tasaModo !== 'ninguna' && (
+                    {(formData.tasaModo === 'mayor_valor' || formData.tasaModo === 'bcv') && (
                       <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1 border-t border-slate-100">
                         <div className="flex items-center gap-2">
                           <input
@@ -1091,11 +1122,11 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                     onClose={() => {
                       setShowCalculadoraDif(false);
                       if (formData.conceptoCategoria === 'Diferencial Cambiario') {
-                        setFormData(prev => ({ ...prev, conceptoCategoria: 'Honorarios / Servicios Externos' }));
+                        setFormData(prev => ({ ...prev, conceptoCategoria: '' }));
                       }
                     }}
                     defaultDate={formData.fecha}
-                    defaultMoneda={formData.moneda}
+                    defaultMoneda={formData.moneda || undefined}
                     defaultMonto={formData.monto}
                     onChange={setAjusteCambiario}
                     onValidationErrorChange={setAjusteValidationError}
@@ -1260,6 +1291,8 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   )}
                 </button>
               </div>
+                </>
+              )}
             </form>
           </div>
 
@@ -1275,7 +1308,11 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   />
                   <div className="min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-widest text-sky-300 block">
-                      {formData.tipoOperacion === 'cobro_cliente' ? 'Cobro a Cliente' : 'Orden de Pago'}
+                      {formData.tipoOperacion === 'cobro_cliente'
+                        ? 'Cobro a Cliente'
+                        : formData.tipoOperacion === 'egreso'
+                          ? 'Orden de Pago'
+                          : 'Tipo por definir'}
                     </span>
                     <h4 className="text-xs font-black tracking-tight truncate">{formData.empresaRazonSocial}</h4>
                     <span className="text-[10px] text-slate-300 font-mono block">RIF: {formData.empresaRif}</span>
@@ -1292,8 +1329,11 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                 </p>
 
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
-                    {formData.conceptoCategoria}
+                  <span className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${formData.conceptoCategoria
+                    ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                    : 'bg-slate-100 text-slate-500 border-slate-200'
+                    }`}>
+                    {formData.conceptoCategoria || 'Categoría por definir'}
                   </span>
                 </div>
 
@@ -1310,9 +1350,13 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                         Equiv: $ {formatMoneyEs(validMonto)} USD ({formData.tasaModo === 'mayor_valor' ? 'Mayor Tasa' : 'BCV'}: {parsedTasa.toFixed(2)})
                       </span>
                     </>
-                  ) : (
+                  ) : formData.moneda ? (
                     <p className="text-3xl font-black text-slate-900 tabular-nums">
                       {formData.moneda === 'USD' ? `$ ${formatMoneyEs(validMonto)}` : `Bs. ${formatMoneyEs(validMonto)}`}
+                    </p>
+                  ) : (
+                    <p className="text-lg font-bold text-slate-400">
+                      Elige moneda ($ o Bs.)
                     </p>
                   )}
                 </div>

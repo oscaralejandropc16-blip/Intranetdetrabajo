@@ -215,7 +215,7 @@ export default function ModuloNominaEmpleado({ onOpenChat }: ModuloNominaEmplead
               <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#172554] to-[#1d4ed8] text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-900/20">
                 <Wallet className="w-6 h-6" />
               </span>
-              Mis Recibos de Nómina
+              Mi Nómina &amp; Pagos
             </h2>
             <p className="text-slate-500 text-xs sm:text-sm mt-1 max-w-xl font-normal leading-relaxed">
               Consulta el desglose de tus pagos quincenales, asignaciones, retenciones de ley y descarga tus comprobantes oficiales con membrete formal.

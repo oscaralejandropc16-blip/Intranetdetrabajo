@@ -242,8 +242,8 @@ export default function TabPagosEspecialesNomina({
   const [empleadoEmail, setEmpleadoEmail] = useState<string>('');
   const [empleadoTelefono, setEmpleadoTelefono] = useState<string>('');
   const [cargo, setCargo] = useState<string>('');
-  const [banco, setBanco] = useState<string>('Banesco');
-  const [tipoPago, setTipoPago] = useState<TipoPagoNomina>('Pago Móvil');
+  const [banco, setBanco] = useState<string>('');
+  const [tipoPago, setTipoPago] = useState<TipoPagoNomina | ''>('');
   const [numeroCuenta, setNumeroCuenta] = useState<string>('');
   const [sueldoBaseMensual, setSueldoBaseMensual] = useState<number>(0);
   const [esHonorarios, setEsHonorarios] = useState<boolean>(false);
@@ -257,8 +257,8 @@ export default function TabPagosEspecialesNomina({
   const [periodoReferenciaTexto, setPeriodoReferenciaTexto] = useState<string>(`Año Fiscal ${currentYear}`);
   const [observaciones, setObservaciones] = useState<string>('');
 
-  // Montos, moneda base y tasa BCV
-  const [monedaEntrada, setMonedaEntrada] = useState<'VES' | 'USD'>('VES');
+  // Montos, moneda base (sin preselección) y tasa BCV
+  const [monedaEntrada, setMonedaEntrada] = useState<'VES' | 'USD' | ''>('');
   const [montoInput, setMontoInput] = useState<string>('');
   const [tasaInput, setTasaInput] = useState<string>(() => (tasaCambio > 0 ? String(tasaCambio) : '1'));
   const [isFetchingBcv, setIsFetchingBcv] = useState<boolean>(false);
@@ -420,8 +420,8 @@ export default function TabPagosEspecialesNomina({
       setEmpleadoEmail('');
       setEmpleadoTelefono('');
       setCargo(key === 'manual' ? 'Beneficiario Externo / Especial' : '');
-      setBanco('Banesco');
-      setTipoPago('Pago Móvil');
+      setBanco('');
+      setTipoPago('');
       setNumeroCuenta('');
       setSueldoBaseMensual(0);
       setEsHonorarios(false);
@@ -482,7 +482,7 @@ export default function TabPagosEspecialesNomina({
   const parsedMonto = useMemo(() => parseFlexibleNumber(montoInput), [montoInput]);
 
   const { netoVes, netoUsd } = useMemo(() => {
-    if (parsedMonto <= 0) return { netoVes: 0, netoUsd: 0 };
+    if (parsedMonto <= 0 || !monedaEntrada) return { netoVes: 0, netoUsd: 0 };
     if (monedaEntrada === 'VES') {
       const exactVes = round2(parsedMonto);
       return {
@@ -550,6 +550,7 @@ export default function TabPagosEspecialesNomina({
     if (monedaEntrada === 'USD') {
       setMontoInput(fraccionSugeridaUsd.toFixed(2));
     } else {
+      if (!monedaEntrada) setMonedaEntrada('VES');
       setMontoInput(round2(fraccionSugeridaUsd * parsedTasa).toFixed(2));
     }
   };
@@ -591,8 +592,20 @@ export default function TabPagosEspecialesNomina({
       setFormError('Debes seleccionar un beneficiario o escribir su nombre completo.');
       return;
     }
+    if (!tipoPago) {
+      setFormError('Debes seleccionar la Modalidad de Pago en el Paso 1.');
+      return;
+    }
+    if (tipoPago !== 'Efectivo' && !banco.trim()) {
+      setFormError('Debes seleccionar el Banco o Canal de Pago en el Paso 1.');
+      return;
+    }
     if (!categoriaEspecial) {
       setFormError('Debes seleccionar el Tipo de Pago (Paso 2) antes de emitir el recibo.');
+      return;
+    }
+    if (!monedaEntrada) {
+      setFormError('Debes seleccionar la moneda del pago (Exacto Bs. o Monto en $ USD) en el Paso 3.');
       return;
     }
     if (netoVes <= 0 && netoUsd <= 0) {
@@ -639,9 +652,9 @@ export default function TabPagosEspecialesNomina({
       netoPagarUsd: netoUsd,
       tasaCambio: parsedTasa,
       netoPagarVes: netoVes,
-      monedaPrincipal: monedaEntrada,
-      banco: banco.trim() || 'Banesco',
-      tipoPago,
+      monedaPrincipal: monedaEntrada as 'VES' | 'USD',
+      banco: banco.trim() || (tipoPago === 'Efectivo' ? 'Efectivo' : 'Por definir'),
+      tipoPago: tipoPago as TipoPagoNomina,
       numeroCuenta: numeroCuenta.trim(),
       referenciaPago: referenciaPago.trim() || undefined,
       comprobanteBase64: captureBase64 || undefined,
@@ -660,7 +673,7 @@ export default function TabPagosEspecialesNomina({
       applyRecipientSelection('');
       setPeriodoReferenciaTexto(`Año Fiscal ${currentYear}`);
       setObservaciones('');
-      setMonedaEntrada('VES');
+      setMonedaEntrada('');
       setMontoInput('');
       setTasaInput(tasaCambio > 0 ? String(tasaCambio) : '1');
       setBcvStatusNote('');
@@ -875,15 +888,16 @@ export default function TabPagosEspecialesNomina({
               <div>
                 <label className="text-[11px] font-bold text-slate-500 block mb-1">Banco / Canal</label>
                 <select
-                  value={banco || 'Otro'}
+                  value={banco}
                   onChange={(e) => setBanco(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:border-blue-500"
+                  className={`w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold bg-white focus:outline-none focus:border-blue-500 ${banco ? 'text-slate-900' : 'text-slate-400'}`}
                 >
+                  <option value="">— Seleccionar banco / canal —</option>
                   {banco && !BANCOS_SUGERIDOS.includes(banco) && (
-                    <option value={banco}>{banco}</option>
+                    <option value={banco} className="text-slate-900">{banco}</option>
                   )}
                   {BANCOS_SUGERIDOS.map((b) => (
-                    <option key={b} value={b}>{b}</option>
+                    <option key={b} value={b} className="text-slate-900">{b}</option>
                   ))}
                 </select>
               </div>
@@ -891,14 +905,15 @@ export default function TabPagosEspecialesNomina({
                 <label className="text-[11px] font-bold text-slate-500 block mb-1">Modalidad de Pago</label>
                 <select
                   value={tipoPago}
-                  onChange={(e) => setTipoPago(e.target.value as TipoPagoNomina)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:border-blue-500"
+                  onChange={(e) => setTipoPago(e.target.value as TipoPagoNomina | '')}
+                  className={`w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold bg-white focus:outline-none focus:border-blue-500 ${tipoPago ? 'text-slate-900' : 'text-slate-400'}`}
                 >
-                  <option value="Pago Móvil">Pago Móvil</option>
-                  <option value="Transferencia">Transferencia</option>
-                  <option value="Efectivo">Efectivo / Divisas</option>
-                  <option value="Zelle">Zelle</option>
-                  <option value="Otro">Otro</option>
+                  <option value="">— Seleccionar modalidad —</option>
+                  <option value="Pago Móvil" className="text-slate-900">Pago Móvil</option>
+                  <option value="Transferencia" className="text-slate-900">Transferencia</option>
+                  <option value="Efectivo" className="text-slate-900">Efectivo / Divisas</option>
+                  <option value="Zelle" className="text-slate-900">Zelle</option>
+                  <option value="Otro" className="text-slate-900">Otro</option>
                 </select>
               </div>
               <div className="sm:col-span-2">
@@ -1089,14 +1104,18 @@ export default function TabPagosEspecialesNomina({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-[11px] font-bold text-slate-500 block mb-1">
-                  {monedaEntrada === 'VES' ? 'Monto Exacto Pagado (Bs.)' : 'Monto Pactado ($ USD)'}
+                  {monedaEntrada === 'VES'
+                    ? 'Monto Exacto Pagado (Bs.)'
+                    : monedaEntrada === 'USD'
+                      ? 'Monto Pactado ($ USD)'
+                      : 'Monto del Pago (elige Bs. o $ USD arriba)'}
                 </label>
                 <input
                   type="text"
                   inputMode="decimal"
                   value={montoInput}
                   onChange={(e) => setMontoInput(e.target.value)}
-                  placeholder={monedaEntrada === 'VES' ? 'Ej: 85.450,00' : 'Ej: 200.00'}
+                  placeholder={monedaEntrada === 'USD' ? 'Ej: 200.00' : 'Ej: 85.450,00'}
                   className="w-full px-4 py-3 rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 text-lg font-black font-mono text-slate-900 focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -1252,7 +1271,7 @@ export default function TabPagosEspecialesNomina({
                   Vista Previa • Encabezado del PDF Oficial
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-bold shrink-0">
-                  {monedaEntrada === 'VES' ? 'Base Bs.' : 'Base USD'}
+                  {monedaEntrada === 'VES' ? 'Base Bs.' : monedaEntrada === 'USD' ? 'Base USD' : 'Elige moneda'}
                 </span>
               </div>
               <h4 className="text-sm sm:text-base font-black leading-snug break-words">
@@ -1288,7 +1307,7 @@ export default function TabPagosEspecialesNomina({
               <div className="border border-slate-200 rounded-2xl overflow-hidden">
                 <div className="bg-slate-900 text-white px-3.5 py-2 flex justify-between text-[10px] font-black uppercase tracking-wider">
                   <span>Concepto en Recibo</span>
-                  <span>{monedaEntrada === 'VES' ? 'Total Bs.' : 'Total $ USD'}</span>
+                  <span>{monedaEntrada === 'VES' ? 'Total Bs.' : monedaEntrada === 'USD' ? 'Total $ USD' : 'Monto'}</span>
                 </div>
                 <div className="p-3.5 space-y-1.5 bg-white">
                   <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
@@ -1306,7 +1325,9 @@ export default function TabPagosEspecialesNomina({
                     <span className="font-black font-mono text-slate-900 whitespace-nowrap self-end sm:self-auto shrink-0">
                       {monedaEntrada === 'VES'
                         ? `Bs. ${netoVes.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                        : `$ ${netoUsd.toFixed(2)}`}
+                        : monedaEntrada === 'USD'
+                          ? `$ ${netoUsd.toFixed(2)}`
+                          : 'Por definir'}
                     </span>
                   </div>
                 </div>
@@ -1325,8 +1346,8 @@ export default function TabPagosEspecialesNomina({
                   </span>
                 </div>
                 <div className="text-left sm:text-right text-[11px] text-emerald-900 pt-2 sm:pt-0 border-t sm:border-t-0 border-emerald-200/70 shrink-0">
-                  <span className="font-bold block">{banco}</span>
-                  <span className="text-emerald-700">{tipoPago}</span>
+                  <span className="font-bold block">{banco || 'Banco por definir'}</span>
+                  <span className="text-emerald-700">{tipoPago || 'Modalidad por definir'}</span>
                   {referenciaPago && <span className="block font-mono font-bold">Ref: {referenciaPago}</span>}
                 </div>
               </div>

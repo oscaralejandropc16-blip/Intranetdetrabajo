@@ -339,9 +339,9 @@ export default function ModuloRecibosHonorarios({
     setCurrentPage(1);
   }, [searchQuery, filterMoneda, filterTipo, sortOrder]);
 
-  // Formulario de emisión
+  // Formulario de emisión (nada preseleccionado por defecto)
   const [formData, setFormData] = useState({
-    tipoRecibo: 'Honorarios Profesionales' as TipoReciboCliente,
+    tipoRecibo: '' as TipoReciboCliente | '',
     clienteNombre: '',
     clienteCedula: '',
     clienteTelefono: '',
@@ -349,7 +349,7 @@ export default function ModuloRecibosHonorarios({
     expedienteRelacionado: '',
     concepto: '',
     monto: '',
-    moneda: 'USD' as 'USD' | 'VES',
+    moneda: '' as 'USD' | 'VES' | '',
     tasaBcv: getInitialBcvRate(),
     metodoPago: '' as MetodoPagoCliente | '',
     bancoDestino: '',
@@ -645,8 +645,10 @@ export default function ModuloRecibosHonorarios({
     }
 
     const faltantes: string[] = [];
+    if (!formData.tipoRecibo) faltantes.push('Tipo de Comprobante (Honorarios o Gastos)');
     if (!formData.clienteNombre.trim()) faltantes.push('Nombre Completo del Cliente');
     if (!formData.clienteCedula.trim()) faltantes.push('Cédula o RIF');
+    if (!formData.moneda) faltantes.push('Moneda ($ USD o Bs.)');
     if (!formData.monto) faltantes.push('Monto Recibido');
     if (!formData.metodoPago) faltantes.push('Forma de Pago');
     if (!formData.fecha) faltantes.push('Fecha del Recibo');
@@ -709,21 +711,23 @@ export default function ModuloRecibosHonorarios({
       const now = new Date();
       const horaStr = now.toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit', hour12: true });
       const tasaNum = formData.tasaBcv ? parseFloat(formData.tasaBcv.replace(',', '.')) : undefined;
+      const tipoReciboFinal = formData.tipoRecibo as TipoReciboCliente;
+      const monedaFinal = formData.moneda as 'USD' | 'VES';
 
       const nuevoRecibo: ReciboCliente = {
         id: `rec_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         numeroRecibo: correlativoParaEmitir,
-        tipoRecibo: formData.tipoRecibo,
+        tipoRecibo: tipoReciboFinal,
         clienteNombre: formData.clienteNombre.trim(),
         clienteCedula: formData.clienteCedula.trim().toUpperCase(),
         clienteTelefono: formData.clienteTelefono.trim() || undefined,
         clienteEmail: formData.clienteEmail.trim() || undefined,
         expedienteRelacionado: formData.expedienteRelacionado.trim() || undefined,
-        concepto: formData.concepto.trim() || (formData.tipoRecibo === 'Honorarios Profesionales' ? 'Honorarios profesionales por asesoría y servicios jurídicos.' : 'Provisión para gastos de tramitación y aranceles judiciales.'),
+        concepto: formData.concepto.trim() || (tipoReciboFinal === 'Honorarios Profesionales' ? 'Honorarios profesionales por asesoría y servicios jurídicos.' : 'Provisión para gastos de tramitación y aranceles judiciales.'),
         monto: montoNum,
-        moneda: formData.moneda,
+        moneda: monedaFinal,
         tasaBcv: tasaNum,
-        montoEquivalente: (formData.moneda === 'USD' && tasaNum) ? montoNum * tasaNum : undefined,
+        montoEquivalente: (monedaFinal === 'USD' && tasaNum) ? montoNum * tasaNum : undefined,
         metodoPago: formData.metodoPago as MetodoPagoCliente,
         bancoDestino: isEfectivo ? undefined : (formData.bancoDestino.trim() || undefined),
         referenciaPago: isEfectivo ? undefined : (formData.referenciaPago.trim() || undefined),
@@ -758,7 +762,7 @@ export default function ModuloRecibosHonorarios({
 
       // 2. Reiniciar formulario solo tras confirmar guardado en BD
       setFormData({
-        tipoRecibo: 'Honorarios Profesionales',
+        tipoRecibo: '' as TipoReciboCliente | '',
         clienteNombre: '',
         clienteCedula: '',
         clienteTelefono: '',
@@ -766,7 +770,7 @@ export default function ModuloRecibosHonorarios({
         expedienteRelacionado: '',
         concepto: '',
         monto: '',
-        moneda: 'USD',
+        moneda: '' as 'USD' | 'VES' | '',
         tasaBcv: formData.tasaBcv || getInitialBcvRate(),
         metodoPago: '' as MetodoPagoCliente | '',
         bancoDestino: '',
@@ -955,13 +959,13 @@ export default function ModuloRecibosHonorarios({
           <div className="min-w-0">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-blue-100/80 text-[#1e3a8a] border border-blue-200 mb-2">
               <Receipt className="w-3.5 h-3.5 text-blue-700" />
-              <span>Román &amp; Delgado &bull; Recibos Oficiales</span>
+              <span>Román &amp; Delgado &bull; Honorarios y Gastos</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex items-center gap-3">
               <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#172554] to-[#1d4ed8] text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-900/20">
                 <Receipt className="w-5 h-5" />
               </span>
-              <span>Recibos &amp; Honorarios</span>
+              <span>Recibos a Clientes</span>
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 font-medium mt-1 max-w-2xl">
               Emite recibos de pago en 3 pasos con correlativo oficial automático y descarga inmediata en PDF.
@@ -1163,6 +1167,17 @@ export default function ModuloRecibosHonorarios({
                   </div>
                 </div>
 
+                {!formData.tipoRecibo ? (
+                  <div className="p-6 sm:p-8 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 text-center space-y-1.5">
+                    <p className="text-xs sm:text-sm font-bold text-slate-700">
+                      Elige arriba si es Honorarios Profesionales o Provisión de Gastos
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Al marcar la opción se desplegará el formulario completo de emisión.
+                    </p>
+                  </div>
+                ) : (
+                  <>
                 {/* PASO 1: CLIENTE Y EXPEDIENTE */}
                 <div className="bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1317,12 +1332,12 @@ export default function ModuloRecibosHonorarios({
                       <label className="text-[11px] font-bold text-slate-700 block mb-1">Monto Recibido *</label>
                       <div className="relative">
                         <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-black text-slate-500">
-                          {formData.moneda === 'USD' ? '$' : 'Bs.'}
+                          {formData.moneda === 'USD' ? '$' : formData.moneda === 'VES' ? 'Bs.' : '—'}
                         </span>
                         <input
                           type="text"
                           required
-                          placeholder={formData.moneda === 'USD' ? '500.00' : '464270.00'}
+                          placeholder={formData.moneda === 'USD' ? '500.00' : formData.moneda === 'VES' ? '464270.00' : '0.00'}
                           value={formData.monto}
                           onChange={(e) => setFormData(prev => ({ ...prev, monto: e.target.value }))}
                           className="w-full pl-9 pr-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-black text-slate-900 tabular-nums outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
@@ -1388,7 +1403,7 @@ export default function ModuloRecibosHonorarios({
                     <div className="px-3.5 py-2.5 bg-emerald-50/70 border border-emerald-200/80 rounded-xl flex items-center gap-2.5 text-xs text-emerald-950">
                       <Banknote className="w-4 h-4 text-emerald-700 shrink-0" />
                       <span className="font-semibold">
-                        Pago en efectivo físico ({formData.moneda === 'USD' ? 'Divisas $' : 'Bolívares Bs.'}): no requiere banco ni referencia.
+                        Pago en efectivo físico ({formData.moneda === 'USD' ? 'Divisas $' : formData.moneda === 'VES' ? 'Bolívares Bs.' : 'Efectivo'}): no requiere banco ni referencia.
                       </span>
                     </div>
                   ) : (
@@ -1459,7 +1474,7 @@ export default function ModuloRecibosHonorarios({
                       isOpen
                       onClose={() => setShowCalculadoraDif(false)}
                       defaultDate={formData.fecha}
-                      defaultMoneda={formData.moneda}
+                      defaultMoneda={formData.moneda || undefined}
                       defaultMonto={formData.monto}
                       onChange={setAjusteCambiario}
                       onValidationErrorChange={setAjusteValidationError}
@@ -1602,6 +1617,8 @@ export default function ModuloRecibosHonorarios({
                     )}
                   </button>
                 </div>
+                  </>
+                )}
 
               </form>
             </div>
@@ -1628,9 +1645,11 @@ export default function ModuloRecibosHonorarios({
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${formData.tipoRecibo === 'Honorarios Profesionales'
                       ? 'bg-blue-50 text-blue-700 border-blue-200'
-                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : formData.tipoRecibo === 'Provisión de Gastos'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-slate-100 text-slate-500 border-slate-200'
                       }`}>
-                      {formData.tipoRecibo}
+                      {formData.tipoRecibo || 'Tipo por definir'}
                     </span>
                     <span className="text-xs font-semibold text-slate-500 flex items-center gap-1">
                       <Calendar className="w-3.5 h-3.5 text-slate-400" />
@@ -1643,12 +1662,18 @@ export default function ModuloRecibosHonorarios({
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
                       Total Recibido
                     </span>
-                    <p className="text-3xl font-black text-slate-900 tabular-nums tracking-tight">
-                      {formData.moneda === 'USD'
-                        ? `$ ${validMonto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                        : `Bs. ${validMonto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                      }
-                    </p>
+                    {formData.moneda ? (
+                      <p className="text-3xl font-black text-slate-900 tabular-nums tracking-tight">
+                        {formData.moneda === 'USD'
+                          ? `$ ${validMonto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                          : `Bs. ${validMonto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        }
+                      </p>
+                    ) : (
+                      <p className="text-lg font-bold text-slate-400 tracking-tight">
+                        Elige moneda ($ o Bs.)
+                      </p>
+                    )}
                     {ajusteCambiario?.activo && ajusteCambiario.montoBolivaresPagado > 0 ? (
                       <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
                         <span className="inline-block text-[11px] font-bold text-slate-700 bg-white border border-slate-200 px-2.5 py-0.5 rounded-full">
@@ -1718,7 +1743,7 @@ export default function ModuloRecibosHonorarios({
                       Concepto en Comprobante:
                     </span>
                     <p className="text-xs text-slate-700 font-medium leading-relaxed line-clamp-3 italic">
-                      "{formData.concepto.trim() || (formData.tipoRecibo === 'Honorarios Profesionales' ? 'Honorarios profesionales por asesoría y servicios jurídicos.' : 'Provisión para gastos de tramitación y aranceles judiciales.')}"
+                      "{formData.concepto.trim() || (formData.tipoRecibo === 'Honorarios Profesionales' ? 'Honorarios profesionales por asesoría y servicios jurídicos.' : formData.tipoRecibo === 'Provisión de Gastos' ? 'Provisión para gastos de tramitación y aranceles judiciales.' : 'Selecciona el tipo de comprobante arriba...')}"
                     </p>
                   </div>
 

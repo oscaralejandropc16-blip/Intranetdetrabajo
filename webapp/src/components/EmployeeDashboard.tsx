@@ -1975,8 +1975,8 @@ export default function EmployeeDashboard() {
                 },
                 {
                     id: 'recibos',
-                    label: 'Recibos & Honorarios',
-                    shortLabel: 'Honorarios',
+                    label: 'Recibos a Clientes',
+                    shortLabel: 'Clientes',
                     icon: <Receipt className="w-5 h-5 text-indigo-300" />,
                     hidden: !isLegalOrBoss,
                 },
@@ -2001,7 +2001,7 @@ export default function EmployeeDashboard() {
                 },
                 {
                     id: 'nomina',
-                    label: 'Mis Recibos de Nómina',
+                    label: 'Mi Nómina & Pagos',
                     shortLabel: 'Nómina',
                     icon: <Wallet className="w-5 h-5 text-emerald-400" />,
                 },
