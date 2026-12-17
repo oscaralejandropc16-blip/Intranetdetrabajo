@@ -279,7 +279,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
       .then(r => {
         if (Array.isArray(r?.recibos)) setSiblingRecibos(r.recibos);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [loadRequisiciones]);
 
   useEffect(() => {
@@ -291,7 +291,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
     expedientesFetchedRef.current = true;
     supabaseGetExpedientes().then(r => {
       if (r?.expedientes && Array.isArray(r.expedientes)) setExpedientesList(r.expedientes);
-    }).catch(() => {});
+    }).catch(() => { });
   }, [globalExpedientes]);
 
   useEffect(() => {
@@ -302,7 +302,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         empresaRif: formData.empresaRif,
         empresaDireccion: formData.empresaDireccion,
       }));
-    } catch {}
+    } catch { }
   }, [formData.logoTipo, formData.empresaRazonSocial, formData.empresaRif, formData.empresaDireccion]);
 
   useEffect(() => {
@@ -463,9 +463,9 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         notaVisible: formData.notaVisible.trim() || undefined,
         ajusteCambiario: ajusteCambiario
           ? {
-              ...ajusteCambiario,
-              notaDiferencia: formData.notaVisible.trim() || ajusteCambiario.notaDiferencia,
-            }
+            ...ajusteCambiario,
+            notaDiferencia: formData.notaVisible.trim() || ajusteCambiario.notaDiferencia,
+          }
           : undefined,
         logoTipo: formData.logoTipo,
         emisorNombre: loggedUser,
@@ -516,7 +516,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         message: `Se registró ${saved.requisicion.numeroRequisicion} y se descargó el PDF oficial con membrete de ${saved.requisicion.empresaRazonSocial}.`,
       });
 
-      exportarRequisicionPagoPDF(saved.requisicion).catch(() => {});
+      exportarRequisicionPagoPDF(saved.requisicion).catch(() => { });
     } catch (err: any) {
       setAlert({
         isOpen: true,
@@ -650,11 +650,10 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
               <button
                 type="button"
                 onClick={() => setSubTab('emitir')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${
-                  subTab === 'emitir'
-                    ? 'bg-white text-blue-700 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${subTab === 'emitir'
+                  ? 'bg-white text-blue-700 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+                  }`}
               >
                 <FileText className="w-3.5 h-3.5" />
                 <span>Formulario</span>
@@ -663,11 +662,10 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
               <button
                 type="button"
                 onClick={() => setSubTab('historial')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${
-                  subTab === 'historial'
-                    ? 'bg-white text-blue-700 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${subTab === 'historial'
+                  ? 'bg-white text-blue-700 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+                  }`}
               >
                 <History className="w-3.5 h-3.5" />
                 <span>Historial ({requisiciones.length})</span>
@@ -734,15 +732,13 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   <button
                     type="button"
                     onClick={() => handleSelectOperacion('cobro_cliente')}
-                    className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
-                      formData.tipoOperacion === 'cobro_cliente'
-                        ? 'bg-blue-50/90 border-blue-500 ring-2 ring-blue-500/20 shadow-xs'
-                        : 'bg-slate-50/70 border-slate-200 hover:bg-white hover:border-slate-300'
-                    }`}
+                    className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-3 ${formData.tipoOperacion === 'cobro_cliente'
+                      ? 'bg-blue-50/90 border-blue-500 ring-2 ring-blue-500/20 shadow-xs'
+                      : 'bg-slate-50/70 border-slate-200 hover:bg-white hover:border-slate-300'
+                      }`}
                   >
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                      formData.tipoOperacion === 'cobro_cliente' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200'
-                    }`}>
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${formData.tipoOperacion === 'cobro_cliente' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                      }`}>
                       <ArrowDownLeft className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
@@ -758,26 +754,22 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   <button
                     type="button"
                     onClick={() => handleSelectOperacion('egreso')}
-                    className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
-                      formData.tipoOperacion === 'egreso'
-                        ? 'bg-slate-900 border-slate-900 text-white ring-2 ring-slate-900/15 shadow-xs'
-                        : 'bg-slate-50/70 border-slate-200 hover:bg-white hover:border-slate-300'
-                    }`}
+                    className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-3 ${formData.tipoOperacion === 'egreso'
+                      ? 'bg-slate-900 border-slate-900 text-white ring-2 ring-slate-900/15 shadow-xs'
+                      : 'bg-slate-50/70 border-slate-200 hover:bg-white hover:border-slate-300'
+                      }`}
                   >
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                      formData.tipoOperacion === 'egreso' ? 'bg-white/15 text-amber-300' : 'bg-white text-slate-600 border border-slate-200'
-                    }`}>
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${formData.tipoOperacion === 'egreso' ? 'bg-white/15 text-amber-300' : 'bg-white text-slate-600 border border-slate-200'
+                      }`}>
                       <ArrowUpRight className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
-                      <span className={`text-xs font-black uppercase tracking-wide block ${
-                        formData.tipoOperacion === 'egreso' ? 'text-white' : 'text-slate-900'
-                      }`}>
+                      <span className={`text-xs font-black uppercase tracking-wide block ${formData.tipoOperacion === 'egreso' ? 'text-white' : 'text-slate-900'
+                        }`}>
                         Pago Interno / Viático
                       </span>
-                      <span className={`text-[11px] font-medium block mt-0.5 leading-snug ${
-                        formData.tipoOperacion === 'egreso' ? 'text-slate-300' : 'text-slate-600'
-                      }`}>
+                      <span className={`text-[11px] font-medium block mt-0.5 leading-snug ${formData.tipoOperacion === 'egreso' ? 'text-slate-300' : 'text-slate-600'
+                        }`}>
                         Viáticos para abogado/asistente, traslados a tribunal o pago a proveedor.
                       </span>
                     </div>
@@ -857,11 +849,10 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                         setFormData(prev => ({ ...prev, conceptoCategoria: cat }));
                         if (cat === 'Diferencial Cambiario') setShowCalculadoraDif(true);
                       }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                        formData.conceptoCategoria === cat
-                          ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50'
-                      }`}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${formData.conceptoCategoria === cat
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50'
+                        }`}
                     >
                       {cat}
                     </button>
@@ -939,11 +930,10 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   <button
                     type="button"
                     onClick={() => setShowCalculadoraDif(prev => !prev)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
-                      showCalculadoraDif || ajusteCambiario?.activo
-                        ? 'bg-amber-600 text-white border-amber-600'
-                        : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
-                    }`}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${showCalculadoraDif || ajusteCambiario?.activo
+                      ? 'bg-amber-600 text-white border-amber-600'
+                      : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
+                      }`}
                   >
                     {showCalculadoraDif ? 'Ocultar diferencia' : '± ¿Faltó diferencia / Quedó saldo?'}
                   </button>
@@ -957,22 +947,20 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                       <button
                         type="button"
                         onClick={() => setFormData(prev => ({ ...prev, moneda: 'USD' }))}
-                        className={`py-2 px-2 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
-                          formData.moneda === 'USD'
-                            ? 'bg-emerald-600 text-white shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                        className={`py-2 px-2 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${formData.moneda === 'USD'
+                          ? 'bg-emerald-600 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                          }`}
                       >
                         $ USD
                       </button>
                       <button
                         type="button"
                         onClick={() => setFormData(prev => ({ ...prev, moneda: 'VES' }))}
-                        className={`py-2 px-2 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
-                          formData.moneda === 'VES'
-                            ? 'bg-blue-600 text-white shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                        className={`py-2 px-2 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${formData.moneda === 'VES'
+                          ? 'bg-blue-600 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                          }`}
                       >
                         Bs.
                       </button>
@@ -1034,33 +1022,30 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                         <button
                           type="button"
                           onClick={() => handleSelectTasaModo('ninguna')}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
-                            formData.tasaModo === 'ninguna'
-                              ? 'bg-slate-900 text-white shadow-2xs'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${formData.tasaModo === 'ninguna'
+                            ? 'bg-slate-900 text-white shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                            }`}
                         >
                           No (Solo $ / USDT)
                         </button>
                         <button
                           type="button"
                           onClick={() => handleSelectTasaModo('mayor_valor')}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
-                            formData.tasaModo === 'mayor_valor'
-                              ? 'bg-blue-600 text-white shadow-2xs'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${formData.tasaModo === 'mayor_valor'
+                            ? 'bg-blue-600 text-white shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                            }`}
                         >
                           Sí, Tasa Mayor Valor
                         </button>
                         <button
                           type="button"
                           onClick={() => handleSelectTasaModo('bcv')}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
-                            formData.tasaModo === 'bcv'
-                              ? 'bg-emerald-600 text-white shadow-2xs'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${formData.tasaModo === 'bcv'
+                            ? 'bg-emerald-600 text-white shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                            }`}
                         >
                           Sí, Tasa BCV
                         </button>
@@ -1142,11 +1127,10 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                   <button
                     type="button"
                     onClick={() => setShowNotaVisible(prev => !prev)}
-                    className={`text-[11px] font-bold cursor-pointer ${
-                      showNotaVisible || Boolean(formData.notaVisible)
-                        ? 'text-amber-800'
-                        : 'text-blue-700 hover:text-blue-900'
-                    }`}
+                    className={`text-[11px] font-bold cursor-pointer ${showNotaVisible || Boolean(formData.notaVisible)
+                      ? 'text-amber-800'
+                      : 'text-blue-700 hover:text-blue-900'
+                      }`}
                   >
                     {showNotaVisible ? 'Ocultar nota adicional' : '+ Nota / Condición en PDF (opcional)'}
                   </button>
@@ -1498,11 +1482,10 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
                         {req.conceptoCategoria}
                       </span>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
-                        req.estado === 'Pagada'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-200'
-                      }`}>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${req.estado === 'Pagada'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}>
                         {req.estado === 'Pagada' ? 'Pagada' : 'Pendiente'}
                       </span>
                       {req.expedienteRelacionado && (
@@ -1551,11 +1534,10 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                         <button
                           type="button"
                           onClick={() => handleToggleEstado(req)}
-                          className={`px-2.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-colors flex items-center gap-1 ${
-                            req.estado === 'Pagada'
-                              ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
-                              : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
-                          }`}
+                          className={`px-2.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-colors flex items-center gap-1 ${req.estado === 'Pagada'
+                            ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                            : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                            }`}
                           title={req.estado === 'Pagada' ? 'Marcar como pendiente' : 'Marcar como pagada'}
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />

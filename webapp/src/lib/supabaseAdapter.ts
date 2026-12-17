@@ -4622,14 +4622,6 @@ export async function supabaseBootstrapAdmin(isSistemas = false, includeStatic =
       order: [{ col: 'created_at', ascending: false }],
     },
     {
-      key: 'gastos_count',
-      table: 'gastos',
-      columns: 'id',
-      head: true,
-      count: 'exact',
-      filters: [{ type: 'ilike', col: 'estado', val: '%pendiente%' }],
-    },
-    {
       key: 'candidatos_count',
       table: 'candidatos_bolsa',
       columns: 'id',
@@ -4682,7 +4674,7 @@ export async function supabaseBootstrapAdmin(isSistemas = false, includeStatic =
     expedientes,
     investigaciones,
     unreadChatRows: Array.isArray(res.unread_chat?.data) ? res.unread_chat.data : [],
-    pendingGastosCount: typeof res.gastos_count?.count === 'number' ? res.gastos_count.count : 0,
+    pendingGastosCount: 0,
     nuevosCandidatosCount: typeof res.candidatos_count?.count === 'number' ? res.candidatos_count.count : 0,
     notifRows: Array.isArray(res.notifs?.data) ? res.notifs.data : [],
   };

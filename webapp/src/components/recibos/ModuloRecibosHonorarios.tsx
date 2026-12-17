@@ -523,7 +523,7 @@ export default function ModuloRecibosHonorarios({
       .then(res => {
         if (Array.isArray(res?.requisiciones)) setSiblingRequisiciones(res.requisiciones);
       })
-      .catch(() => {});
+      .catch(() => { });
 
     const handleBcvUpdate = (e: any) => {
       const rate = e.detail;
@@ -735,9 +735,9 @@ export default function ModuloRecibosHonorarios({
         notasInternas: formData.notasInternas.trim() || undefined,
         ajusteCambiario: ajusteCambiario
           ? {
-              ...ajusteCambiario,
-              notaDiferencia: formData.notasInternas.trim() || ajusteCambiario.notaDiferencia,
-            }
+            ...ajusteCambiario,
+            notaDiferencia: formData.notasInternas.trim() || ajusteCambiario.notaDiferencia,
+          }
           : undefined,
         created_at: now.toISOString()
       };
@@ -1263,11 +1263,10 @@ export default function ModuloRecibosHonorarios({
                         <button
                           type="button"
                           onClick={() => setShowTasaBcv(prev => !prev)}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
-                            showTasaBcv
-                              ? 'bg-blue-600 text-white border-blue-600'
-                              : 'bg-white text-slate-600 border-slate-200 hover:bg-blue-50'
-                          }`}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${showTasaBcv
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-blue-50'
+                            }`}
                         >
                           BCV: {formData.tasaBcv || '—'} Bs./$
                         </button>
@@ -1275,11 +1274,10 @@ export default function ModuloRecibosHonorarios({
                       <button
                         type="button"
                         onClick={() => setShowCalculadoraDif(prev => !prev)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
-                          showCalculadoraDif || ajusteCambiario?.activo
-                            ? 'bg-amber-600 text-white border-amber-600'
-                            : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
-                        }`}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${showCalculadoraDif || ajusteCambiario?.activo
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
+                          }`}
                       >
                         {showCalculadoraDif ? 'Ocultar diferencia' : '± ¿Faltó diferencia / Quedó saldo?'}
                       </button>
@@ -1492,11 +1490,10 @@ export default function ModuloRecibosHonorarios({
                     <button
                       type="button"
                       onClick={() => setShowNotaVisible(prev => !prev)}
-                      className={`text-[11px] font-bold cursor-pointer ${
-                        showNotaVisible || formData.notasInternas || ajusteCambiario?.activo
-                          ? 'text-amber-800'
-                          : 'text-blue-700 hover:text-blue-900'
-                      }`}
+                      className={`text-[11px] font-bold cursor-pointer ${showNotaVisible || formData.notasInternas || ajusteCambiario?.activo
+                        ? 'text-amber-800'
+                        : 'text-blue-700 hover:text-blue-900'
+                        }`}
                     >
                       {showNotaVisible ? 'Ocultar nota adicional' : '+ Nota / Saldo pendiente en PDF'}
                     </button>

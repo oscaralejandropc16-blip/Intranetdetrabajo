@@ -459,19 +459,21 @@ export function KantFloatingCompanion({
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (onNavigate) onNavigate('gastos');
-                setIsOpen(false);
-              }}
-              className="w-full flex items-center justify-between bg-emerald-50/60 hover:bg-emerald-50 p-2 rounded-xl border border-emerald-100 hover:border-emerald-200 transition-all text-left cursor-pointer active:scale-98"
-            >
-              <span className="text-slate-700 font-semibold">Gastos por liquidar:</span>
-              <span className="font-black text-emerald-700 bg-white px-2 py-0.5 rounded-md border border-emerald-200">
-                {pendingGastos}
-              </span>
-            </button>
+            {pendingGastos > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (onNavigate) onNavigate('gastos');
+                  setIsOpen(false);
+                }}
+                className="w-full flex items-center justify-between bg-emerald-50/60 hover:bg-emerald-50 p-2 rounded-xl border border-emerald-100 hover:border-emerald-200 transition-all text-left cursor-pointer active:scale-98"
+              >
+                <span className="text-slate-700 font-semibold">Gastos por liquidar:</span>
+                <span className="font-black text-emerald-700 bg-white px-2 py-0.5 rounded-md border border-emerald-200">
+                  {pendingGastos}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"

@@ -11,7 +11,6 @@ import TabLibroIngresos from './employee/TabLibroIngresos';
 import TabAgenda from './employee/TabAgenda';
 import TabHistorial from './employee/TabHistorial';
 import ModuloExpedientes from './expedientes/ModuloExpedientes';
-import ModuloGastos from './gastos/ModuloGastos';
 import ModuloBibliotecaArchivos from './expedientes/ModuloBibliotecaArchivos';
 import ModuloNominaJefatura from './nomina/ModuloNominaJefatura';
 import ModuloNominaEmpleado from './nomina/ModuloNominaEmpleado';
@@ -240,14 +239,14 @@ export default function AdminDashboard() {
   const currentLoggedUserName = localStorage.getItem('rd_user_name') || '';
   const isSistemas = checkIsSistemas(currentLoggedUserName);
 
-  const [activeView, setActiveView] = useState<'bitacoras' | 'chat' | 'comunicados' | 'agenda' | 'expedientes' | 'gastos' | 'recibos_honorarios' | 'requisiciones_pago' | 'mis_libros' | 'historial' | 'biblioteca' | 'nomina' | 'usuarios' | 'bolsa_empleo' | 'tareas_asignadas'>(() => {
+  const [activeView, setActiveView] = useState<'bitacoras' | 'chat' | 'comunicados' | 'agenda' | 'expedientes' | 'recibos_honorarios' | 'requisiciones_pago' | 'mis_libros' | 'historial' | 'biblioteca' | 'nomina' | 'usuarios' | 'bolsa_empleo' | 'tareas_asignadas'>(() => {
     const isSistemasUser = checkIsSistemas(localStorage.getItem('rd_user_name'));
     const saved = sessionStorage.getItem('rd_admin_active_view');
     // Jefatura (Víctor / Luis) JAMÁS debe entrar a la vista de usuarios & roles
     if (!isSistemasUser && saved === 'usuarios') return 'bitacoras';
     if (!isSistemasUser && saved === 'historial') return 'mis_libros';
     if (isSistemasUser && (!saved || saved === 'mis_libros' || saved === 'historial')) return 'usuarios';
-    if (saved === 'agenda') return 'bitacoras';
+    if (saved === 'agenda' || saved === 'gastos') return 'bitacoras';
     if (saved === 'buzon') return 'chat';
     return (saved as any) || (isSistemasUser ? 'usuarios' : 'bitacoras');
   });
@@ -262,6 +261,10 @@ export default function AdminDashboard() {
     if ((activeView as string) === 'buzon') {
       setActiveView('chat');
       sessionStorage.setItem('rd_admin_active_view', 'chat');
+    }
+    if ((activeView as string) === 'gastos') {
+      setActiveView(isSistemas ? 'usuarios' : 'bitacoras');
+      sessionStorage.setItem('rd_admin_active_view', isSistemas ? 'usuarios' : 'bitacoras');
     }
     if (activeView === 'historial') {
       setActiveView('mis_libros');
@@ -429,10 +432,9 @@ export default function AdminDashboard() {
       supabase.removeChannel(channel);
     };
   }, [fetchUnreadChatCount]);
-  const [pendingGastosCount, setPendingGastosCount] = useState<number>(0);
   const [nuevosCandidatosCount, setNuevosCandidatosCount] = useState<number>(0);
 
-  // Contadores de gastos y candidatos se refrescan junto al batch unificado cada 12 minutos
+  // Contadores de candidatos se refrescan junto al batch unificado cada 12 minutos
 
   const [globalExpedientes, setGlobalExpedientes] = useState<any[]>([]);
   const [bossSubTab, setBossSubTab] = useState<'actuaciones' | 'ingresos' | 'programacion' | 'historial' | 'cierre'>(() => {
@@ -969,7 +971,6 @@ export default function AdminDashboard() {
           if (boot.investigaciones.length > 0) setAllInvestigaciones(boot.investigaciones);
         }
         applyUnreadChatRows(boot.unreadChatRows);
-        setPendingGastosCount(boot.pendingGastosCount);
         setNuevosCandidatosCount(boot.nuevosCandidatosCount);
         if (isSistemas) applyCloudPaymentNotifs(boot.notifRows);
       } catch (error) {
@@ -1484,8 +1485,6 @@ export default function AdminDashboard() {
 
 
 
-  // Contador de gastos pendientes sincronizado por consulta HEAD (0 bytes de payload)
-
   const navGroups: NavGroup[] = [
     {
       label: 'Supervisión',
@@ -1552,14 +1551,6 @@ export default function AdminDashboard() {
     {
       label: 'Finanzas & Nómina',
       items: [
-        {
-          id: 'gastos',
-          label: 'Gastos & Reembolsos',
-          shortLabel: 'Gastos',
-          icon: <Receipt className="w-5 h-5 text-sky-400" />,
-          badge: pendingGastosCount > 0 ? pendingGastosCount : undefined,
-          badgeColor: 'rose',
-        },
         {
           id: 'nomina',
           label: isSistemas ? 'Mis Recibos & Nómina' : 'Nómina & Recibos',
@@ -2678,11 +2669,6 @@ export default function AdminDashboard() {
       {/* VISTA: EXPEDIENTES Y PLANIFICACIÓN SEMANAL */}
       {activeView === 'expedientes' && (
         <ModuloExpedientes isAdmin={true} />
-      )}
-
-      {/* VISTA: GASTOS Y REEMBOLSOS (DESEMBOLSOS DE TRÁMITES) */}
-      {activeView === 'gastos' && (
-        <ModuloGastos isJefatura={true} />
       )}
 
       {/* VISTA: NÓMINA & RECIBOS DE PAGO */}

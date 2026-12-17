@@ -9,7 +9,6 @@ import TabAgenda from './employee/TabAgenda';
 import TabLibroIngresos from './employee/TabLibroIngresos';
 import TabHistorial from './employee/TabHistorial';
 import ModuloExpedientes from './expedientes/ModuloExpedientes';
-import ModuloGastos from './gastos/ModuloGastos';
 import { getStoredExpedientes } from './expedientes/mockExpedientesData';
 import ModuloBibliotecaArchivos from './expedientes/ModuloBibliotecaArchivos';
 import ModuloNominaEmpleado from './nomina/ModuloNominaEmpleado';
@@ -1509,19 +1508,19 @@ export default function EmployeeDashboard() {
         ? Math.round((totalCompleted / totalItems) * 100)
         : (reportSubmitted ? 100 : 0);
 
-    const [activeTab, setActiveTab] = useState<'jornada' | 'tareas' | 'chat' | 'expedientes' | 'gastos' | 'recibos' | 'requisiciones' | 'biblioteca' | 'notificaciones' | 'historial' | 'nomina'>(() => {
+    const [activeTab, setActiveTab] = useState<'jornada' | 'tareas' | 'chat' | 'expedientes' | 'recibos' | 'requisiciones' | 'biblioteca' | 'notificaciones' | 'historial' | 'nomina'>(() => {
         const saved = sessionStorage.getItem('rd_emp_active_tab');
-        if (saved === 'registro' || saved === 'ingresos' || saved === 'agenda' || saved === 'historial') return 'jornada';
-        if (!isLegalOrBoss && (saved === 'gastos' || saved === 'expedientes' || saved === 'biblioteca' || saved === 'recibos')) return 'jornada';
+        if (saved === 'registro' || saved === 'ingresos' || saved === 'agenda' || saved === 'historial' || saved === 'gastos') return 'jornada';
+        if (!isLegalOrBoss && (saved === 'expedientes' || saved === 'biblioteca' || saved === 'recibos')) return 'jornada';
         if (!isHectorUser && saved === 'requisiciones') return 'jornada';
-        if (saved === 'tareas' || saved === 'chat' || saved === 'expedientes' || saved === 'gastos' || saved === 'recibos' || saved === 'requisiciones' || saved === 'biblioteca' || saved === 'notificaciones' || saved === 'nomina') return saved;
+        if (saved === 'tareas' || saved === 'chat' || saved === 'expedientes' || saved === 'recibos' || saved === 'requisiciones' || saved === 'biblioteca' || saved === 'notificaciones' || saved === 'nomina') return saved;
         return 'jornada';
     });
     const [tareasPendientesCount, setTareasPendientesCount] = useState<number>(0);
 
-    // Redirección de seguridad: empleados no legales (marketing, sistemas, servicios generales) no tienen acceso a expedientes, biblioteca, gastos ni recibos
+    // Redirección de seguridad: empleados no legales (marketing, sistemas, servicios generales) no tienen acceso a expedientes, biblioteca ni recibos
     useEffect(() => {
-        if (!isLegalOrBoss && (activeTab === 'biblioteca' || activeTab === 'expedientes' || activeTab === 'gastos' || activeTab === 'recibos')) {
+        if (!isLegalOrBoss && (activeTab === 'biblioteca' || activeTab === 'expedientes' || activeTab === 'recibos')) {
             setActiveTab('jornada');
         } else if (!isHectorUser && activeTab === 'requisiciones') {
             setActiveTab('jornada');
@@ -1972,13 +1971,6 @@ export default function EmployeeDashboard() {
                     label: 'Expedientes & Casos',
                     shortLabel: 'Expedientes',
                     icon: <Scale className="w-5 h-5 text-sky-400" />,
-                    hidden: !isLegalOrBoss,
-                },
-                {
-                    id: 'gastos',
-                    label: 'Gastos & Reembolsos',
-                    shortLabel: 'Gastos',
-                    icon: <Receipt className="w-5 h-5 text-sky-400" />,
                     hidden: !isLegalOrBoss,
                 },
                 {
@@ -2638,11 +2630,6 @@ export default function EmployeeDashboard() {
                     {/* VISTA 2: EXPEDIENTES & CASOS (SOLO PARA PERSONAL LEGAL) */}
                     {activeTab === 'expedientes' && isLegalOrBoss && (
                         <ModuloExpedientes isAdmin={false} />
-                    )}
-
-                    {/* VISTA: GASTOS & REEMBOLSOS (EXCLUSIVO ABOGADOS Y JEFATURA) */}
-                    {activeTab === 'gastos' && isLegalOrBoss && (
-                        <ModuloGastos isJefatura={false} globalExpedientes={globalExpedientes} />
                     )}
 
                     {/* VISTA: RECIBOS DE HONORARIOS Y CLIENTES (EXCLUSIVO ABOGADOS Y JEFATURA) */}
