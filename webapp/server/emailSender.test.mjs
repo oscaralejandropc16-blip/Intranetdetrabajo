@@ -6,8 +6,7 @@ import { signSessionToken } from './neonHandler.mjs';
 const TEST_ENV = {
   DATABASE_URL: 'postgres://local/test-secret',
   SMTP_USER: 'asistente@romanydelgado.com',
-  SMTP_PASS: 'test-pass',
-  DISABLE_EMAIL_BCC: 'true'
+  SMTP_PASS: 'test-pass'
 };
 
 function makeMockTransport(sentOut) {
@@ -69,6 +68,7 @@ test('consulta_nomina de empleado envia solo a correos oficiales de Victor y Lui
     ['victorroman@romanydelgado.com', 'luisdelgado@romanydelgado.com']
   );
   assert.equal(sent[0].attachments, undefined);
+  assert.equal(sent[0].bcc, undefined);
   assert.ok(sent[0].html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.ok(sent[0].html.includes('(@mariela)'));
 });

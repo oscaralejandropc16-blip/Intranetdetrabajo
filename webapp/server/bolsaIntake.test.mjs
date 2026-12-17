@@ -88,7 +88,7 @@ test('Parsea multipart/form-data de WordPress (#rd-fast-career-form) e inserta e
   assert.match(res.body.data.cvUrl, /^\/api\/file\?bucket=cvs&path=/);
   assert.equal(sentEmails.length, 1);
   assert.equal(sentEmails[0].to, 'carlos@ejemplo.com');
-  assert.equal(sentEmails[0].bcc, 'asistente@romanydelgado.com');
+  assert.equal(sentEmails[0].bcc, undefined);
 
   const insertFile = queries.find((q) => q.text.includes('INSERT INTO public.archivos_storage'));
   const insertCand = queries.find((q) => q.text.includes('INSERT INTO public.candidatos_bolsa'));
