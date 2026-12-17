@@ -204,7 +204,6 @@ export async function fetchMarketParallelRate(
 
 export function calcularDiferencialCambiario(input: CalculoDiferencialInput): CalculoDiferencialResult {
   const montoBs = Math.max(0, Number(input.montoBolivaresPagado) || 0);
-  const tasaBcv = Math.max(0, Number(input.tasaBcvReferencia) || 0);
   const tasaAlta = Math.max(0, Number(input.tasaMercadoAlta) || 0);
   const etiqueta = (input.etiquetaTasaAlta || 'tasa más alta del mercado').trim();
   const referenciaPhrase = /^(la\s+)?tasa\b/i.test(etiqueta) ? etiqueta : `tasa ${etiqueta}`;
@@ -222,21 +221,15 @@ export function calcularDiferencialCambiario(input: CalculoDiferencialInput): Ca
 
   let notaSugerida = '';
   if (montoBs > 0 && tasaAlta > 0 && montoRealUsd > 0 && montoPactadoUsd > 0) {
-    const fechaTxt = input.fechaPago ? ` el ${input.fechaPago.split('-').reverse().join('/')}` : '';
-    const bcvNote = tasaBcv > 0 ? `; ref. BCV: ${formatMoneyEs(tasaBcv)} Bs./$` : '';
-    const creditoTxt =
-      `valor real acreditado según ${referenciaPhrase} de ${formatMoneyEs(tasaAlta)} Bs./$: ` +
-      `$${formatMoneyEs(montoRealUsd)} USD sobre $${formatMoneyEs(montoPactadoUsd)} USD pactados${bcvNote}`;
-
+    const rateSummary = `${referenciaPhrase} ${formatMoneyEs(tasaAlta)} Bs./$ = $${formatMoneyEs(montoRealUsd)} USD`;
     if (diferenciaPendienteUsd > 0) {
       notaSugerida =
-        `Abono recibido en Bs.${fechaTxt}: Bs. ${formatMoneyEs(montoBs)} (${creditoTxt}). ` +
-        `El cliente queda adeudando un saldo pendiente por pagar de $${formatMoneyEs(diferenciaPendienteUsd)} USD ` +
-        `(aprox. Bs. ${formatMoneyEs(diferenciaPendienteBs)}).`;
+        `Pago parcial sobre $${formatMoneyEs(montoPactadoUsd)} USD acordados (${rateSummary}). ` +
+        `Saldo pendiente por pagar: $${formatMoneyEs(diferenciaPendienteUsd)} USD.`;
     } else {
       notaSugerida =
-        `Pago recibido en Bs.${fechaTxt}: Bs. ${formatMoneyEs(montoBs)} (${creditoTxt}). ` +
-        `Monto pactado cubierto en su totalidad sin saldo pendiente.`;
+        `Pago aplicado sobre $${formatMoneyEs(montoPactadoUsd)} USD acordados (${rateSummary}). ` +
+        `Saldo cubierto en su totalidad.`;
     }
   }
 

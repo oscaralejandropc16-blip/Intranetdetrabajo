@@ -209,34 +209,24 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
   doc.setTextColor(15, 23, 42);
   doc.text(formatMontoPdf(recibo.monto, recibo.moneda), boxMontoX + 27.5, currentY + 10.3, { align: 'center' });
 
-  doc.setFontSize(6.2);
+  doc.setFontSize(6.3);
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(30, 41, 59);
+  doc.setTextColor(51, 65, 85);
   if (recibo.ajusteCambiario?.activo) {
     doc.text(
       recibo.moneda === 'VES'
-        ? `Valor Real: $ ${recibo.ajusteCambiario.montoRealUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`
-        : `Pagado Bs. ${formatMontoPdf(recibo.ajusteCambiario.montoBolivaresPagado, 'VES').replace('Bs. ', '')}`,
+        ? `Acredita: $ ${recibo.ajusteCambiario.montoRealUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD (de $ ${recibo.ajusteCambiario.montoPactadoUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
+        : `Pagado: Bs. ${formatMontoPdf(recibo.ajusteCambiario.montoBolivaresPagado, 'VES').replace('Bs. ', '')}`,
       boxMontoX + 27.5,
-      currentY + Math.min(13.8, conceptHeight - 4.2),
+      currentY + Math.min(15.2, conceptHeight - 2.2),
       { align: 'center' }
     );
-    if (recibo.ajusteCambiario.diferenciaPendienteUsd > 0) {
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(15, 23, 42);
-      doc.text(
-        `ADEUDA / SALDO: $ ${recibo.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-        boxMontoX + 27.5,
-        currentY + Math.min(17.1, conceptHeight - 1.5),
-        { align: 'center' }
-      );
-    }
   } else if (recibo.tasaBcv && recibo.moneda === 'USD') {
     const equivBs = recibo.monto * recibo.tasaBcv;
     doc.text(`Tasa BCV: ${recibo.tasaBcv.toFixed(2)} Bs./$`, boxMontoX + 27.5, currentY + 13.8, { align: 'center' });
     doc.text(`Equiv: ${formatMontoPdf(equivBs, 'VES')}`, boxMontoX + 27.5, currentY + 16.9, { align: 'center' });
   } else {
-    doc.text(`Método: ${recibo.metodoPago}`, boxMontoX + 27.5, currentY + Math.min(16.2, conceptHeight - 2.0), { align: 'center' });
+    doc.text(`Método: ${recibo.metodoPago}`, boxMontoX + 27.5, currentY + Math.min(15.8, conceptHeight - 2.0), { align: 'center' });
   }
 
   // Monto en letras y Modalidad de pago
@@ -274,9 +264,9 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
       recibo.ajusteCambiario?.activo && recibo.ajusteCambiario.diferenciaPendienteUsd > 0
     );
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.1);
+    doc.setFontSize(6.6);
     const notaLines = doc.splitTextToSize(notaTexto, contentWidth - 11.5).slice(0, 3);
-    const notaBoxH = notaLines.length >= 3 ? 13.5 : 11.0;
+    const notaBoxH = notaLines.length >= 3 ? 14.5 : (notaLines.length === 2 ? 12.2 : 9.8);
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(15, 23, 42);
     doc.setLineWidth(0.35);
@@ -285,32 +275,32 @@ export async function generarReciboClienteBlob(recibo: ReciboCliente): Promise<{
     doc.setFillColor(15, 23, 42);
     doc.rect(boxX, currentY, 1.6, notaBoxH, 'F');
 
-    doc.setFontSize(6.2);
+    doc.setFontSize(6.4);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
     doc.text(
       tieneSaldoPendiente
-        ? 'CONSTANCIA DE PAGO PARCIAL Y SALDO PENDIENTE:'
-        : 'NOTA / REFERENCIA DE PAGO:',
+        ? 'OBSERVACIÓN / SALDO PENDIENTE:'
+        : 'OBSERVACIÓN:',
       marginX + 6.5,
-      currentY + 3.5
+      currentY + 3.6
     );
 
     if (tieneSaldoPendiente && recibo.ajusteCambiario) {
       doc.setTextColor(15, 23, 42);
       doc.text(
-        `QUEDA DEBIENDO: $ ${recibo.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`,
+        `SALDO PENDIENTE: $ ${recibo.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`,
         pageWidth - marginX - 5,
-        currentY + 3.5,
+        currentY + 3.6,
         { align: 'right' }
       );
     }
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.1);
+    doc.setFontSize(6.6);
     doc.setTextColor(30, 41, 59);
-    doc.text(notaLines, marginX + 6.5, currentY + 7.0);
-    currentY += notaBoxH + 3.6;
+    doc.text(notaLines, marginX + 6.5, currentY + 7.2, { lineHeightFactor: 1.15 });
+    currentY += notaBoxH + 3.2;
   } else {
     currentY += 4.5;
   }

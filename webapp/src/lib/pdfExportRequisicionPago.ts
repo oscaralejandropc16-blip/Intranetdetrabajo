@@ -215,9 +215,9 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
   const letrasLines = doc.splitTextToSize(montoLetras, contentWidth - 38).slice(0, 2);
   const hasCanal = Boolean(req.metodoPagoSugerido || req.bancoDestino || req.referenciaPago);
 
-  doc.setFontSize(5.9);
+  doc.setFontSize(6.4);
   const notaLines = notaTexto ? doc.splitTextToSize(notaTexto, contentWidth - 11.5).slice(0, 3) : [];
-  const reqNotaBoxH = notaLines.length > 0 ? Math.max(10.0, 5.4 + notaLines.length * 2.7) : 0;
+  const reqNotaBoxH = notaLines.length > 0 ? Math.max(9.8, 5.6 + notaLines.length * 3.0) : 0;
 
   const belowBox2H =
     3.0 +
@@ -266,19 +266,10 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
   doc.setTextColor(15, 23, 42);
   doc.text(formatMontoPdf(req.monto, req.moneda), boxMontoX + 27.5, currentY + 9.0, { align: 'center' });
 
-  doc.setFontSize(5.7);
+  doc.setFontSize(6.1);
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(30, 41, 59);
-  if (req.ajusteCambiario?.activo && req.ajusteCambiario.diferenciaPendienteUsd > 0) {
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(15, 23, 42);
-    doc.text(
-      `ADEUDA / DIF.: $ ${req.ajusteCambiario.diferenciaPendienteUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-      boxMontoX + 27.5,
-      currentY + Math.min(14.2, conceptHeight - 2.2),
-      { align: 'center' }
-    );
-  } else if (req.incluirIva && req.baseImponible && req.ivaMonto) {
+  doc.setTextColor(51, 65, 85);
+  if (req.incluirIva && req.baseImponible && req.ivaMonto) {
     const unitSuffix = req.moneda === 'USD' ? '$' : 'Bs.';
     doc.text(
       `Base: ${req.baseImponible.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unitSuffix}`,
@@ -340,15 +331,15 @@ export async function generarRequisicionPagoBlob(req: RequisicionPago): Promise<
     doc.setFillColor(15, 23, 42);
     doc.rect(boxX, currentY, 1.6, reqNotaBoxH, 'F');
 
-    doc.setFontSize(6.1);
+    doc.setFontSize(6.3);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
-    doc.text('NOTA / CONSTANCIA DE CÁLCULO:', marginX + 6.5, currentY + 3.2);
+    doc.text('CONDICIÓN / OBSERVACIÓN:', marginX + 6.5, currentY + 3.4);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(5.9);
+    doc.setFontSize(6.4);
     doc.setTextColor(30, 41, 59);
-    doc.text(notaLines, marginX + 6.5, currentY + 6.2, { lineHeightFactor: 1.15 });
+    doc.text(notaLines, marginX + 6.5, currentY + 6.6, { lineHeightFactor: 1.15 });
   }
 
   // Pie formal: Firma Emisor | Recuadro Sello Oficial | Firma Autorizada / Cliente
