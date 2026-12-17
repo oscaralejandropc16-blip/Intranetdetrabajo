@@ -36,6 +36,7 @@ import { fetchMarketParallelRate, fetchOfficialBcvByDate, formatMoneyEs, parseNu
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 import AjusteTasaCambiariaCard from './AjusteTasaCambiariaCard';
 import CedulaRifInput from './CedulaRifInput';
+import ExpedienteComboboxInput from './ExpedienteComboboxInput';
 import { validateCedulaRif } from '../../lib/cedulaRif';
 
 interface ModuloRequisicionesPagoProps {
@@ -96,7 +97,6 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [expedientesList, setExpedientesList] = useState<any[]>(globalExpedientes || []);
-  const [isCustomExpediente, setIsCustomExpediente] = useState(false);
   const [loadingBcv, setLoadingBcv] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -477,7 +477,6 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
       setAjusteCambiario(undefined);
       setAjusteValidationError(null);
       setAjusteResetKey(prev => prev + 1);
-      setIsCustomExpediente(false);
 
       setAlert({
         isOpen: true,
@@ -830,47 +829,12 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Expediente / Asunto Relacionado</label>
-                    {!isCustomExpediente ? (
-                      <select
-                        value={formData.expedienteRelacionado}
-                        onChange={(e) => {
-                          if (e.target.value === '__custom__') {
-                            setIsCustomExpediente(true);
-                            setFormData(prev => ({ ...prev, expedienteRelacionado: '' }));
-                          } else {
-                            setFormData(prev => ({ ...prev, expedienteRelacionado: e.target.value }));
-                          }
-                        }}
-                        className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500"
-                      >
-                        <option value="">-- Administrativo / General --</option>
-                        {expedientesList.map((exp, idx) => {
-                          const num = exp.numeroExpediente || exp.numero || '';
-                          const tit = exp.partes || exp.titulo || exp.cliente || '';
-                          const label = num ? `${num} • ${tit}` : tit;
-                          return <option key={exp.id || idx} value={label}>{label}</option>;
-                        })}
-                        <option value="__custom__">+ Escribir asunto manual...</option>
-                      </select>
-                    ) : (
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          placeholder="Asunto o referencia manual"
-                          value={formData.expedienteRelacionado}
-                          onChange={(e) => setFormData(prev => ({ ...prev, expedienteRelacionado: e.target.value }))}
-                          className="flex-1 px-3.5 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold outline-none focus:border-blue-500"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setIsCustomExpediente(false)}
-                          className="px-3 py-2 rounded-xl bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-                        >
-                          Lista
-                        </button>
-                      </div>
-                    )}
+                    <ExpedienteComboboxInput
+                      label="Expediente / Asunto Relacionado"
+                      value={formData.expedienteRelacionado}
+                      expedientesList={expedientesList}
+                      onChange={(nextVal) => setFormData(prev => ({ ...prev, expedienteRelacionado: nextVal }))}
+                    />
                   </div>
                   <div className="sm:col-span-2 lg:col-span-3">
                     <label className="text-[11px] font-bold text-slate-700 block mb-1">

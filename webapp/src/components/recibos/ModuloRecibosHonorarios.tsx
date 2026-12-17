@@ -48,6 +48,7 @@ import { detectSocioFirmante } from '../../lib/pdfCorporateHeader';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 import AjusteTasaCambiariaCard from './AjusteTasaCambiariaCard';
 import CedulaRifInput from './CedulaRifInput';
+import ExpedienteComboboxInput from './ExpedienteComboboxInput';
 import { validateCedulaRif } from '../../lib/cedulaRif';
 import { fetchOfficialBcvByDate } from '../../lib/exchangeRates';
 
@@ -308,7 +309,6 @@ export default function ModuloRecibosHonorarios({
     }
     return [];
   });
-  const [isCustomExpediente, setIsCustomExpediente] = useState(false);
   const [loadingBcv, setLoadingBcv] = useState(false);
 
   // Filtros de búsqueda
@@ -497,28 +497,18 @@ export default function ModuloRecibosHonorarios({
     });
   }, [globalExpedientes]);
 
-  // Selección inteligente de expediente desde la lista
-  const handleSelectExpediente = (val: string) => {
-    if (val === '__custom__') {
-      setIsCustomExpediente(true);
-      setFormData(prev => ({ ...prev, expedienteRelacionado: '' }));
-      return;
-    }
-    setIsCustomExpediente(false);
+  // Selección inteligente de expediente desde el combobox buscable
+  const handleSelectExpediente = (val: string, matchedExp?: any) => {
     setFormData(prev => {
       const next = { ...prev, expedienteRelacionado: val };
-      if (val) {
-        const found = expedientesList.find(x => {
-          const num = x.numeroExpediente || x.numero || '';
-          const tit = x.partes || x.titulo || x.cliente || '';
-          const label = num ? `${num} • ${tit}` : tit;
-          return label === val || (num && val.startsWith(num));
-        });
-        if (found) {
-          if (!prev.clienteNombre && found.cliente && found.cliente !== 'Román & Delgado') {
-            next.clienteNombre = found.cliente;
-          }
-        }
+      const found = matchedExp || (val ? expedientesList.find(x => {
+        const num = x.numeroExpediente || x.numero || '';
+        const tit = x.partes || x.titulo || x.cliente || '';
+        const label = num ? `${num} • ${tit}` : tit;
+        return label === val || (num && val.startsWith(num));
+      }) : null);
+      if (found && !prev.clienteNombre && found.cliente && found.cliente !== 'Román & Delgado') {
+        next.clienteNombre = found.cliente;
       }
       return next;
     });
@@ -710,7 +700,6 @@ export default function ModuloRecibosHonorarios({
       setAjusteCambiario(undefined);
       setAjusteValidationError(null);
       setAjusteResetKey(prev => prev + 1);
-      setIsCustomExpediente(false);
 
       // 3. Mostrar alerta de éxito confirmada
       const reasignadoMsg = savedRecibo.numeroRecibo !== correlativoParaEmitir
@@ -1172,50 +1161,12 @@ export default function ModuloRecibosHonorarios({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-0.5">
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <label className="text-[11px] font-bold text-slate-700 block">
-                          Expediente o Caso Relacionado (Opcional)
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => setIsCustomExpediente(!isCustomExpediente)}
-                          className="text-[11px] font-bold text-blue-600 hover:text-blue-800 underline cursor-pointer"
-                        >
-                          {isCustomExpediente ? 'Ver lista de expedientes' : 'Escribir manualmente'}
-                        </button>
-                      </div>
-
-                      {isCustomExpediente ? (
-                        <input
-                          type="text"
-                          placeholder="Ej: RD-J-2026-004 • Divorcio 148-A"
-                          value={formData.expedienteRelacionado}
-                          onChange={(e) => setFormData(prev => ({ ...prev, expedienteRelacionado: e.target.value }))}
-                          className="w-full px-3.5 py-2.5 bg-white rounded-xl border border-blue-300 text-xs font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
-                        />
-                      ) : (
-                        <select
-                          value={formData.expedienteRelacionado}
-                          onChange={(e) => handleSelectExpediente(e.target.value)}
-                          className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer"
-                        >
-                          <option value="">-- Seleccionar de la lista ({expedientesList.length} disponibles) --</option>
-                          {expedientesList.map((exp: any, idx: number) => {
-                            const num = exp.numeroExpediente || exp.numero || `EXP-${idx + 1}`;
-                            const tit = exp.partes || exp.titulo || exp.cliente || 'Sin título';
-                            const cliente = exp.cliente ? ` (${exp.cliente})` : '';
-                            const fullVal = `${num} • ${tit}`;
-                            return (
-                              <option key={exp.id || idx} value={fullVal}>
-                                {num} - {tit.slice(0, 45)}{tit.length > 45 ? '...' : ''}{cliente}
-                              </option>
-                            );
-                          })}
-                          <option value="__custom__">Escribir otro expediente manualmente...</option>
-                        </select>
-                      )}
-                    </div>
+                    <ExpedienteComboboxInput
+                      label="Expediente o Caso Relacionado (Opcional)"
+                      value={formData.expedienteRelacionado}
+                      expedientesList={expedientesList}
+                      onChange={handleSelectExpediente}
+                    />
 
                     <div>
                       <label className="text-[11px] font-bold text-slate-700 block mb-1.5">Correo Electrónico (Opcional)</label>
