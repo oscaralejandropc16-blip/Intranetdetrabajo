@@ -1306,6 +1306,7 @@ export default function ModuloRecibosHonorarios({
                         {formData.moneda === 'USD' ? (
                           <>
                             <option value="Efectivo Divisas ($)">Efectivo Divisas ($)</option>
+                            <option value="USDT (Binance)">USDT (Binance)</option>
                             <option value="Zelle">Zelle</option>
                             <option value="Pago Móvil">Pago Móvil (Bs.)</option>
                             <option value="Transferencia Bancaria">Transferencia Bancaria</option>
@@ -1318,6 +1319,7 @@ export default function ModuloRecibosHonorarios({
                             <option value="Transferencia Bancaria">Transferencia Bancaria (Bs.)</option>
                             <option value="Efectivo Bolívares (Bs.)">Efectivo Bolívares (Bs.)</option>
                             <option value="Efectivo Divisas ($)">Efectivo Divisas ($)</option>
+                            <option value="USDT (Binance)">USDT (Binance)</option>
                             <option value="Zelle">Zelle</option>
                             <option value="Otro">Otro medio en Bs.</option>
                           </>

@@ -58,6 +58,7 @@ const METODOS_PAGO: MetodoPagoCliente[] = [
   'Efectivo Divisas ($)',
   'Efectivo Bolívares (Bs.)',
   'Zelle',
+  'USDT (Binance)',
   'Otro',
 ];
 
@@ -1042,7 +1043,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
                         <label className="text-[11px] font-bold text-slate-700 block mb-1">Banco / Cuenta</label>
                         <input
                           type="text"
-                          placeholder="Banesco / Pago Móvil / Zelle"
+                          placeholder="Banesco / Pago Móvil / Zelle / Binance"
                           value={formData.bancoDestino}
                           onChange={(e) => setFormData(prev => ({ ...prev, bancoDestino: e.target.value }))}
                           className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500"

@@ -11,6 +11,7 @@ export type MetodoPagoCliente =
   | 'Transferencia Bancaria' 
   | 'Pago Móvil' 
   | 'Zelle' 
+  | 'USDT (Binance)'
   | 'Otro';
 
 export type TipoLogoDocumento = 'empresa' | 'kant';
