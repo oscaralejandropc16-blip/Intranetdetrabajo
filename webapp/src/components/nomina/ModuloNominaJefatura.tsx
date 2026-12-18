@@ -1722,6 +1722,19 @@ Jefatura — Román & Delgado`;
     return '';
   };
 
+  // Comparación unificada entre un recibo y una persona (activa, retirada o externa)
+  const matchesReciboWorker = (
+    r: ReciboNomina,
+    targetName: string,
+    targetCedula?: string,
+    targetEmail?: string
+  ): boolean => {
+    if (isSameNominaPerson(r.empleadoNombre, targetName, undefined, targetEmail)) return true;
+    const rCed = (r.cedula || '').trim().toLowerCase();
+    const tCed = (targetCedula || '').trim().toLowerCase();
+    return Boolean(rCed && tCed && rCed === tCed);
+  };
+
   // Historial global de recibos emitidos (todas las quincenas + pagos especiales)
   const recibosHistorial = useMemo(() => {
     return recibos.filter(r => r.estado === 'pagado');
@@ -1731,15 +1744,61 @@ Jefatura — Román & Delgado`;
     return recibosHistorial.filter(r => isPagoEspecialRecibo(r)).length;
   }, [recibosHistorial]);
 
+  // Opciones del filtro de Colaborador en Historial (incluye activos, retirados y otros beneficiarios con recibos)
+  const historialWorkerOptions = useMemo(() => {
+    const entries: Array<{
+      key: string;
+      nombre: string;
+      cedula?: string;
+      email?: string;
+      count: number;
+      retirado?: boolean;
+    }> = [];
+
+    const addCandidate = (nombre: string, cedula?: string, email?: string, retirado?: boolean) => {
+      const cleanName = nombre.trim();
+      if (!cleanName) return;
+      const alreadyExists = entries.some(
+        item =>
+          isSameNominaPerson(item.nombre, cleanName, item.email, email) ||
+          Boolean(item.cedula && cedula && item.cedula.trim().toLowerCase() === cedula.trim().toLowerCase())
+      );
+      if (alreadyExists) return;
+      const count = recibosHistorial.filter(r => matchesReciboWorker(r, cleanName, cedula, email)).length;
+      if (retirado && count === 0) return;
+      entries.push({
+        key: `${cleanName}_${retirado ? 'ret' : 'act'}_${entries.length}`,
+        nombre: cleanName,
+        cedula,
+        email,
+        count,
+        retirado
+      });
+    };
+
+    plantillaPersonal.forEach(p => addCandidate(p.nombre, p.cedula, p.email, false));
+    excolaboradoresList.forEach(p => addCandidate(p.nombre, p.cedula, p.email, true));
+    recibosHistorial.forEach(r => addCandidate(r.empleadoNombre, r.cedula, undefined, false));
+
+    return entries.sort((a, b) => {
+      if (b.count !== a.count) return b.count - a.count;
+      return a.nombre.localeCompare(b.nombre, 'es');
+    });
+  }, [plantillaPersonal, excolaboradoresList, recibosHistorial]);
+
   // Historial filtrado por trabajador, búsqueda y fecha
   const filteredHistorial = useMemo(() => {
+    const allKnownWorkers = [...plantillaPersonal, ...excolaboradoresList];
+    const selectedWorker = historialWorkerFilter !== 'todos'
+      ? allKnownWorkers.find(w => isSameNominaPerson(w.nombre, historialWorkerFilter, w.email))
+      : undefined;
+
     return recibosHistorial.filter(r => {
-      // 1. Filtro por colaborador
+      // 1. Filtro por colaborador (activos, retirados o beneficiarios históricos)
       if (historialWorkerFilter !== 'todos') {
-        const cleanFilter = historialWorkerFilter.toLowerCase().trim();
-        const matchName = r.empleadoNombre.toLowerCase().trim() === cleanFilter;
-        const matchCedula = r.cedula && cleanFilter.includes(r.cedula.toLowerCase().trim());
-        if (!matchName && !matchCedula) return false;
+        if (!matchesReciboWorker(r, historialWorkerFilter, selectedWorker?.cedula, selectedWorker?.email)) {
+          return false;
+        }
       }
 
       // 2. Buscador por texto
@@ -1765,7 +1824,7 @@ Jefatura — Román & Delgado`;
 
       return true;
     });
-  }, [recibosHistorial, historialWorkerFilter, historialSearch, historialFechaDesde, historialFechaHasta]);
+  }, [recibosHistorial, historialWorkerFilter, historialSearch, historialFechaDesde, historialFechaHasta, plantillaPersonal, excolaboradoresList]);
 
   // Manejador de presets rápidos de fechas
   const handleFechaPresetChange = (preset: string) => {
@@ -2537,34 +2596,75 @@ Jefatura — Román & Delgado`;
       )}
 
       {/* 5. Historial General y Consulta de Pagos */}
-      {activeTab === 'historial' && (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-sm space-y-5">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-4">
-            <div>
-              <h3 className="text-lg sm:text-xl font-black text-slate-900 flex items-center gap-2">
-                <FileText className="w-5 h-5 text-blue-600" /> Historial de Pagos ({recibosHistorial.length})
+      {activeTab === 'historial' && (() => {
+        const hasActiveFilters = Boolean(
+          historialWorkerFilter !== 'todos' ||
+          historialSearch.trim() ||
+          historialFechaDesde ||
+          historialFechaHasta ||
+          historialFechaPreset !== 'todos'
+        );
+
+        return (
+        <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-5 shadow-sm space-y-4">
+          {/* Encabezado Compacto con Total en 1 Línea */}
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-3.5">
+            <div className="min-w-0">
+              <h3 className="text-lg font-black text-slate-900 flex items-center gap-2">
+                <FileText className="w-5 h-5 text-blue-600 shrink-0" />
+                <span>Historial de Pagos</span>
               </h3>
-              <p className="text-slate-500 text-xs mt-0.5">
-                Filtra recibos pagados, revisa referencias bancarias y descarga PDFs.
-              </p>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs mt-1">
+                <span className="font-bold text-slate-700">
+                  {statsHistorial.count} {statsHistorial.count === 1 ? 'pago' : 'pagos'}
+                  {historialWorkerFilter !== 'todos' ? ` (${historialWorkerFilter})` : ''}
+                </span>
+                <span className="text-slate-300">•</span>
+                <span className="font-black text-emerald-700">
+                  Bs. {statsHistorial.totalVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
+                </span>
+                <span className="font-bold text-blue-700 bg-blue-50 border border-blue-200/70 px-2 py-0.5 rounded-full text-[11px]">
+                  $ {statsHistorial.totalUsd.toFixed(2)}
+                </span>
+              </div>
             </div>
 
-            <button
-              onClick={fetchRecibos}
-              disabled={loading}
-              className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50 shrink-0"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Actualizar
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistorialWorkerFilter('todos');
+                    setHistorialSearch('');
+                    setHistorialFechaPreset('todos');
+                    setHistorialFechaDesde('');
+                    setHistorialFechaHasta('');
+                    setHistorialCurrentPage(1);
+                  }}
+                  className="px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl border border-rose-200 transition-colors cursor-pointer flex items-center gap-1"
+                >
+                  <X className="w-3.5 h-3.5" /> Limpiar
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={fetchRecibos}
+                disabled={loading}
+                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Actualizar
+              </button>
+            </div>
           </div>
 
-          {/* Filtros de Historial: Selector por Colaborador, Filtro por Fecha y Buscador Rápido */}
-          <div className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {/* 1. Selector por Empleado Específico */}
+          {/* Barra Simple de 3 Filtros */}
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {/* 1. Colaborador */}
               <div>
-                <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500 mb-1">
-                  Filtrar por Colaborador:
+                <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                  Colaborador
                 </label>
                 <select
                   value={historialWorkerFilter}
@@ -2574,25 +2674,19 @@ Jefatura — Román & Delgado`;
                   }}
                   className="w-full bg-slate-50 border border-slate-200 hover:border-blue-400 text-slate-800 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer"
                 >
-                  <option value="todos">Todos los Colaboradores ({recibosHistorial.length} pagos globales)</option>
-                  {plantillaPersonal.map(p => {
-                    const count = recibosHistorial.filter(r =>
-                      r.empleadoNombre.toLowerCase().trim() === p.nombre.toLowerCase().trim() ||
-                      (r.cedula && p.cedula && r.cedula.trim() === p.cedula.trim())
-                    ).length;
-                    return (
-                      <option key={p.id} value={p.nombre}>
-                        {p.nombre} ({count} recibos pagados)
-                      </option>
-                    );
-                  })}
+                  <option value="todos">Todos ({recibosHistorial.length})</option>
+                  {historialWorkerOptions.map(w => (
+                    <option key={w.key} value={w.nombre}>
+                      {w.nombre} ({w.retirado ? `Retirado • ${w.count}` : w.count})
+                    </option>
+                  ))}
                 </select>
               </div>
 
-              {/* 2. Filtro Rápido por Período / Fecha */}
+              {/* 2. Período */}
               <div>
-                <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500 mb-1">
-                  Filtrar por Fecha / Período:
+                <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                  Período
                 </label>
                 <div className="relative">
                   <select
@@ -2600,23 +2694,23 @@ Jefatura — Román & Delgado`;
                     onChange={(e) => handleFechaPresetChange(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-200 hover:border-blue-400 text-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer"
                   >
-                    <option value="todos">Todas las Fechas (Historial Completo)</option>
+                    <option value="todos">Todo el historial</option>
                     <option value="hoy">Hoy</option>
-                    <option value="esta_quincena">Esta Quincena Actual</option>
-                    <option value="este_mes">Este Mes en Curso</option>
-                    <option value="mes_anterior">Mes Anterior</option>
-                    <option value="ultimos_30">Últimos 30 Días</option>
-                    <option value="este_anio">Año en Curso</option>
-                    <option value="personalizado">Rango Personalizado (Desde / Hasta)</option>
+                    <option value="esta_quincena">Esta quincena</option>
+                    <option value="este_mes">Este mes</option>
+                    <option value="mes_anterior">Mes anterior</option>
+                    <option value="ultimos_30">Últimos 30 días</option>
+                    <option value="este_anio">Este año</option>
+                    <option value="personalizado">Elegir fechas...</option>
                   </select>
                   <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
                 </div>
               </div>
 
-              {/* 3. Buscador de Recibo o Referencia */}
+              {/* 3. Buscar */}
               <div>
-                <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500 mb-1">
-                  Buscar por Recibo, Ref. o Nombre:
+                <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                  Buscar
                 </label>
                 <div className="relative">
                   <input
@@ -2626,7 +2720,7 @@ Jefatura — Román & Delgado`;
                       setHistorialSearch(e.target.value);
                       setHistorialCurrentPage(1);
                     }}
-                    placeholder="Ej: Carmen, R-2026-..., ref: 9482..."
+                    placeholder="Nombre, Nº de recibo o ref..."
                     className="w-full bg-slate-50 border border-slate-200 hover:border-blue-400 text-slate-800 rounded-xl pl-9 pr-8 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                   />
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -2646,127 +2740,55 @@ Jefatura — Román & Delgado`;
               </div>
             </div>
 
-            {/* Fila secundaria: Fechas personalizadas Desde / Hasta */}
-            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3 bg-slate-50/70 p-3 rounded-2xl border border-slate-200/70">
-              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
-                <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-blue-600" />
-                  Rango Específico:
+            {/* Rango personalizado: solo aparece al seleccionar "Elegir fechas..." */}
+            {historialFechaPreset === 'personalizado' && (
+              <div className="flex flex-wrap items-center gap-2.5 bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
+                <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-blue-600" /> Rango:
                 </span>
-
-                <div className="grid grid-cols-1 sm:flex items-center gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-bold text-slate-500 w-12 sm:w-auto">Desde:</span>
-                    <input
-                      type="date"
-                      value={historialFechaDesde}
-                      onChange={(e) => {
-                        setHistorialFechaDesde(e.target.value);
-                        setHistorialFechaPreset('personalizado');
-                        setHistorialCurrentPage(1);
-                      }}
-                      className="flex-1 sm:flex-none bg-white border border-slate-200 hover:border-blue-400 text-slate-800 rounded-lg px-2.5 py-1.5 sm:py-1 text-xs font-semibold outline-none focus:border-blue-500 cursor-pointer"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-bold text-slate-500 w-12 sm:w-auto">Hasta:</span>
-                    <input
-                      type="date"
-                      value={historialFechaHasta}
-                      onChange={(e) => {
-                        setHistorialFechaHasta(e.target.value);
-                        setHistorialFechaPreset('personalizado');
-                        setHistorialCurrentPage(1);
-                      }}
-                      className="flex-1 sm:flex-none bg-white border border-slate-200 hover:border-blue-400 text-slate-800 rounded-lg px-2.5 py-1.5 sm:py-1 text-xs font-semibold outline-none focus:border-blue-500 cursor-pointer"
-                    />
-                  </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-500">Desde</span>
+                  <input
+                    type="date"
+                    value={historialFechaDesde}
+                    onChange={(e) => {
+                      setHistorialFechaDesde(e.target.value);
+                      setHistorialCurrentPage(1);
+                    }}
+                    className="bg-white border border-slate-200 hover:border-blue-400 text-slate-800 rounded-lg px-2.5 py-1 text-xs font-semibold outline-none focus:border-blue-500 cursor-pointer"
+                  />
                 </div>
-
-                {(historialFechaDesde || historialFechaHasta) && (
-                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 self-start sm:self-auto">
-                    Filtrando: {historialFechaDesde || 'Inicio'} → {historialFechaHasta || 'Hoy'}
-                  </span>
-                )}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-500">Hasta</span>
+                  <input
+                    type="date"
+                    value={historialFechaHasta}
+                    onChange={(e) => {
+                      setHistorialFechaHasta(e.target.value);
+                      setHistorialCurrentPage(1);
+                    }}
+                    className="bg-white border border-slate-200 hover:border-blue-400 text-slate-800 rounded-lg px-2.5 py-1 text-xs font-semibold outline-none focus:border-blue-500 cursor-pointer"
+                  />
+                </div>
               </div>
-
-              {/* Botón Limpiar Todos los Filtros si hay alguno activo */}
-              {(historialWorkerFilter !== 'todos' || historialSearch || historialFechaDesde || historialFechaHasta || historialFechaPreset !== 'todos') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHistorialWorkerFilter('todos');
-                    setHistorialSearch('');
-                    setHistorialFechaPreset('todos');
-                    setHistorialFechaDesde('');
-                    setHistorialFechaHasta('');
-                    setHistorialCurrentPage(1);
-                  }}
-                  className="px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl border border-rose-200 transition-colors cursor-pointer flex items-center gap-1"
-                >
-                  <X className="w-3.5 h-3.5" /> Limpiar Filtros
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Tarjetas de Resumen (KPIs del filtro seleccionado) */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80">
-              <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 block">
-                Comprobantes Emitidos
-              </span>
-              <div className="mt-1 flex items-baseline gap-2">
-                <span className="text-2xl font-black text-slate-900">{statsHistorial.count}</span>
-                <span className="text-xs text-slate-500 font-bold">
-                  {historialWorkerFilter !== 'todos' ? `para ${historialWorkerFilter}` : 'en total'}
-                </span>
-              </div>
-            </div>
-
-            <div className="bg-emerald-50/60 rounded-2xl p-4 border border-emerald-200/80">
-              <span className="text-[11px] font-black uppercase tracking-wider text-emerald-800 block">
-                Total Desembolsado (Bs.)
-              </span>
-              <div className="mt-1">
-                <span className="text-xl sm:text-2xl font-black text-emerald-700">
-                  Bs. {statsHistorial.totalVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
-                </span>
-              </div>
-            </div>
-
-            <div className="bg-blue-50/60 rounded-2xl p-4 border border-blue-200/80">
-              <span className="text-[11px] font-black uppercase tracking-wider text-blue-800 block">
-                Total Equivalente ($)
-              </span>
-              <div className="mt-1">
-                <span className="text-xl sm:text-2xl font-black text-blue-700">
-                  $ {statsHistorial.totalUsd.toFixed(2)}
-                </span>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Tabla de Resultados */}
           {filteredHistorial.length === 0 ? (
-            <div className="text-center py-12 bg-slate-50 rounded-2xl border border-dashed border-slate-300">
-              <Wallet className="w-12 h-12 text-slate-400 mx-auto mb-3 opacity-60" />
-              <p className="text-slate-700 font-bold text-sm">No se encontraron recibos pagados con los filtros seleccionados</p>
-              <p className="text-slate-400 text-xs mt-1">Prueba seleccionando otro colaborador o limpiando los términos de búsqueda.</p>
+            <div className="text-center py-10 bg-slate-50 rounded-2xl border border-dashed border-slate-300">
+              <Wallet className="w-10 h-10 text-slate-400 mx-auto mb-2.5 opacity-60" />
+              <p className="text-slate-700 font-bold text-sm">No hay pagos con esos filtros</p>
+              <p className="text-slate-400 text-xs mt-1">Prueba seleccionando otro colaborador o limpia los filtros.</p>
             </div>
           ) : (
             <>
-              {/* Vista Móvil de Historial General */}
-              <div className="md:hidden space-y-3">
+              {/* Vista Móvil */}
+              <div className="md:hidden space-y-2.5">
                 {paginatedHistorial.map(r => {
-                  const empItem = plantillaPersonal.find(p =>
-                    p.nombre.toLowerCase().trim() === r.empleadoNombre.toLowerCase().trim() ||
-                    (p.cedula && r.cedula && p.cedula.trim() === r.cedula.trim())
-                  );
                   const esEspecial = isPagoEspecialRecibo(r);
                   return (
-                    <div key={r.id} className="rounded-2xl border border-blue-200/80 bg-slate-50/70 p-4 space-y-3">
+                    <div key={r.id} className="rounded-2xl border border-blue-200/80 bg-slate-50/70 p-3.5 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5 mb-1">
@@ -2807,16 +2829,16 @@ Jefatura — Román & Delgado`;
                           {r.referenciaPago ? (
                             <span className="font-mono font-bold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded">Ref: {r.referenciaPago}</span>
                           ) : (
-                            <span className="text-slate-400 italic">Sin referencia</span>
+                            <span className="text-slate-400 italic">Sin ref.</span>
                           )}
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
                         <button
                           type="button"
                           onClick={() => handleDescargarPdf(r)}
-                          className="flex-1 min-h-[40px] px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer text-xs shadow-xs"
+                          className="flex-1 min-h-[38px] px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer text-xs shadow-xs"
                         >
                           <Download className="w-3.5 h-3.5" /> PDF
                         </button>
@@ -2824,8 +2846,8 @@ Jefatura — Román & Delgado`;
                           <button
                             type="button"
                             onClick={() => handleAbrirPagar(r)}
-                            className="min-h-[40px] px-3 py-2 bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-700 rounded-xl transition-all cursor-pointer text-xs font-bold inline-flex items-center gap-1"
-                            title="Corregir días, deducciones o detalles del recibo"
+                            className="min-h-[38px] px-3 py-1.5 bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-700 rounded-xl transition-all cursor-pointer text-xs font-bold inline-flex items-center gap-1"
+                            title="Corregir días o detalles del recibo"
                           >
                             <Edit3 className="w-3.5 h-3.5" /> Corregir
                           </button>
@@ -2834,8 +2856,8 @@ Jefatura — Román & Delgado`;
                           type="button"
                           onClick={() => handleEnviarEmail(r)}
                           disabled={sendingEmailId === r.id}
-                          className="min-h-[40px] px-3 py-2 bg-sky-50 border border-sky-200 hover:bg-sky-100 text-sky-700 rounded-xl transition-all cursor-pointer text-xs font-bold inline-flex items-center gap-1 disabled:opacity-60"
-                          title="Enviar PDF directamente al correo"
+                          className="min-h-[38px] px-3 py-1.5 bg-sky-50 border border-sky-200 hover:bg-sky-100 text-sky-700 rounded-xl transition-all cursor-pointer text-xs font-bold inline-flex items-center gap-1 disabled:opacity-60"
+                          title="Enviar PDF al correo"
                         >
                           {sendingEmailId === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />} Correo
                         </button>
@@ -2846,20 +2868,10 @@ Jefatura — Román & Delgado`;
                           onAttachCapture={handleAdjuntarCaptureRecibo}
                           variant="labeled"
                         />
-                        {empItem && (
-                          <button
-                            type="button"
-                            onClick={() => setExpedienteWorker(empItem)}
-                            className="min-h-[40px] p-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 rounded-xl transition-colors cursor-pointer"
-                            title="Abrir Expediente Digital / RRHH"
-                          >
-                            <FolderGit2 className="w-4 h-4" />
-                          </button>
-                        )}
                         <button
                           type="button"
                           onClick={() => handleEliminarRecibo(r)}
-                          className="min-h-[40px] p-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition-colors cursor-pointer"
+                          className="min-h-[38px] p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition-colors cursor-pointer"
                           title="Anular / Eliminar este recibo"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -2875,151 +2887,131 @@ Jefatura — Román & Delgado`;
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-[#dbeafe] text-[#1e3a8a] border-b border-blue-200 font-extrabold uppercase tracking-wider text-[10px]">
-                      <th className="py-3.5 px-4">Recibo &amp; Trabajador</th>
-                      <th className="py-3.5 px-3 whitespace-nowrap">Período &amp; Pago</th>
-                      <th className="py-3.5 px-3">Referencia / Banco</th>
-                      <th className="py-3.5 px-3 text-right whitespace-nowrap">Neto Liquidado</th>
-                      <th className="py-3.5 px-4 text-right whitespace-nowrap">Acciones</th>
+                      <th className="py-3 px-4">Trabajador / Recibo</th>
+                      <th className="py-3 px-3 whitespace-nowrap">Período</th>
+                      <th className="py-3 px-3">Referencia</th>
+                      <th className="py-3 px-3 text-right whitespace-nowrap">Monto</th>
+                      <th className="py-3 px-4 text-right whitespace-nowrap">Acciones</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {paginatedHistorial.map(r => {
-                      const empItem = plantillaPersonal.find(p =>
-                        p.nombre.toLowerCase().trim() === r.empleadoNombre.toLowerCase().trim() ||
-                        (p.cedula && r.cedula && p.cedula.trim() === r.cedula.trim())
-                      );
-                      return (
-                        <tr key={r.id} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="py-3.5 px-4 align-middle">
-                            <div className="font-extrabold text-slate-900 text-sm">{r.empleadoNombre}</div>
-                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                              <span className="font-mono font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded text-[10px]">{r.numeroRecibo}</span>
-                              <span className="text-[11px] text-slate-500 font-medium">{r.cargo}</span>
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-3 text-slate-700 whitespace-nowrap align-middle">
-                            {isPagoEspecialRecibo(r) ? (
-                              <>
-                                <span className="inline-block px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-black text-[10px] mb-0.5">
-                                  {getReciboNominaTitulo(r)}
-                                </span>
-                                <span className="text-[10px] text-slate-500 block">{getReciboPeriodoTexto(r)}</span>
-                                {r.fechaPago && <span className="text-[10px] text-emerald-700 font-semibold block">Pagado: {r.fechaPago}</span>}
-                              </>
-                            ) : (
-                              <>
-                                <span className="font-bold block">Q{r.quincena} • Mes {r.mes}/{r.anio}</span>
-                                <span className="text-[10px] text-slate-400 block">{r.periodoInicio} al {r.periodoFin}</span>
-                                {r.fechaPago && <span className="text-[10px] text-emerald-700 font-semibold block">Pagado: {r.fechaPago}</span>}
-                              </>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-3 align-middle">
-                            {r.referenciaPago ? (
-                              <span className="font-mono font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded text-[11px] inline-block">
-                                Ref: {r.referenciaPago}
+                    {paginatedHistorial.map(r => (
+                      <tr key={r.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3 px-4 align-middle">
+                          <div className="font-extrabold text-slate-900 text-sm">{r.empleadoNombre}</div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                            <span className="font-mono font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded text-[10px]">{r.numeroRecibo}</span>
+                            <span className="text-[11px] text-slate-500 font-medium">{r.cargo}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-slate-700 whitespace-nowrap align-middle">
+                          {isPagoEspecialRecibo(r) ? (
+                            <>
+                              <span className="inline-block px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-black text-[10px] mb-0.5">
+                                {getReciboNominaTitulo(r)}
                               </span>
-                            ) : (
-                              <span className="text-slate-400 italic text-[11px] block">Sin referencia</span>
+                              <span className="text-[10px] text-slate-500 block">{getReciboPeriodoTexto(r)}</span>
+                              {r.fechaPago && <span className="text-[10px] text-emerald-700 font-semibold block">Pagado: {r.fechaPago}</span>}
+                            </>
+                          ) : (
+                            <>
+                              <span className="font-bold block">Q{r.quincena} • Mes {r.mes}/{r.anio}</span>
+                              <span className="text-[10px] text-slate-400 block">{r.periodoInicio} al {r.periodoFin}</span>
+                              {r.fechaPago && <span className="text-[10px] text-emerald-700 font-semibold block">Pagado: {r.fechaPago}</span>}
+                            </>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 align-middle">
+                          {r.referenciaPago ? (
+                            <span className="font-mono font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded text-[11px] inline-block">
+                              Ref: {r.referenciaPago}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 italic text-[11px] block">Sin ref.</span>
+                          )}
+                          <span className="text-[10px] text-slate-500 block mt-0.5">{r.banco || r.tipoPago || 'Banesco'}</span>
+                        </td>
+                        <td className="py-3 px-3 text-right whitespace-nowrap align-middle">
+                          <div className="font-black text-emerald-600 text-sm">
+                            Bs. {r.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
+                          </div>
+                          <div className="text-[11px] font-bold text-slate-600">
+                            $ {r.netoPagarUsd.toFixed(2)}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap align-middle">
+                          <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                            {/* Descargar PDF oficial */}
+                            <button
+                              type="button"
+                              onClick={() => handleDescargarPdf(r)}
+                              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold inline-flex items-center gap-1 transition-all cursor-pointer text-xs shadow-xs"
+                              title="Descargar Recibo PDF"
+                            >
+                              <Download className="w-3.5 h-3.5" /> PDF
+                            </button>
+
+                            {/* Corregir / Editar Recibo Regular */}
+                            {!isPagoEspecialRecibo(r) && (
+                              <button
+                                type="button"
+                                onClick={() => handleAbrirPagar(r)}
+                                className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl font-bold inline-flex items-center gap-1 transition-all cursor-pointer text-xs"
+                                title="Corregir días o detalles del recibo"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" /> Corregir
+                              </button>
                             )}
-                            <span className="text-[10px] text-slate-500 block mt-0.5">{r.banco || r.tipoPago || 'Banesco'}</span>
-                          </td>
-                          <td className="py-3.5 px-3 text-right whitespace-nowrap align-middle">
-                            <div className="font-black text-emerald-600 text-sm">
-                              Bs. {r.netoPagarVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
-                            </div>
-                            <div className="text-[11px] font-bold text-slate-600">
-                              $ {r.netoPagarUsd.toFixed(2)}
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-4 text-right whitespace-nowrap align-middle">
-                            <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-                              {/* Descargar PDF oficial */}
-                              <button
-                                type="button"
-                                onClick={() => handleDescargarPdf(r)}
-                                className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold inline-flex items-center gap-1 transition-all cursor-pointer text-xs shadow-xs"
-                                title="Descargar Recibo Oficial en PDF (Doble Talón)"
-                              >
-                                <Download className="w-3.5 h-3.5" /> PDF
-                              </button>
 
-                              {/* Corregir / Editar Recibo Regular */}
-                              {!isPagoEspecialRecibo(r) && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleAbrirPagar(r)}
-                                  className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl font-bold inline-flex items-center gap-1 transition-all cursor-pointer text-xs"
-                                  title="Corregir días trabajados, descuentos o detalles de este recibo"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" /> Corregir
-                                </button>
-                              )}
+                            {/* Ver o adjuntar capture */}
+                            <ReciboCaptureAction
+                              recibo={r}
+                              uploadingId={uploadingCaptureId}
+                              onPreview={(payload) => setPreviewCaptureModal(payload)}
+                              onAttachCapture={handleAdjuntarCaptureRecibo}
+                              variant="compact"
+                            />
 
-                              {/* Ver o adjuntar capture */}
-                              <ReciboCaptureAction
-                                recibo={r}
-                                uploadingId={uploadingCaptureId}
-                                onPreview={(payload) => setPreviewCaptureModal(payload)}
-                                onAttachCapture={handleAdjuntarCaptureRecibo}
-                                variant="compact"
-                              />
+                            {/* Enviar PDF al Correo */}
+                            <button
+                              type="button"
+                              onClick={() => handleEnviarEmail(r)}
+                              disabled={sendingEmailId === r.id}
+                              className="p-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+                              title="Enviar PDF al correo"
+                            >
+                              {sendingEmailId === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+                            </button>
 
-                              {/* Abrir Expediente Digital del trabajador */}
-                              {empItem && (
-                                <button
-                                  type="button"
-                                  onClick={() => setExpedienteWorker(empItem)}
-                                  className="p-1.5 hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 rounded-xl transition-colors cursor-pointer"
-                                  title="Abrir Expediente Digital / RRHH de este colaborador"
-                                >
-                                  <FolderGit2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-
-                              {/* Enviar PDF al Correo */}
-                              <button
-                                type="button"
-                                onClick={() => handleEnviarEmail(r)}
-                                disabled={sendingEmailId === r.id}
-                                className="p-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-xl transition-colors cursor-pointer disabled:opacity-60"
-                                title="Enviar recibo PDF directamente al correo electrónico"
-                              >
-                                {sendingEmailId === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
-                              </button>
-
-                              {/* Anular / Eliminar recibo */}
-                              <button
-                                type="button"
-                                onClick={() => handleEliminarRecibo(r)}
-                                className="p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-xl transition-colors cursor-pointer"
-                                title="Anular / Eliminar este recibo"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                            {/* Anular / Eliminar recibo */}
+                            <button
+                              type="button"
+                              onClick={() => handleEliminarRecibo(r)}
+                              className="p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-xl transition-colors cursor-pointer"
+                              title="Anular / Eliminar recibo"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
             </>
           )}
 
-          {/* Controles de Paginación Inteligente */}
+          {/* Paginación */}
           {filteredHistorial.length > 0 && (
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-slate-100 text-xs">
-              {/* Información de Registros Mostrados */}
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-slate-100 text-xs">
               <div className="text-slate-500 font-medium flex flex-wrap items-center gap-2">
                 <span>
-                  Mostrando <strong className="text-slate-800 font-bold">{Math.min(filteredHistorial.length, (historialCurrentPage - 1) * historialPageSize + 1)}</strong> a <strong className="text-slate-800 font-bold">{Math.min(filteredHistorial.length, historialCurrentPage * historialPageSize)}</strong> de <strong className="text-slate-800 font-bold">{filteredHistorial.length}</strong> recibos pagados
+                  <strong className="text-slate-800 font-bold">{Math.min(filteredHistorial.length, (historialCurrentPage - 1) * historialPageSize + 1)}-{Math.min(filteredHistorial.length, historialCurrentPage * historialPageSize)}</strong> de <strong className="text-slate-800 font-bold">{filteredHistorial.length}</strong> pagos
                 </span>
 
-                {/* Selector de cantidad por página */}
-                <div className="flex items-center gap-1.5 ml-2 pl-3 border-l border-slate-200">
-                  <span className="text-slate-400">Por pág:</span>
+                <div className="flex items-center gap-1.5 ml-1 pl-2.5 border-l border-slate-200">
+                  <span className="text-slate-400">Ver:</span>
                   <select
                     value={historialPageSize}
                     onChange={(e) => {
@@ -3036,10 +3028,8 @@ Jefatura — Román & Delgado`;
                 </div>
               </div>
 
-              {/* Botones de Navegación de Páginas */}
               {totalHistorialPages > 1 && (
                 <div className="flex items-center gap-1.5">
-                  {/* Botón Anterior */}
                   <button
                     type="button"
                     disabled={historialCurrentPage === 1}
@@ -3049,7 +3039,6 @@ Jefatura — Román & Delgado`;
                     <ChevronLeft className="w-3.5 h-3.5" /> Anterior
                   </button>
 
-                  {/* Números de Página */}
                   <div className="flex items-center gap-1">
                     {visiblePages.map((page, idx) => {
                       if (page === '...') {
@@ -3076,7 +3065,6 @@ Jefatura — Román & Delgado`;
                     })}
                   </div>
 
-                  {/* Botón Siguiente */}
                   <button
                     type="button"
                     disabled={historialCurrentPage === totalHistorialPages}
@@ -3090,7 +3078,8 @@ Jefatura — Román & Delgado`;
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* 5.1 Directorio y Expedientes Completos de Personal (Activos y Retirados) */}
       {activeTab === 'expedientes_personal' && (() => {
