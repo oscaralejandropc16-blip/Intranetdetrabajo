@@ -104,6 +104,7 @@ export default function ModuloNominaJefatura() {
   const [viewFilter, setViewFilter] = useState<'todos' | 'pagados' | 'pendientes'>('todos');
   const [activeTab, setActiveTab] = useState<'quincena_actual' | 'pagos_especiales' | 'historial' | 'expedientes_personal'>('quincena_actual');
   const [expedienteWorker, setExpedienteWorker] = useState<PlantillaEmpleadoNomina | null>(null);
+  const [expedienteMode, setExpedienteMode] = useState<'view' | 'edit'>('view');
   const [expedienteEstadoFilter, setExpedienteEstadoFilter] = useState<'todos' | 'activos' | 'retirados'>('todos');
   const [expedienteSearch, setExpedienteSearch] = useState<string>('');
   const [deptFilter, setDeptFilter] = useState<string>('todos');
@@ -3343,24 +3344,31 @@ Jefatura — Román & Delgado`;
                       </div>
                     </div>
 
-                    {/* Botones de Acción */}
+                    {/* Botones de Acción: Consultar (solo lectura) vs Editar / Subir */}
                     <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setExpedienteWorker(emp)}
-                        className="flex-1 py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black shadow-md shadow-indigo-600/20 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95"
+                        onClick={() => {
+                          setExpedienteMode('view');
+                          setExpedienteWorker(emp);
+                        }}
+                        className="flex-1 py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black shadow-sm shadow-indigo-600/20 transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
                       >
-                        <FolderGit2 className="w-4 h-4" />
-                        <span>Expediente Completo</span>
+                        <Eye className="w-4 h-4" />
+                        <span>Consultar</span>
                       </button>
 
                       <button
                         type="button"
-                        onClick={() => handleAbrirEditarTrabajador(emp)}
-                        className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-all cursor-pointer"
-                        title="Editar Ficha Básica"
+                        onClick={() => {
+                          setExpedienteMode('edit');
+                          setExpedienteWorker(emp);
+                        }}
+                        className="px-3 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
+                        title="Editar datos y subir archivos o pagos firmados"
                       >
-                        <Edit3 className="w-4 h-4" />
+                        <Edit3 className="w-3.5 h-3.5 text-amber-700" />
+                        <span>Editar / Subir</span>
                       </button>
                     </div>
                   </div>
@@ -4905,8 +4913,9 @@ Jefatura — Román & Delgado`;
       {/* Modal de Expediente Digital del Empleado (Activos y Retirados) */}
       {expedienteWorker && (
         <ModalExpedienteEmpleado
-          key={expedienteWorker.id}
+          key={`${expedienteWorker.id}_${expedienteMode}`}
           empleado={expedienteWorker}
+          initialMode={expedienteMode}
           recibosHistoricos={recibos.filter(r =>
             r.estado === 'pagado' && (
               isSameNominaPerson(r.empleadoNombre, expedienteWorker.nombre) ||
@@ -4914,7 +4923,10 @@ Jefatura — Román & Delgado`;
             )
           )}
           onPreviewCapture={(payload) => setPreviewCaptureModal(payload)}
-          onClose={() => setExpedienteWorker(null)}
+          onClose={() => {
+            setExpedienteWorker(null);
+            setExpedienteMode('view');
+          }}
           onSaveEmpleado={async (updated) => {
             const targetRetirado = updated.estadoLaboral === 'retirado';
             const cleanFilter = (arr: PlantillaEmpleadoNomina[]) =>
