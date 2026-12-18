@@ -20,6 +20,9 @@ import {
   getReciboNominaTitulo,
   getReciboPeriodoTexto,
   isPagoEspecialRecibo,
+  isSameNominaPerson,
+  isTechnicalDeletedAccount,
+  normalizeNominaPersonKey,
   type PlantillaEmpleadoNomina,
   type ReciboNomina
 } from '../../types/nomina';
@@ -32,6 +35,7 @@ import { fetchOfficialBcvByDate } from '../../lib/exchangeRates';
 
 interface TabPagosEspecialesNominaProps {
   plantillaPersonal: PlantillaEmpleadoNomina[];
+  excolaboradores?: PlantillaEmpleadoNomina[];
   recibos: ReciboNomina[];
   tasaCambio: number;
   currentLoggedUser: string;
@@ -107,53 +111,6 @@ const BANCOS_SUGERIDOS = [
   'Otro'
 ];
 
-const IGNORE_NAME_CONNECTORS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e']);
-
-function normalizePersonKey(val?: string): string {
-  return (val || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]/g, '');
-}
-
-function extractSignificantTokens(val?: string): string[] {
-  return (val || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length >= 2 && !IGNORE_NAME_CONNECTORS.has(w));
-}
-
-function isSamePerson(aName?: string, bName?: string, aEmail?: string, bEmail?: string): boolean {
-  const emailA = (aEmail || '').toLowerCase().trim();
-  const emailB = (bEmail || '').toLowerCase().trim();
-  if (emailA && emailB && emailA === emailB) return true;
-
-  const keyA = normalizePersonKey(aName);
-  const keyB = normalizePersonKey(bName);
-  if (!keyA || !keyB) return false;
-  if (keyA === keyB) return true;
-
-  const tokensA = extractSignificantTokens(aName);
-  const tokensB = extractSignificantTokens(bName);
-  if (tokensA.length === 0 || tokensB.length === 0) return false;
-
-  const [shorter, longer] = tokensA.length <= tokensB.length ? [tokensA, tokensB] : [tokensB, tokensA];
-  if (shorter.length < 2) return false;
-
-  const longerSet = new Set(longer);
-  return shorter.every((tok) => longerSet.has(tok));
-}
-
-function isReplacedOrTechnicalAccount(delUser: DeletedSystemUser): boolean {
-  if (delUser.id === 'del_contador_legacy' || delUser.username === 'contador') return true;
-  const motivo = (delUser.motivo || '').toLowerCase();
-  return /reemplaz|duplicad|migraci|prueba|test|anterior|obsolet/.test(motivo);
-}
-
 function round2(n: number): number {
   if (!Number.isFinite(n)) return 0;
   return Math.round(n * 100) / 100;
@@ -216,6 +173,7 @@ function fileToDataUrl(file: File): Promise<string> {
 
 export default function TabPagosEspecialesNomina({
   plantillaPersonal,
+  excolaboradores = [],
   recibos,
   tasaCambio,
   currentLoggedUser,
@@ -326,23 +284,48 @@ export default function TabPagosEspecialesNomina({
     }));
 
     const matchesActiveStaff = (nombre?: string, email?: string) =>
-      activeList.some((a) => isSamePerson(nombre, a.nombre, email, a.email));
+      activeList.some((a) => isSameNominaPerson(nombre, a.nombre, email, a.email));
 
     const exMap = new Map<string, RecipientOption>();
 
     const findExistingExKey = (nombre?: string, email?: string): string | undefined => {
       for (const [k, existing] of exMap.entries()) {
-        if (isSamePerson(nombre, existing.nombre, email, existing.email)) {
+        if (isSameNominaPerson(nombre, existing.nombre, email, existing.email)) {
           return k;
         }
       }
       return undefined;
     };
 
-    // 1. Excolaboradores registrados en plantilla base pero ya egresados (ej. Carmen Luisa Delgado)
+    // 1. Excolaboradores archivados en Expedientes de Personal
+    for (const exEmp of excolaboradores) {
+      if (matchesActiveStaff(exEmp.nombre, exEmp.email)) continue;
+      const pKey = normalizeNominaPersonKey(exEmp.nombre);
+      if (!pKey) continue;
+      exMap.set(pKey, {
+        key: `ex:${exEmp.id}`,
+        group: 'ex',
+        nombre: exEmp.nombre,
+        cedula: exEmp.cedula || 'V-',
+        cargo: exEmp.cargo || 'Excolaborador',
+        departamento: exEmp.departamento || 'Legal',
+        email: exEmp.email || '',
+        telefono: exEmp.telefono || '',
+        banco: exEmp.banco || 'Venezuela',
+        tipoPago: exEmp.tipoPago || 'Pago Móvil',
+        numeroCuenta: exEmp.numeroCuenta || '',
+        sueldoBaseMensual: exEmp.sueldoMensual || 0,
+        esHonorarios: exEmp.tipoContratacion === 'Honorarios Profesionales',
+        excolaborador: true,
+        motivoEgreso: exEmp.motivoEgreso
+      });
+    }
+
+    // 2. Excolaboradores registrados en plantilla base pero ya egresados
     for (const defEmp of EMPLEADOS_NOMINA_DEFAULT) {
       if (matchesActiveStaff(defEmp.nombre, defEmp.email)) continue;
-      const pKey = normalizePersonKey(defEmp.nombre);
+      if (findExistingExKey(defEmp.nombre, defEmp.email)) continue;
+      const pKey = normalizeNominaPersonKey(defEmp.nombre);
       exMap.set(pKey, {
         key: `ex:${defEmp.id}`,
         group: 'ex',
@@ -361,13 +344,13 @@ export default function TabPagosEspecialesNomina({
       });
     }
 
-    // 2. Excolaboradores de auditoría del sistema (system_deleted_users_history), omitiendo cuentas reemplazadas o personas aún activas (ej. viejo "Luis Castillo")
+    // 3. Excolaboradores de auditoría del sistema (system_deleted_users_history), omitiendo cuentas reemplazadas o personas aún activas
     for (const delUser of deletedUsers) {
-      if (isReplacedOrTechnicalAccount(delUser)) continue;
+      if (isTechnicalDeletedAccount(delUser)) continue;
       if (matchesActiveStaff(delUser.fullName, delUser.email)) continue;
 
       const existingKey = findExistingExKey(delUser.fullName, delUser.email);
-      const pKey = existingKey || normalizePersonKey(delUser.fullName);
+      const pKey = existingKey || normalizeNominaPersonKey(delUser.fullName);
       if (!pKey) continue;
 
       const prev = exMap.get(pKey);
@@ -386,7 +369,7 @@ export default function TabPagosEspecialesNomina({
         sueldoBaseMensual: prev?.sueldoBaseMensual || 0,
         esHonorarios: prev?.esHonorarios || false,
         excolaborador: true,
-        motivoEgreso: delUser.motivo
+        motivoEgreso: prev?.motivoEgreso || delUser.motivo
       });
     }
 
@@ -394,7 +377,7 @@ export default function TabPagosEspecialesNomina({
       active: activeList.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
       ex: Array.from(exMap.values()).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
     };
-  }, [plantillaPersonal, deletedUsers]);
+  }, [plantillaPersonal, excolaboradores, deletedUsers]);
 
   const clearCategorySelection = () => {
     setCategoriaEspecial('');

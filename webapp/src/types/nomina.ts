@@ -240,19 +240,31 @@ export function buildMensajeConsultaNominaChat(params: {
 
 export interface DocumentoPersonal {
   id: string;
-  tipo: 'cedula' | 'rif' | 'residencia' | 'contrato' | 'cv' | 'titulo' | 'otro';
+  tipo:
+    | 'cedula'
+    | 'rif'
+    | 'residencia'
+    | 'contrato'
+    | 'cv'
+    | 'titulo'
+    | 'renuncia'
+    | 'finiquito'
+    | 'pago_firmado'
+    | 'otro';
   nombre: string;
   url?: string;
   base64?: string;
   formato?: string;
   tamanio?: string;
+  fechaDocumento?: string;
+  notas?: string;
   uploadedAt: string;
 }
 
 export interface NovedadPersonal {
   id: string;
   fecha: string;
-  tipo: 'aumento' | 'permiso' | 'reposo' | 'observacion' | 'felicitacion' | 'acuerdo';
+  tipo: 'aumento' | 'permiso' | 'reposo' | 'observacion' | 'felicitacion' | 'acuerdo' | 'egreso';
   titulo: string;
   descripcion: string;
   registradoPor: string;
@@ -270,6 +282,9 @@ export interface PlantillaEmpleadoNomina {
   departamento?: DepartamentoPersonal;
   tipoContratacion?: TipoContratacion;
   fechaIngreso?: string;
+  estadoLaboral?: 'activo' | 'retirado';
+  fechaEgreso?: string;
+  motivoEgreso?: string;
   sueldoMensual: number;
   banco: string;
   tipoPago: 'Transferencia' | 'Pago Móvil' | 'Efectivo' | 'Zelle' | 'Otro';
@@ -283,6 +298,53 @@ export interface PlantillaEmpleadoNomina {
   resumenPerfil?: string;
   documentos?: DocumentoPersonal[];
   novedades?: NovedadPersonal[];
+}
+
+const IGNORE_NAME_CONNECTORS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e']);
+
+export function normalizeNominaPersonKey(val?: string): string {
+  return (val || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function extractSignificantTokens(val?: string): string[] {
+  return (val || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !IGNORE_NAME_CONNECTORS.has(w));
+}
+
+export function isSameNominaPerson(aName?: string, bName?: string, aEmail?: string, bEmail?: string): boolean {
+  const emailA = (aEmail || '').toLowerCase().trim();
+  const emailB = (bEmail || '').toLowerCase().trim();
+  if (emailA && emailB && emailA === emailB) return true;
+
+  const keyA = normalizeNominaPersonKey(aName);
+  const keyB = normalizeNominaPersonKey(bName);
+  if (!keyA || !keyB) return false;
+  if (keyA === keyB) return true;
+
+  const tokensA = extractSignificantTokens(aName);
+  const tokensB = extractSignificantTokens(bName);
+  if (tokensA.length === 0 || tokensB.length === 0) return false;
+
+  const [shorter, longer] = tokensA.length <= tokensB.length ? [tokensA, tokensB] : [tokensB, tokensA];
+  if (shorter.length < 2) return false;
+
+  const longerSet = new Set(longer);
+  return shorter.every((tok) => longerSet.has(tok));
+}
+
+export function isTechnicalDeletedAccount(delUser: { id?: string; username?: string; motivo?: string }): boolean {
+  if (delUser.id === 'del_contador_legacy' || delUser.username === 'contador') return true;
+  const motivo = (delUser.motivo || '').toLowerCase();
+  return /reemplaz|duplicad|migraci|prueba|test|anterior|obsolet/.test(motivo);
 }
 
 // Plantilla oficial del Despacho Román & Delgado (Personal Empleado y Asociados)

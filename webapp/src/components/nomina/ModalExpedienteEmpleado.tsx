@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   X, User, FileText, Upload, Trash2, Eye, DollarSign,
-  Award, CheckCircle2, Save, Plus, Download, Briefcase, FileCheck, Loader2
+  Award, CheckCircle2, Save, Plus, Download, Briefcase, FileCheck, Loader2, Image as ImageIcon
 } from 'lucide-react';
 import {
   type PlantillaEmpleadoNomina,
@@ -14,6 +14,7 @@ import {
   getReciboNominaTitulo,
   getReciboPeriodoTexto
 } from '../../types/nomina';
+import { type CapturePreviewPayload } from './ReciboCaptureAction';
 import { supabaseUploadFile } from '../../lib/supabaseAdapter';
 import { prepareFileForUpload } from '../../lib/fileUploadUtils';
 import { exportarReciboNominaPDF } from '../../lib/pdfExportNomina';
@@ -24,13 +25,15 @@ interface ModalExpedienteEmpleadoProps {
   recibosHistoricos: ReciboNomina[];
   onClose: () => void;
   onSaveEmpleado: (updated: PlantillaEmpleadoNomina) => Promise<void>;
+  onPreviewCapture?: (payload: CapturePreviewPayload) => void;
 }
 
 export default function ModalExpedienteEmpleado({
   empleado,
   recibosHistoricos,
   onClose,
-  onSaveEmpleado
+  onSaveEmpleado,
+  onPreviewCapture
 }: ModalExpedienteEmpleadoProps) {
   const currentLoggedUser = localStorage.getItem('rd_user_name') || 'Jefatura';
 
@@ -41,6 +44,9 @@ export default function ModalExpedienteEmpleado({
     departamento: empleado.departamento || 'Legal',
     tipoContratacion: empleado.tipoContratacion || 'Nomina Interna',
     fechaIngreso: empleado.fechaIngreso || '',
+    estadoLaboral: empleado.estadoLaboral || 'activo',
+    fechaEgreso: empleado.fechaEgreso || '',
+    motivoEgreso: empleado.motivoEgreso || '',
     telefonoEmergencia: empleado.telefonoEmergencia || '',
     direccionHabitacion: empleado.direccionHabitacion || '',
     resumenPerfil: empleado.resumenPerfil || '',
@@ -51,6 +57,12 @@ export default function ModalExpedienteEmpleado({
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [uploadingDocTipo, setUploadingDocTipo] = useState<string | null>(null);
+
+  // Subida múltiple de pagos firmados y documentos libres
+  const [extraDocTitulo, setExtraDocTitulo] = useState('');
+  const [extraDocFecha, setExtraDocFecha] = useState('');
+  const [extraDocTipo, setExtraDocTipo] = useState<'pago_firmado' | 'otro'>('pago_firmado');
+  const [uploadingExtraDoc, setUploadingExtraDoc] = useState(false);
 
   // Formulario de nueva novedad
   const [novedadTipo, setNovedadTipo] = useState<NovedadPersonal['tipo']>('aumento');
@@ -73,7 +85,7 @@ export default function ModalExpedienteEmpleado({
     }
   };
 
-  // Subir documento al archivador digital
+  // Subir documento único en casilla fija (ingreso o egreso)
   const handleSubirDocumento = async (tipo: DocumentoPersonal['tipo'], file: File) => {
     setUploadingDocTipo(tipo);
     try {
@@ -103,9 +115,44 @@ export default function ModalExpedienteEmpleado({
     }
   };
 
-  // Eliminar documento
-  const handleEliminarDocumento = async (tipo: string) => {
-    const updatedDocs = (formData.documentos || []).filter(d => d.tipo !== tipo);
+  // Subir múltiples pagos firmados / documentos libres sin sobrescribir los anteriores
+  const handleSubirDocumentoLibre = async (file: File) => {
+    setUploadingExtraDoc(true);
+    try {
+      const prepared = await prepareFileForUpload(file);
+      const cleanName = `${empleado.id}_${extraDocTipo}_${Date.now()}`;
+      const fileUrl = await supabaseUploadFile('evidencias', prepared, 'expedientes_personal', cleanName);
+      const tituloLimpio = extraDocTitulo.trim();
+
+      const newDoc: DocumentoPersonal = {
+        id: `doc_${extraDocTipo}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        tipo: extraDocTipo,
+        nombre: tituloLimpio || prepared.name,
+        notas: tituloLimpio ? prepared.name : undefined,
+        fechaDocumento: extraDocFecha || undefined,
+        url: fileUrl,
+        formato: prepared.type || 'application/pdf',
+        tamanio: `${(prepared.size / 1024).toFixed(1)} KB`,
+        uploadedAt: new Date().toISOString()
+      };
+
+      const updatedDocs = [newDoc, ...(formData.documentos || [])];
+      const updatedProfile = { ...formData, documentos: updatedDocs };
+      setFormData(updatedProfile);
+      setExtraDocTitulo('');
+      setExtraDocFecha('');
+      await onSaveEmpleado(updatedProfile);
+    } catch (e: any) {
+      console.error('Error subiendo pago firmado / documento:', e);
+      alert(e?.message || 'Error subiendo archivo al servidor. Verifica el tamaño máximo o tu conexión.');
+    } finally {
+      setUploadingExtraDoc(false);
+    }
+  };
+
+  // Eliminar documento específico por ID (conserva todos los demás)
+  const handleEliminarDocumento = async (docId: string) => {
+    const updatedDocs = (formData.documentos || []).filter(d => d.id !== docId);
     const updatedProfile = { ...formData, documentos: updatedDocs };
     setFormData(updatedProfile);
     await onSaveEmpleado(updatedProfile);
@@ -141,7 +188,12 @@ export default function ModalExpedienteEmpleado({
     await onSaveEmpleado(updatedProfile);
   };
 
-  // Tipos de documentos estándar exigidos por RRHH
+  const egresoDocs: { tipo: DocumentoPersonal['tipo']; label: string; desc: string }[] = [
+    { tipo: 'renuncia', label: 'Carta de Renuncia / Retiro', desc: 'Carta de renuncia firmada o constancia oficial de salida' },
+    { tipo: 'finiquito', label: 'Liquidación / Finiquito Firmado', desc: 'Comprobante firmado de prestaciones sociales y cierre laboral' },
+  ];
+
+  // Tipos de documentos estándar de ingreso
   const standardDocs: { tipo: DocumentoPersonal['tipo']; label: string; desc: string }[] = [
     { tipo: 'cedula', label: 'Cédula de Identidad', desc: 'Copia legible y vigente del documento de identidad' },
     { tipo: 'rif', label: 'RIF Actualizado', desc: 'Comprobante digital del RIF emitido por el SENIAT' },
@@ -150,6 +202,11 @@ export default function ModalExpedienteEmpleado({
     { tipo: 'cv', label: 'Currículum Vitae (Hoja de Vida)', desc: 'Resumen curricular con experiencia laboral verificada' },
     { tipo: 'titulo', label: 'Títulos / Certificados', desc: 'Títulos universitarios, colegiatura o acreditaciones' },
   ];
+
+  const docsLibres = (formData.documentos || []).filter(
+    d => d.tipo === 'pago_firmado' || d.tipo === 'otro'
+  );
+  const isRetirado = formData.estadoLaboral === 'retirado';
 
   // Recibos pagados a este empleado
   const recibosEmpleado = recibosHistoricos.filter(r =>
@@ -177,11 +234,17 @@ export default function ModalExpedienteEmpleado({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-lg sm:text-xl font-extrabold text-white truncate">{empleado.nombre}</h2>
+                {isRetirado ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-400/20 text-amber-100 border border-amber-300/50">
+                    Retirado{formData.fechaEgreso ? ` • ${formData.fechaEgreso}` : ''}
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-100 border border-emerald-300/40">
+                    Activo • {formData.departamento || 'Legal'}
+                  </span>
+                )}
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/15 text-sky-100 border border-white/25">
                   {formData.tipoContratacion || 'Nomina Interna'}
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-100 border border-emerald-300/40">
-                  {formData.departamento || 'Legal'}
                 </span>
               </div>
               <p className="text-xs text-blue-100/85 font-medium mt-0.5">
@@ -231,7 +294,7 @@ export default function ModalExpedienteEmpleado({
               }`}
           >
             <FileText className="w-4 h-4 text-emerald-600" />
-            <span>Archivador Digital ({formData.documentos?.length || 0}/6)</span>
+            <span>Documentos y Pagos Firmados ({formData.documentos?.length || 0})</span>
           </button>
 
           <button
@@ -447,6 +510,68 @@ export default function ModalExpedienteEmpleado({
                 </div>
               </div>
 
+              <hr className="border-slate-100" />
+
+              {/* Sección 3: Estado Laboral (Activo o Retirado / Renuncia) */}
+              <div className="bg-slate-50/80 border border-slate-200 rounded-2xl p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                      Estado en el Despacho
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Si el colaborador renunció o egresó, márcalo como Retirado para conservar su expediente sin que salga en la nómina quincenal.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:inline-flex bg-white p-1 rounded-xl border border-slate-200 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, estadoLaboral: 'activo' })}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${!isRetirado ? 'bg-emerald-600 text-white shadow-xs font-black' : 'text-slate-600 hover:text-slate-900'}`}
+                    >
+                      Activo en Nómina
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData({
+                        ...formData,
+                        estadoLaboral: 'retirado',
+                        fechaEgreso: formData.fechaEgreso || new Date().toISOString().split('T')[0],
+                        motivoEgreso: formData.motivoEgreso || 'Renuncia voluntaria'
+                      })}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${isRetirado ? 'bg-amber-600 text-white shadow-xs font-black' : 'text-slate-600 hover:text-slate-900'}`}
+                    >
+                      Retirado / Renunció
+                    </button>
+                  </div>
+                </div>
+
+                {isRetirado && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200/80">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">Fecha de Salida / Renuncia</label>
+                      <input
+                        type="date"
+                        value={formData.fechaEgreso || ''}
+                        onChange={e => setFormData({ ...formData, fechaEgreso: e.target.value })}
+                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">Motivo de Salida</label>
+                      <input
+                        type="text"
+                        placeholder="Ej: Renuncia voluntaria, culminación de contrato..."
+                        value={formData.motivoEgreso || ''}
+                        onChange={e => setFormData({ ...formData, motivoEgreso: e.target.value })}
+                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Botón Guardar */}
               <div className="flex justify-end pt-2">
                 <button
@@ -461,105 +586,262 @@ export default function ModalExpedienteEmpleado({
             </form>
           )}
 
-          {/* TAB 2: ARCHIVADOR DIGITAL DE DOCUMENTOS */}
-          {activeTab === 'documentos' && (
+          {/* TAB 2: ARCHIVADOR DE DOCUMENTOS, RENUNCIA Y PAGOS FIRMADOS */}
+          {activeTab === 'documentos' && (() => {
+            const renderSlotCard = (item: { tipo: DocumentoPersonal['tipo']; label: string; desc: string }, accent: 'amber' | 'slate' = 'slate') => {
+              const doc = (formData.documentos || []).find(d => d.tipo === item.tipo);
+              const isUploading = uploadingDocTipo === item.tipo;
+
+              return (
+                <div
+                  key={item.tipo}
+                  className={`p-4 rounded-2xl border-2 transition-all flex flex-col justify-between ${doc
+                    ? 'bg-emerald-50/40 border-emerald-300 shadow-xs'
+                    : accent === 'amber'
+                      ? 'bg-amber-50/50 border-dashed border-amber-300 hover:border-amber-400'
+                      : 'bg-slate-50/70 border-dashed border-slate-300 hover:border-slate-400'
+                    }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <h5 className="font-extrabold text-sm text-slate-900">{item.label}</h5>
+                      {doc ? (
+                        <span className="px-2 py-0.5 bg-emerald-600 text-white text-[10px] font-black uppercase rounded-full flex items-center gap-1 shrink-0">
+                          <CheckCircle2 className="w-3 h-3" /> Cargado
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 bg-slate-200 text-slate-600 text-[10px] font-bold uppercase rounded-full shrink-0">
+                          Pendiente
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 mb-3">{item.desc}</p>
+
+                    {doc && (
+                      <div className="bg-white p-2.5 rounded-xl border border-emerald-200 mb-3 text-xs flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-800 truncate" title={doc.nombre}>
+                          {doc.nombre}
+                        </span>
+                        <span className="text-[10px] text-slate-400 shrink-0">{doc.tamanio || 'PDF'}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-2 border-t border-slate-200/60">
+                    {doc ? (
+                      <>
+                        <a
+                          href={doc.url || doc.base64}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex-1 py-1.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Ver Documento
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleEliminarDocumento(doc.id)}
+                          className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors cursor-pointer"
+                          title="Eliminar documento del expediente"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    ) : (
+                      <label className={`flex-1 py-2 px-3 bg-white hover:bg-slate-100 text-blue-600 border border-blue-200 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-all ${isUploading ? 'opacity-50 pointer-events-none' : ''}`}>
+                        {isUploading ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Subiendo...
+                          </>
+                        ) : (
+                          <>
+                            <Upload className="w-3.5 h-3.5" /> Subir archivo
+                          </>
+                        )}
+                        <input
+                          type="file"
+                          accept=".pdf,image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={e => {
+                            if (e.target.files && e.target.files[0]) {
+                              handleSubirDocumento(item.tipo, e.target.files[0]);
+                            }
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                </div>
+              );
+            };
+
+            return (
             <div className="space-y-6">
               <div className="bg-blue-50/70 border border-blue-200/80 rounded-2xl p-4 flex items-start gap-3">
                 <FileCheck className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
                 <div className="text-xs text-blue-900">
-                  <strong className="block font-bold mb-0.5">Expediente Legal & Contractual del Personal:</strong>
-                  Carga los documentos obligatorios de {empleado.nombre} en formato PDF o Imagen. Quedarán archivados en la nube con acceso permanente para Jefatura.
+                  <strong className="block font-bold mb-0.5">Carpeta Digital Completa de {empleado.nombre}:</strong>
+                  Guarda en PDF o imagen todos sus recibos y pagos firmados, carta de renuncia, liquidación, contrato y documentos personales.
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {standardDocs.map(item => {
-                  const doc = (formData.documentos || []).find(d => d.tipo === item.tipo);
-                  const isUploading = uploadingDocTipo === item.tipo;
+              {/* A. PAGOS FIRMADOS Y DOCUMENTOS ADICIONALES (SUBIDA ILIMITADA) */}
+              <div className="bg-indigo-50/45 border border-indigo-200/80 rounded-2xl p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-black uppercase tracking-wider text-indigo-950">
+                      Pagos Firmados y Documentos Adicionales ({docsLibres.length})
+                    </h4>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      Sube tantos recibos firmados, liquidaciones o constancias como necesites sin borrar los anteriores.
+                    </p>
+                  </div>
+                </div>
 
-                  return (
-                    <div
-                      key={item.tipo}
-                      className={`p-4 rounded-2xl border-2 transition-all flex flex-col justify-between ${doc
-                        ? 'bg-emerald-50/40 border-emerald-300 shadow-xs'
-                        : 'bg-slate-50/70 border-dashed border-slate-300 hover:border-slate-400'
+                {/* Atajos rápidos para nombrar el archivo */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase text-slate-500 mr-1">Etiqueta rápida:</span>
+                  {[
+                    { label: 'Recibo de Pago Firmado', tipo: 'pago_firmado' as const },
+                    { label: 'Utilidades / Bono Firmado', tipo: 'pago_firmado' as const },
+                    { label: 'Liquidación Firmada', tipo: 'pago_firmado' as const },
+                    { label: 'Amonestación / Constancia', tipo: 'otro' as const }
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setExtraDocTipo(preset.tipo);
+                        setExtraDocTitulo(preset.label);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${extraDocTitulo === preset.label
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50'
                         }`}
                     >
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <h5 className="font-extrabold text-sm text-slate-900">{item.label}</h5>
-                          {doc ? (
-                            <span className="px-2 py-0.5 bg-emerald-600 text-white text-[10px] font-black uppercase rounded-full flex items-center gap-1">
-                              <CheckCircle2 className="w-3 h-3" /> Cargado
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 bg-slate-200 text-slate-600 text-[10px] font-bold uppercase rounded-full">
-                              Pendiente
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-500 mb-3">{item.desc}</p>
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
 
-                        {doc && (
-                          <div className="bg-white p-2.5 rounded-xl border border-emerald-200 mb-3 text-xs flex items-center justify-between gap-2">
-                            <span className="font-bold text-slate-800 truncate" title={doc.nombre}>
-                              {doc.nombre}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                  <div className="sm:col-span-6">
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Nombre / Descripción del pago o documento</label>
+                    <input
+                      type="text"
+                      placeholder="Ej: Recibo Firmado 1ra Qna Dic / Utilidades..."
+                      value={extraDocTitulo}
+                      onChange={e => setExtraDocTitulo(e.target.value)}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Fecha (opcional)</label>
+                    <input
+                      type="date"
+                      value={extraDocFecha}
+                      onChange={e => setExtraDocFecha(e.target.value)}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className={`w-full py-2 px-3 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all ${uploadingExtraDoc ? 'opacity-60 pointer-events-none' : ''}`}>
+                      {uploadingExtraDoc ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Subiendo...
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-3.5 h-3.5" /> + Subir PDF / Foto
+                        </>
+                      )}
+                      <input
+                        type="file"
+                        accept=".pdf,image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={e => {
+                          if (e.target.files && e.target.files[0]) {
+                            void handleSubirDocumentoLibre(e.target.files[0]);
+                          }
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {docsLibres.length === 0 ? (
+                  <div className="text-center py-4 bg-white/80 rounded-xl border border-dashed border-slate-300 text-[11px] text-slate-500">
+                    Aún no hay pagos firmados ni soportes adicionales cargados para {empleado.nombre}.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {docsLibres.map((doc) => (
+                      <div key={doc.id} className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${doc.tipo === 'pago_firmado'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-slate-100 text-slate-700'
+                              }`}>
+                              {doc.tipo === 'pago_firmado' ? 'Pago Firmado' : 'Documento'}
                             </span>
-                            <span className="text-[10px] text-slate-400 shrink-0">{doc.tamanio || 'PDF'}</span>
+                            <span className="font-extrabold text-slate-900 truncate">{doc.nombre}</span>
                           </div>
-                        )}
-                      </div>
+                          <div className="text-[10px] text-slate-500 flex flex-wrap items-center gap-2">
+                            <span>{doc.fechaDocumento ? `Fecha: ${doc.fechaDocumento}` : `Subido: ${new Date(doc.uploadedAt).toLocaleDateString('es-VE')}`}</span>
+                            {doc.notas && <span>• Archivo: {doc.notas}</span>}
+                            {doc.tamanio && <span>• {doc.tamanio}</span>}
+                          </div>
+                        </div>
 
-                      <div className="flex items-center gap-2 pt-2 border-t border-slate-200/60">
-                        {doc ? (
-                          <>
-                            <a
-                              href={doc.url || doc.base64}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="flex-1 py-1.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                            >
-                              <Eye className="w-3.5 h-3.5" /> Ver Documento
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() => handleEliminarDocumento(item.tipo)}
-                              className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors cursor-pointer"
-                              title="Eliminar documento del expediente"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        ) : (
-                          <label className={`flex-1 py-2 px-3 bg-white hover:bg-slate-100 text-blue-600 border border-blue-200 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-all ${isUploading ? 'opacity-50 pointer-events-none' : ''}`}>
-                            {isUploading ? (
-                              <>
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Subiendo...
-                              </>
-                            ) : (
-                              <>
-                                <Upload className="w-3.5 h-3.5" /> Cargar {item.label}
-                              </>
-                            )}
-                            <input
-                              type="file"
-                              accept=".pdf,image/png,image/jpeg,image/webp"
-                              className="hidden"
-                              onChange={e => {
-                                if (e.target.files && e.target.files[0]) {
-                                  handleSubirDocumento(item.tipo, e.target.files[0]);
-                                }
-                              }}
-                            />
-                          </label>
-                        )}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <a
+                            href={doc.url || doc.base64}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded-lg inline-flex items-center gap-1 transition-colors"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> Ver
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleEliminarDocumento(doc.id)}
+                            className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors cursor-pointer"
+                            title="Eliminar archivo"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* B. DOCUMENTOS DE SALIDA / RENUNCIA */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-500">
+                  Documentos de Salida / Egreso
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {egresoDocs.map(item => renderSlotCard(item, 'amber'))}
+                </div>
+              </div>
+
+              {/* C. DOCUMENTOS BÁSICOS DE INGRESO */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-500">
+                  Documentos de Ingreso y Contratación
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {standardDocs.map(item => renderSlotCard(item, 'slate'))}
+                </div>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* TAB 3: LIBRO DE NOVEDADES DEL TRABAJADOR */}
           {activeTab === 'novedades' && (
@@ -585,6 +867,7 @@ export default function ModalExpedienteEmpleado({
                         <option value="felicitacion">Felicitación / Reconocimiento</option>
                         <option value="acuerdo">Acuerdo Especial / Bono</option>
                         <option value="observacion">Observación / Llamado de Atención</option>
+                        <option value="egreso">Renuncia / Retiro / Egreso</option>
                       </select>
                     </div>
 
@@ -644,6 +927,7 @@ export default function ModalExpedienteEmpleado({
                             <div className="flex items-center gap-2">
                               <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${nov.tipo === 'aumento' ? 'bg-emerald-100 text-emerald-800' :
                                 nov.tipo === 'felicitacion' ? 'bg-purple-100 text-purple-800' :
+                                  nov.tipo === 'egreso' ? 'bg-amber-100 text-amber-800' :
                                   nov.tipo === 'reposo' || nov.tipo === 'permiso' ? 'bg-blue-100 text-blue-800' :
                                     'bg-slate-100 text-slate-800'
                                 }`}>
@@ -695,6 +979,19 @@ export default function ModalExpedienteEmpleado({
                 </span>
               </div>
 
+              <div className="bg-indigo-50/60 border border-indigo-200/80 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-950">
+                <span>
+                  ¿Tienes copias físicas o escaneadas <strong>firmadas por {empleado.nombre}</strong>? Súbelas en <strong>Documentos y Pagos Firmados</strong>.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('documentos')}
+                  className="px-2.5 py-1 bg-white hover:bg-indigo-100 border border-indigo-200 rounded-lg text-[11px] font-black text-indigo-700 cursor-pointer shrink-0"
+                >
+                  Ir a Pagos Firmados
+                </button>
+              </div>
+
               {recibosEmpleado.length === 0 ? (
                 <div className="text-center py-10 bg-slate-50 rounded-2xl border border-slate-200/60 text-slate-400 text-xs italic">
                   Aún no se han emitido pagos registrados para este empleado.
@@ -728,13 +1025,28 @@ export default function ModalExpedienteEmpleado({
 
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 pt-1 border-t border-slate-200/70">
                           <span>{r.fechaPago || 'Sin fecha'} {r.referenciaPago ? `• Ref: ${r.referenciaPago}` : ''}</span>
-                          <button
-                            type="button"
-                            onClick={() => exportarReciboNominaPDF(r)}
-                            className="min-h-[36px] px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 text-[11px]"
-                          >
-                            <Download className="w-3.5 h-3.5" /> Descargar PDF
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            {(r.comprobanteUrl || r.comprobanteBase64) && onPreviewCapture && (
+                              <button
+                                type="button"
+                                onClick={() => onPreviewCapture({
+                                  url: r.comprobanteUrl || r.comprobanteBase64 || '',
+                                  title: `Comprobante • ${r.empleadoNombre} (${r.numeroRecibo})`,
+                                  recibo: r
+                                })}
+                                className="min-h-[36px] px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 text-[11px]"
+                              >
+                                <ImageIcon className="w-3.5 h-3.5" /> Capture
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => exportarReciboNominaPDF(r)}
+                              className="min-h-[36px] px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 text-[11px]"
+                            >
+                              <Download className="w-3.5 h-3.5" /> Descargar PDF
+                            </button>
+                          </div>
                         </div>
                       </div>
                     ))}
@@ -775,14 +1087,30 @@ export default function ModalExpedienteEmpleado({
                               {r.referenciaPago || '—'}
                             </td>
                             <td className="py-3 px-4 text-center">
-                              <button
-                                type="button"
-                                onClick={() => exportarReciboNominaPDF(r)}
-                                className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 text-[11px]"
-                                title="Descargar PDF oficial con sello"
-                              >
-                                <Download className="w-3.5 h-3.5" /> PDF
-                              </button>
+                              <div className="inline-flex items-center gap-1.5">
+                                {(r.comprobanteUrl || r.comprobanteBase64) && onPreviewCapture && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onPreviewCapture({
+                                      url: r.comprobanteUrl || r.comprobanteBase64 || '',
+                                      title: `Comprobante • ${r.empleadoNombre} (${r.numeroRecibo})`,
+                                      recibo: r
+                                    })}
+                                    className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 text-[11px]"
+                                    title="Ver capture del pago"
+                                  >
+                                    <ImageIcon className="w-3.5 h-3.5" /> Capture
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => exportarReciboNominaPDF(r)}
+                                  className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 text-[11px]"
+                                  title="Descargar PDF oficial con sello"
+                                >
+                                  <Download className="w-3.5 h-3.5" /> PDF
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))}

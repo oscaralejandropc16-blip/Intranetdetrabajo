@@ -3264,6 +3264,97 @@ export async function supabaseSavePlantillaNomina(plantilla: PlantillaEmpleadoNo
   }
 }
 
+export async function supabaseGetExcolaboradoresNomina(): Promise<PlantillaEmpleadoNomina[]> {
+  const cached = getCachedValue<PlantillaEmpleadoNomina[]>('nomina_excolaboradores:all', 60000);
+  if (cached) return cached;
+
+  return runDeduplicated('nomina_excolaboradores:all', async () => {
+    try {
+      const { data, error } = await supabase
+        .from('investigaciones_kant')
+        .select('contenido')
+        .eq('categoria', 'nomina_excolaboradores')
+        .order('created_at', { ascending: false })
+        .limit(1);
+
+      if (!error && data && data.length > 0 && data[0].contenido) {
+        const parsed = typeof data[0].contenido === 'string' ? JSON.parse(data[0].contenido) : data[0].contenido;
+        if (Array.isArray(parsed)) {
+          const cleaned = parsed
+            .filter((w: any) => !(w?.nombre || '').toLowerCase().includes('juan prueba'))
+            .map((w: any) => ({ ...w, estadoLaboral: 'retirado' as const }));
+          try {
+            localStorage.setItem('rd_nomina_excolaboradores', JSON.stringify(cleaned));
+          } catch { }
+          return setCachedValue('nomina_excolaboradores:all', cleaned);
+        }
+      }
+    } catch { }
+
+    try {
+      const rawLocal = localStorage.getItem('rd_nomina_excolaboradores');
+      if (rawLocal) {
+        const parsed = JSON.parse(rawLocal);
+        if (Array.isArray(parsed)) {
+          const cleaned = parsed
+            .filter((w: any) => !(w?.nombre || '').toLowerCase().includes('juan prueba'))
+            .map((w: any) => ({ ...w, estadoLaboral: 'retirado' as const }));
+          return setCachedValue('nomina_excolaboradores:all', cleaned);
+        }
+      }
+    } catch { }
+
+    return [];
+  });
+}
+
+export async function supabaseSaveExcolaboradoresNomina(excolaboradores: PlantillaEmpleadoNomina[]): Promise<boolean> {
+  const seen = new Set<string>();
+  const cleanList: PlantillaEmpleadoNomina[] = [];
+  for (const w of excolaboradores) {
+    const k = (w.nombre || '').toLowerCase().trim();
+    if (k && !k.includes('juan prueba') && !seen.has(k)) {
+      seen.add(k);
+      cleanList.push({ ...w, estadoLaboral: 'retirado' });
+    }
+  }
+
+  try {
+    localStorage.setItem('rd_nomina_excolaboradores', JSON.stringify(cleanList));
+  } catch { }
+  setCachedValue('nomina_excolaboradores:all', cleanList);
+
+  try {
+    const { data: existing } = await supabase
+      .from('investigaciones_kant')
+      .select('id')
+      .eq('categoria', 'nomina_excolaboradores')
+      .limit(1);
+
+    if (existing && existing.length > 0) {
+      await supabase
+        .from('investigaciones_kant')
+        .update({
+          contenido: JSON.stringify(cleanList),
+          created_at: new Date().toISOString()
+        })
+        .eq('id', existing[0].id);
+    } else {
+      await supabase.from('investigaciones_kant').insert({
+        titulo: 'EXPEDIENTES_EXCOLABORADORES_NOMINA',
+        categoria: 'nomina_excolaboradores',
+        autor: 'Jefatura',
+        contenido: JSON.stringify(cleanList),
+        tags: ['expedientes', 'excolaboradores', 'rrhh', 'retirados']
+      });
+    }
+    return true;
+  } catch {
+    console.warn('Nota: expedientes de excolaboradores guardados en local.');
+    return true;
+  }
+}
+
 export async function supabaseLimpiarTodosRecibosNomina(): Promise<{ success: boolean }> {
   invalidateMemCache('recibos_nomina:');
   try {

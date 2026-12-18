@@ -21,6 +21,8 @@ import {
   ID_CONCEPTO_INASISTENCIA,
   ID_CONCEPTO_DIAS_EXTRA,
   isPagoEspecialRecibo,
+  isSameNominaPerson,
+  isTechnicalDeletedAccount,
   getReciboNominaTitulo,
   getReciboPeriodoTexto,
   getResumenDiasNomina,
@@ -34,7 +36,10 @@ import {
   supabaseSaveReciboNomina,
   supabaseEliminarReciboNomina,
   supabaseGetPlantillaNomina,
-  supabaseSavePlantillaNomina
+  supabaseSavePlantillaNomina,
+  supabaseGetExcolaboradoresNomina,
+  supabaseSaveExcolaboradoresNomina,
+  supabaseGetDeletedUsers
 } from '../../lib/supabaseAdapter';
 import { exportarReciboNominaPDF, generarReciboNominaBlob } from '../../lib/pdfExportNomina';
 import { fetchOfficialBcvByDate } from '../../lib/exchangeRates';
@@ -99,6 +104,8 @@ export default function ModuloNominaJefatura() {
   const [viewFilter, setViewFilter] = useState<'todos' | 'pagados' | 'pendientes'>('todos');
   const [activeTab, setActiveTab] = useState<'quincena_actual' | 'pagos_especiales' | 'historial' | 'expedientes_personal'>('quincena_actual');
   const [expedienteWorker, setExpedienteWorker] = useState<PlantillaEmpleadoNomina | null>(null);
+  const [expedienteEstadoFilter, setExpedienteEstadoFilter] = useState<'todos' | 'activos' | 'retirados'>('todos');
+  const [expedienteSearch, setExpedienteSearch] = useState<string>('');
   const [deptFilter, setDeptFilter] = useState<string>('todos');
   const [historialWorkerFilter, setHistorialWorkerFilter] = useState<string>('todos');
   const [historialSearch, setHistorialSearch] = useState<string>('');
@@ -112,8 +119,9 @@ export default function ModuloNominaJefatura() {
   const [historialCurrentPage, setHistorialCurrentPage] = useState<number>(1);
   const [historialPageSize, setHistorialPageSize] = useState<number>(10);
 
-  // Plantilla dinámica de trabajadores activos
+  // Plantilla dinámica de trabajadores activos y archivo de excolaboradores / retirados
   const [plantillaPersonal, setPlantillaPersonal] = useState<PlantillaEmpleadoNomina[]>([]);
+  const [excolaboradoresList, setExcolaboradoresList] = useState<PlantillaEmpleadoNomina[]>([]);
 
   // Modal de Agregar / Editar Trabajador en la Plantilla
   const [workerModalOpen, setWorkerModalOpen] = useState<boolean>(false);
@@ -130,6 +138,9 @@ export default function ModuloNominaJefatura() {
     frecuenciaPago: 'quincenal' | 'mensual_ultimo';
     telefono: string;
     email: string;
+    estadoLaboral: 'activo' | 'retirado';
+    fechaEgreso: string;
+    motivoEgreso: string;
   }>({
     nombre: '',
     cedula: 'V-',
@@ -141,7 +152,10 @@ export default function ModuloNominaJefatura() {
     tipoCuenta: 'Corriente',
     frecuenciaPago: 'quincenal',
     telefono: '',
-    email: ''
+    email: '',
+    estadoLaboral: 'activo',
+    fechaEgreso: '',
+    motivoEgreso: ''
   });
 
   const todayIso = getVenezuelaTodayIso();
@@ -311,15 +325,68 @@ export default function ModuloNominaJefatura() {
 
   const fetchPlantilla = async () => {
     try {
-      const list = await supabaseGetPlantillaNomina();
-      const cleanList = (list || []).filter(p => !isJefeSocio(p));
-      const finalList = cleanList.length > 0 ? cleanList : EMPLEADOS_NOMINA_DEFAULT;
+      const [list, storedEx, deletedUsers] = await Promise.all([
+        supabaseGetPlantillaNomina(),
+        supabaseGetExcolaboradoresNomina(),
+        supabaseGetDeletedUsers().catch(() => [])
+      ]);
+
+      const cleanList = (list || [])
+        .filter(p => !isJefeSocio(p))
+        .map(p => ({ ...p, estadoLaboral: 'activo' as const }));
+      const finalList = cleanList.length > 0 ? cleanList : EMPLEADOS_NOMINA_DEFAULT.map(p => ({ ...p, estadoLaboral: 'activo' as const }));
       setPlantillaPersonal(finalList);
       if (list && cleanList.length !== list.length) {
         await supabaseSavePlantillaNomina(finalList);
       }
+
+      const isActivePerson = (name?: string, email?: string) =>
+        finalList.some(a => isSameNominaPerson(name, a.nombre, email, a.email));
+
+      const mergedEx: PlantillaEmpleadoNomina[] = (storedEx || [])
+        .filter(ex => !isJefeSocio(ex) && !isActivePerson(ex.nombre, ex.email))
+        .map(ex => ({ ...ex, estadoLaboral: 'retirado' as const }));
+      let exMutated = mergedEx.length !== (storedEx || []).length;
+
+      // Sembrar automáticamente excolaboradores reales egresados (ej. Carmen Luisa Delgado) si aún no tienen ficha en Retirados
+      for (const defEmp of EMPLEADOS_NOMINA_DEFAULT) {
+        if (isJefeSocio(defEmp) || isActivePerson(defEmp.nombre, defEmp.email)) continue;
+        if (mergedEx.some(e => isSameNominaPerson(defEmp.nombre, e.nombre, defEmp.email, e.email))) continue;
+        mergedEx.push({
+          ...defEmp,
+          estadoLaboral: 'retirado',
+          motivoEgreso: 'Renuncia'
+        });
+        exMutated = true;
+      }
+
+      for (const delUser of deletedUsers || []) {
+        if (isTechnicalDeletedAccount(delUser)) continue;
+        if (isActivePerson(delUser.fullName, delUser.email)) continue;
+        if (mergedEx.some(e => isSameNominaPerson(delUser.fullName, e.nombre, delUser.email, e.email))) continue;
+        mergedEx.push({
+          id: `ex_${delUser.id}`,
+          nombre: delUser.fullName,
+          cedula: 'V-',
+          cargo: 'Excolaborador',
+          departamento: delUser.department || 'Legal',
+          sueldoMensual: 0,
+          banco: 'Banesco',
+          tipoPago: 'Pago Móvil',
+          email: delUser.email || '',
+          estadoLaboral: 'retirado',
+          fechaEgreso: delUser.deletedAt ? delUser.deletedAt.slice(0, 10) : undefined,
+          motivoEgreso: delUser.motivo || 'Retiro del despacho'
+        });
+        exMutated = true;
+      }
+
+      setExcolaboradoresList(mergedEx);
+      if (exMutated && mergedEx.length > 0) {
+        void supabaseSaveExcolaboradoresNomina(mergedEx);
+      }
     } catch (err) {
-      setPlantillaPersonal(EMPLEADOS_NOMINA_DEFAULT);
+      setPlantillaPersonal(EMPLEADOS_NOMINA_DEFAULT.map(p => ({ ...p, estadoLaboral: 'activo' as const })));
     }
   };
 
@@ -1399,20 +1466,23 @@ Jefatura — Román & Delgado`;
   };
 
   // Abrir modal para agregar trabajador
-  const handleAbrirAgregarTrabajador = () => {
+  const handleAbrirAgregarTrabajador = (defaultEstado: 'activo' | 'retirado' = 'activo') => {
     setEditingWorker(null);
     setWorkerForm({
       nombre: '',
       cedula: 'V-',
       cargo: '',
-      sueldoMensual: 200,
+      sueldoMensual: defaultEstado === 'retirado' ? 0 : 200,
       banco: 'Banesco',
       tipoPago: 'Pago Móvil',
       numeroCuenta: '',
       tipoCuenta: 'Corriente',
       frecuenciaPago: 'quincenal',
       telefono: '',
-      email: ''
+      email: '',
+      estadoLaboral: defaultEstado,
+      fechaEgreso: defaultEstado === 'retirado' ? todayIso : '',
+      motivoEgreso: defaultEstado === 'retirado' ? 'Renuncia voluntaria' : ''
     });
     setWorkerModalOpen(true);
   };
@@ -1431,12 +1501,15 @@ Jefatura — Román & Delgado`;
       tipoCuenta: emp.tipoCuenta || 'Corriente',
       frecuenciaPago: emp.frecuenciaPago || 'quincenal',
       telefono: emp.telefono || '',
-      email: emp.email || ''
+      email: emp.email || '',
+      estadoLaboral: emp.estadoLaboral || 'activo',
+      fechaEgreso: emp.fechaEgreso || '',
+      motivoEgreso: emp.motivoEgreso || ''
     });
     setWorkerModalOpen(true);
   };
 
-  // Guardar nuevo o editar trabajador en plantilla (permanente e independiente de los recibos)
+  // Guardar nuevo o editar trabajador (soporta activos en nómina y excolaboradores retirados)
   const handleGuardarTrabajador = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanNombre = workerForm.nombre.trim();
@@ -1452,102 +1525,164 @@ Jefatura — Román & Delgado`;
       return;
     }
 
-    let updatedList: PlantillaEmpleadoNomina[];
-    if (editingWorker) {
-      updatedList = plantillaPersonal.map(w => w.id === editingWorker.id ? {
-        ...w,
-        nombre: cleanNombre,
-        cedula: cleanCedula,
-        cargo: workerForm.cargo.trim() || 'Personal',
-        sueldoMensual: Number(workerForm.sueldoMensual) || 0,
-        banco: workerForm.banco,
-        tipoPago: workerForm.tipoPago,
-        numeroCuenta: workerForm.numeroCuenta.trim(),
-        tipoCuenta: workerForm.tipoCuenta,
-        frecuenciaPago: workerForm.frecuenciaPago || 'quincenal',
-        telefono: workerForm.telefono.trim(),
-        email: workerForm.email.trim()
-      } : w);
-    } else {
-      // Verificar si ya existe un empleado con el mismo nombre para evitar duplicados accidentales
-      const exists = plantillaPersonal.find(w => w.nombre.toLowerCase().trim() === cleanNombre.toLowerCase());
-      if (exists) {
+    const dedupeByName = (arr: PlantillaEmpleadoNomina[]) => {
+      const seen = new Set<string>();
+      const res: PlantillaEmpleadoNomina[] = [];
+      for (const w of arr) {
+        const k = w.nombre.toLowerCase().trim();
+        if (k && !seen.has(k)) {
+          seen.add(k);
+          res.push(w);
+        }
+      }
+      return res;
+    };
+
+    const targetRetirado = workerForm.estadoLaboral === 'retirado';
+    const baseData: PlantillaEmpleadoNomina = editingWorker
+      ? {
+          ...editingWorker,
+          nombre: cleanNombre,
+          cedula: cleanCedula,
+          cargo: workerForm.cargo.trim() || 'Personal',
+          sueldoMensual: Number(workerForm.sueldoMensual) || 0,
+          banco: workerForm.banco,
+          tipoPago: workerForm.tipoPago,
+          numeroCuenta: workerForm.numeroCuenta.trim(),
+          tipoCuenta: workerForm.tipoCuenta,
+          frecuenciaPago: workerForm.frecuenciaPago || 'quincenal',
+          telefono: workerForm.telefono.trim(),
+          email: workerForm.email.trim(),
+          estadoLaboral: targetRetirado ? 'retirado' : 'activo',
+          fechaEgreso: targetRetirado ? (workerForm.fechaEgreso || todayIso) : undefined,
+          motivoEgreso: targetRetirado ? (workerForm.motivoEgreso.trim() || 'Retiro / Renuncia') : undefined
+        }
+      : {
+          id: `${targetRetirado ? 'ex' : 'emp'}_${Date.now()}`,
+          nombre: cleanNombre,
+          cedula: cleanCedula,
+          cargo: workerForm.cargo.trim() || 'Personal',
+          sueldoMensual: Number(workerForm.sueldoMensual) || 0,
+          banco: workerForm.banco,
+          tipoPago: workerForm.tipoPago,
+          numeroCuenta: workerForm.numeroCuenta.trim(),
+          tipoCuenta: workerForm.tipoCuenta,
+          frecuenciaPago: workerForm.frecuenciaPago || 'quincenal',
+          telefono: workerForm.telefono.trim(),
+          email: workerForm.email.trim(),
+          estadoLaboral: targetRetirado ? 'retirado' : 'activo',
+          fechaEgreso: targetRetirado ? (workerForm.fechaEgreso || todayIso) : undefined,
+          motivoEgreso: targetRetirado ? (workerForm.motivoEgreso.trim() || 'Retiro / Renuncia') : undefined
+        };
+
+    if (!editingWorker) {
+      const existsInPool = [...plantillaPersonal, ...excolaboradoresList].find(
+        w => isSameNominaPerson(w.nombre, cleanNombre)
+      );
+      if (existsInPool) {
         setSystemAlert({
           isOpen: true,
           type: 'warning',
-          title: 'Trabajador ya Registrado',
-          message: `Ya existe un trabajador registrado con el nombre "${cleanNombre}". Si deseas actualizar sus datos o sueldo, utiliza el botón de editar.`
+          title: 'Expediente ya Existente',
+          message: `Ya existe un registro para "${cleanNombre}". Abre su tarjeta en Expedientes o usa Editar para actualizar sus datos.`
         });
         return;
       }
-
-      const newWorker: PlantillaEmpleadoNomina = {
-        id: `emp_${Date.now()}`,
-        nombre: cleanNombre,
-        cedula: cleanCedula,
-        cargo: workerForm.cargo.trim() || 'Personal',
-        sueldoMensual: Number(workerForm.sueldoMensual) || 0,
-        banco: workerForm.banco,
-        tipoPago: workerForm.tipoPago,
-        numeroCuenta: workerForm.numeroCuenta.trim(),
-        tipoCuenta: workerForm.tipoCuenta,
-        frecuenciaPago: workerForm.frecuenciaPago || 'quincenal',
-        telefono: workerForm.telefono.trim(),
-        email: workerForm.email.trim()
-      };
-      updatedList = [...plantillaPersonal, newWorker];
     }
 
-    // Deduplicar lista antes de guardar
-    const seen = new Set<string>();
-    const cleanDeduped: PlantillaEmpleadoNomina[] = [];
-    for (const w of updatedList) {
-      const k = w.nombre.toLowerCase().trim();
-      if (!seen.has(k)) {
-        seen.add(k);
-        cleanDeduped.push(w);
-      }
+    const filterOutTarget = (arr: PlantillaEmpleadoNomina[]) =>
+      arr.filter(w =>
+        w.id !== (editingWorker?.id || baseData.id) &&
+        !isSameNominaPerson(w.nombre, cleanNombre, w.email, baseData.email)
+      );
+
+    if (targetRetirado) {
+      const nextActivos = dedupeByName(filterOutTarget(plantillaPersonal));
+      const nextRetirados = dedupeByName([baseData, ...filterOutTarget(excolaboradoresList)]);
+      setPlantillaPersonal(nextActivos);
+      setExcolaboradoresList(nextRetirados);
+      await Promise.all([
+        supabaseSavePlantillaNomina(nextActivos),
+        supabaseSaveExcolaboradoresNomina(nextRetirados)
+      ]);
+    } else {
+      const nextActivos = dedupeByName(
+        editingWorker && plantillaPersonal.some(w => w.id === editingWorker.id)
+          ? plantillaPersonal.map(w => (w.id === editingWorker.id ? baseData : w))
+          : [...filterOutTarget(plantillaPersonal), baseData]
+      );
+      const nextRetirados = dedupeByName(filterOutTarget(excolaboradoresList));
+      setPlantillaPersonal(nextActivos);
+      setExcolaboradoresList(nextRetirados);
+      await Promise.all([
+        supabaseSavePlantillaNomina(nextActivos),
+        supabaseSaveExcolaboradoresNomina(nextRetirados)
+      ]);
     }
 
-    setPlantillaPersonal(cleanDeduped);
-    await supabaseSavePlantillaNomina(cleanDeduped);
     setWorkerModalOpen(false);
-
     setSystemAlert({
       isOpen: true,
       type: 'success',
-      title: editingWorker ? 'Trabajador Actualizado' : 'Trabajador Agregado',
-      message: `${cleanNombre} ha sido ${editingWorker ? 'actualizado' : 'incorporado'} exitosamente en la nómina de la empresa.`
+      title: editingWorker ? 'Ficha Actualizada' : targetRetirado ? 'Excolaborador Archivado' : 'Trabajador Agregado',
+      message: targetRetirado
+        ? `${cleanNombre} quedó guardado en Expedientes -> Retirados con su historial intacto y fuera de la quincena activa.`
+        : `${cleanNombre} ha sido ${editingWorker ? 'actualizado' : 'incorporado'} exitosamente en la nómina activa.`
     });
   };
 
-  // Quitar trabajador de la nómina activa (solo esta acción desincorpora al empleado)
+  // Pasar trabajador de nómina activa a Expedientes -> Retirados (preservando carta de renuncia, docs y pagos)
   const handleQuitarTrabajador = (emp: PlantillaEmpleadoNomina) => {
     setSystemAlert({
       isOpen: true,
       type: 'warning',
-      title: `¿Dar de baja a ${emp.nombre}?`,
-      message: `¿Está seguro de que desea desincorporar a "${emp.nombre}" de la nómina de la empresa?
+      title: `¿Pasar a ${emp.nombre} a Retirados?`,
+      message: `"${emp.nombre}" dejará de salir en la Quincena en Curso, pero todo su expediente quedará guardado en Expedientes -> Retirados:
 
-Lo que ocurrirá a continuación:
-• El trabajador ya no aparecerá en la lista para liquidar sueldos en las próximas quincenas.
-• No se le calcularán pagos automáticos ni retenciones en las siguientes fechas.
-
-Lo que se mantendrá 100% seguro e intacto:
-• Todos sus recibos de pago anteriores ya emitidos permanecerán en el Historial General y en la contabilidad.
-• Sus comprobantes oficiales en PDF y registros bancarios previos no se verán alterados ni eliminados.`,
+• Carta de renuncia, contratos, documentos y pagos firmados permanecerán intactos.
+• Todos sus recibos históricos seguirán disponibles en el Historial y dentro de su expediente.`,
       showCancel: true,
-      confirmText: 'Sí, Desincorporar de Nómina',
-      cancelText: 'No, Mantener en Nómina',
+      confirmText: 'Sí, Pasar a Retirados',
+      cancelText: 'No, Mantener Activo',
       onConfirm: async () => {
-        const updated = plantillaPersonal.filter(w => w.id !== emp.id && w.nombre.toLowerCase().trim() !== emp.nombre.toLowerCase().trim());
+        const updated = plantillaPersonal.filter(
+          w => w.id !== emp.id && !isSameNominaPerson(w.nombre, emp.nombre, w.email, emp.email)
+        );
+        const retiredEntry: PlantillaEmpleadoNomina = {
+          ...emp,
+          estadoLaboral: 'retirado',
+          fechaEgreso: emp.fechaEgreso || todayIso,
+          motivoEgreso: emp.motivoEgreso || 'Renuncia / Retiro del despacho',
+          novedades: [
+            {
+              id: `nov_egreso_${Date.now()}`,
+              fecha: new Date().toLocaleDateString('es-VE'),
+              tipo: 'egreso',
+              titulo: 'Egreso / Retiro de Nómina Activa',
+              descripcion: `Desincorporado de la quincena activa por ${currentLoggedUser}. Expediente archivado en Retirados.`,
+              registradoPor: currentLoggedUser
+            },
+            ...(emp.novedades || [])
+          ]
+        };
+        const nextRetirados = [
+          retiredEntry,
+          ...excolaboradoresList.filter(
+            e => e.id !== emp.id && !isSameNominaPerson(e.nombre, emp.nombre, e.email, emp.email)
+          )
+        ];
+
         setPlantillaPersonal(updated);
-        await supabaseSavePlantillaNomina(updated);
+        setExcolaboradoresList(nextRetirados);
+        await Promise.all([
+          supabaseSavePlantillaNomina(updated),
+          supabaseSaveExcolaboradoresNomina(nextRetirados)
+        ]);
         setSystemAlert({
           isOpen: true,
           type: 'info',
-          title: 'Trabajador Desincorporado',
-          message: `${emp.nombre} fue desincorporado de la nómina activa exitosamente. Sus recibos históricos continúan disponibles en el Historial General.`
+          title: 'Expediente Movido a Retirados',
+          message: `${emp.nombre} ya no aparecerá en la quincena activa. Puedes consultar y subir su carta de renuncia o pagos firmados en Expedientes -> Retirados.`
         });
       }
     });
@@ -1956,7 +2091,7 @@ Lo que se mantendrá 100% seguro e intacto:
           <div className="bg-white rounded-3xl border border-slate-200/90 p-3.5 sm:p-4 shadow-2xs flex flex-col md:flex-row justify-between items-center gap-3">
             <div className="flex items-center gap-3 w-full md:w-auto">
               <button
-                onClick={handleAbrirAgregarTrabajador}
+                onClick={() => handleAbrirAgregarTrabajador('activo')}
                 className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-black text-xs flex items-center gap-2 shadow-sm shadow-blue-600/20 transition-all cursor-pointer whitespace-nowrap active:scale-95"
               >
                 <UserPlus className="w-4 h-4" /> + Nuevo Trabajador
@@ -2387,7 +2522,7 @@ Lo que se mantendrá 100% seguro e intacto:
                   </p>
                   <div className="mt-5 flex items-center justify-center gap-3">
                     <button
-                      onClick={handleAbrirAgregarTrabajador}
+                      onClick={() => handleAbrirAgregarTrabajador('activo')}
                       className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-md shadow-blue-600/20 transition-all cursor-pointer flex items-center gap-2"
                     >
                       <UserPlus className="w-4 h-4" /> + Nuevo Trabajador
@@ -2956,8 +3091,33 @@ Lo que se mantendrá 100% seguro e intacto:
         </div>
       )}
 
-      {/* 5.1 Directorio y Expedientes de Personal */}
-      {activeTab === 'expedientes_personal' && (
+      {/* 5.1 Directorio y Expedientes Completos de Personal (Activos y Retirados) */}
+      {activeTab === 'expedientes_personal' && (() => {
+        const allExpedientes: PlantillaEmpleadoNomina[] = [
+          ...plantillaPersonal.map(p => ({ ...p, estadoLaboral: 'activo' as const })),
+          ...excolaboradoresList.map(p => ({ ...p, estadoLaboral: 'retirado' as const }))
+        ];
+        const statusPool =
+          expedienteEstadoFilter === 'activos'
+            ? plantillaPersonal.map(p => ({ ...p, estadoLaboral: 'activo' as const }))
+            : expedienteEstadoFilter === 'retirados'
+              ? excolaboradoresList.map(p => ({ ...p, estadoLaboral: 'retirado' as const }))
+              : allExpedientes;
+
+        const filteredPersonal = statusPool.filter(emp => {
+          if (deptFilter !== 'todos' && (emp.departamento || 'Legal') !== deptFilter) return false;
+          if (expedienteSearch.trim()) {
+            const q = expedienteSearch.toLowerCase().trim();
+            const matchName = emp.nombre.toLowerCase().includes(q);
+            const matchCedula = (emp.cedula || '').toLowerCase().includes(q);
+            const matchCargo = (emp.cargo || '').toLowerCase().includes(q);
+            const matchRif = emp.rif ? emp.rif.toLowerCase().includes(q) : false;
+            if (!matchName && !matchCedula && !matchCargo && !matchRif) return false;
+          }
+          return true;
+        });
+
+        return (
         <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-sm space-y-5">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-4">
             <div>
@@ -2965,17 +3125,64 @@ Lo que se mantendrá 100% seguro e intacto:
                 <FolderGit2 className="w-5 h-5 text-indigo-600" /> Expedientes del Personal
               </h3>
               <p className="text-slate-500 text-xs mt-0.5">
-                Contratos, documentos e historial de pagos de cada miembro del equipo.
+                Contratos, carta de renuncia, pagos firmados e historial completo de activos y retirados.
               </p>
             </div>
 
             <button
               type="button"
-              onClick={handleAbrirAgregarTrabajador}
+              onClick={() => handleAbrirAgregarTrabajador(expedienteEstadoFilter === 'retirados' ? 'retirado' : 'activo')}
               className="w-full sm:w-auto justify-center px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-sm shadow-blue-600/20 transition-all cursor-pointer flex items-center gap-2 active:scale-95 shrink-0"
             >
-              <UserPlus className="w-4 h-4" /> + Nuevo Trabajador
+              <UserPlus className="w-4 h-4" /> {expedienteEstadoFilter === 'retirados' ? '+ Archivar Retirado' : '+ Nuevo Trabajador'}
             </button>
+          </div>
+
+          {/* Barra superior: Activos vs Retirados + Buscador */}
+          <div className="flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
+            <div className="grid grid-cols-3 sm:inline-flex bg-slate-100 p-1 rounded-2xl border border-slate-200/80">
+              <button
+                type="button"
+                onClick={() => setExpedienteEstadoFilter('todos')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${expedienteEstadoFilter === 'todos' ? 'bg-white text-slate-900 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'}`}
+              >
+                Todos ({allExpedientes.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setExpedienteEstadoFilter('activos')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${expedienteEstadoFilter === 'activos' ? 'bg-emerald-600 text-white shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'}`}
+              >
+                Activos ({plantillaPersonal.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setExpedienteEstadoFilter('retirados')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${expedienteEstadoFilter === 'retirados' ? 'bg-amber-600 text-white shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'}`}
+              >
+                Retirados ({excolaboradoresList.length})
+              </button>
+            </div>
+
+            <div className="relative w-full md:w-72">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Buscar expediente (ej: Carmen, cédula...)"
+                value={expedienteSearch}
+                onChange={(e) => setExpedienteSearch(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-8 py-2 text-xs font-bold text-slate-800 outline-none focus:border-blue-500 focus:bg-white transition-all"
+              />
+              {expedienteSearch && (
+                <button
+                  type="button"
+                  onClick={() => setExpedienteSearch('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Filtros por Departamento */}
@@ -2989,8 +3196,8 @@ Lo que se mantendrá 100% seguro e intacto:
               { id: 'Sistemas', label: 'Sistemas & Tecnología' }
             ].map(dept => {
               const count = dept.id === 'todos'
-                ? plantillaPersonal.length
-                : plantillaPersonal.filter(p => (p.departamento || 'Legal') === dept.id).length;
+                ? statusPool.length
+                : statusPool.filter(p => (p.departamento || 'Legal') === dept.id).length;
               return (
                 <button
                   key={dept.id}
@@ -3012,162 +3219,164 @@ Lo que se mantendrá 100% seguro e intacto:
           </div>
 
           {/* Grid de Expedientes del Personal */}
-          {(() => {
-            const filteredPersonal = plantillaPersonal.filter(emp => {
-              if (deptFilter !== 'todos' && (emp.departamento || 'Legal') !== deptFilter) return false;
-              if (searchQuery.trim()) {
-                const q = searchQuery.toLowerCase().trim();
-                const matchName = emp.nombre.toLowerCase().includes(q);
-                const matchCedula = emp.cedula.toLowerCase().includes(q);
-                const matchCargo = emp.cargo.toLowerCase().includes(q);
-                const matchRif = emp.rif ? emp.rif.toLowerCase().includes(q) : false;
-                if (!matchName && !matchCedula && !matchCargo && !matchRif) return false;
-              }
-              return true;
-            });
+          {filteredPersonal.length === 0 ? (
+            <div className="text-center py-12 bg-slate-50 rounded-2xl border border-dashed border-slate-300">
+              <FolderGit2 className="w-12 h-12 text-slate-400 mx-auto mb-3 opacity-60" />
+              <p className="text-slate-700 font-bold text-sm">No se encontraron expedientes con estos filtros</p>
+              <p className="text-slate-400 text-xs mt-1">Prueba cambiando el filtro (Activos / Retirados) o registra uno nuevo.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+              {filteredPersonal.map(emp => {
+                const dept = emp.departamento || 'Legal';
+                const isRetirado = emp.estadoLaboral === 'retirado';
+                const docsCount = emp.documentos?.length || 0;
+                const novedadesCount = emp.novedades?.length || 0;
+                const empRecibosCount = recibosHistorial.filter(r =>
+                  isSameNominaPerson(r.empleadoNombre, emp.nombre) ||
+                  (r.cedula && emp.cedula && emp.cedula !== 'V-' && r.cedula.trim() === emp.cedula.trim())
+                ).length;
 
-            if (filteredPersonal.length === 0) {
-              return (
-                <div className="text-center py-12 bg-slate-50 rounded-2xl border border-dashed border-slate-300">
-                  <FolderGit2 className="w-12 h-12 text-slate-400 mx-auto mb-3 opacity-60" />
-                  <p className="text-slate-700 font-bold text-sm">No se encontraron trabajadores en este departamento</p>
-                  <p className="text-slate-400 text-xs mt-1">Puedes incorporar un nuevo trabajador usando el botón "+ Incorporar a Nómina / RRHH".</p>
-                </div>
-              );
-            }
+                const deptColor =
+                  dept === 'Legal' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' :
+                    dept === 'Marketing' ? 'bg-pink-50 text-pink-700 border-pink-200' :
+                      dept === 'Contabilidad' ? 'bg-teal-50 text-teal-800 border-teal-200' :
+                        dept === 'Servicios Generales' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' :
+                          dept === 'Sistemas' ? 'bg-cyan-50 text-cyan-800 border-cyan-200' :
+                            'bg-slate-100 text-slate-700 border-slate-200';
 
-            return (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-                {filteredPersonal.map(emp => {
-                  const dept = emp.departamento || 'Legal';
-                  const docsCount = emp.documentos?.length || 0;
-                  const novedadesCount = emp.novedades?.length || 0;
-                  const empRecibosCount = recibosHistorial.filter(r =>
-                    r.empleadoNombre.toLowerCase().trim() === emp.nombre.toLowerCase().trim() ||
-                    (r.cedula && emp.cedula && r.cedula.trim() === emp.cedula.trim())
-                  ).length;
+                const badgeContrato = emp.tipoContratacion === 'Honorarios Profesionales'
+                  ? 'bg-sky-50 text-sky-700 border-sky-200'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200';
 
-                  // Colores temáticos por departamento
-                  const deptColor =
-                    dept === 'Legal' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' :
-                      dept === 'Marketing' ? 'bg-pink-50 text-pink-700 border-pink-200' :
-                        dept === 'Contabilidad' ? 'bg-teal-50 text-teal-800 border-teal-200' :
-                          dept === 'Servicios Generales' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' :
-                            dept === 'Sistemas' ? 'bg-cyan-50 text-cyan-800 border-cyan-200' :
-                              'bg-slate-100 text-slate-700 border-slate-200';
-
-                  const badgeContrato = emp.tipoContratacion === 'Honorarios Profesionales'
-                    ? 'bg-sky-50 text-sky-700 border-sky-200'
-                    : 'bg-emerald-50 text-emerald-700 border-emerald-200';
-
-                  return (
-                    <div
-                      key={emp.id}
-                      className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs hover:shadow-md hover:border-indigo-300 transition-all flex flex-col justify-between"
-                    >
-                      <div>
-                        {/* Header de la Tarjeta */}
-                        <div className="flex items-start justify-between gap-3 mb-3">
-                          <div className="flex items-center gap-3">
-                            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white font-black text-sm flex items-center justify-center shrink-0 shadow-sm shadow-blue-500/20">
-                              {emp.nombre.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase()}
-                            </div>
-                            <div>
-                              <h4 className="font-extrabold text-slate-900 text-sm leading-tight">{emp.nombre}</h4>
-                              <p className="text-xs text-slate-500 font-medium">{emp.cargo}</p>
-                            </div>
+                return (
+                  <div
+                    key={emp.id}
+                    className={`bg-white rounded-2xl border p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between ${isRetirado ? 'border-amber-200/90 hover:border-amber-400' : 'border-slate-200 hover:border-indigo-300'}`}
+                  >
+                    <div>
+                      {/* Header de la Tarjeta */}
+                      <div className="flex items-start justify-between gap-3 mb-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className={`w-11 h-11 rounded-2xl text-white font-black text-sm flex items-center justify-center shrink-0 shadow-sm ${isRetirado ? 'bg-gradient-to-br from-amber-500 to-orange-600 shadow-amber-500/20' : 'bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/20'}`}>
+                            {emp.nombre.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase()}
                           </div>
-
-                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border shrink-0 ${deptColor}`}>
-                            {dept}
-                          </span>
+                          <div className="min-w-0">
+                            <h4 className="font-extrabold text-slate-900 text-sm leading-tight truncate">{emp.nombre}</h4>
+                            <p className="text-xs text-slate-500 font-medium truncate">{emp.cargo}</p>
+                          </div>
                         </div>
 
-                        {/* Badges de Cédula, RIF y Contrato */}
-                        <div className="flex flex-wrap items-center gap-1.5 mb-3 text-[11px]">
-                          <span className="font-mono font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
-                            {emp.cedula}
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border shrink-0 ${deptColor}`}>
+                          {dept}
+                        </span>
+                      </div>
+
+                      {/* Badges de Estado, Cédula, RIF y Contrato */}
+                      <div className="flex flex-wrap items-center gap-1.5 mb-3 text-[11px]">
+                        {isRetirado ? (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-amber-50 text-amber-800 border border-amber-300">
+                            Retirado{emp.fechaEgreso ? ` • ${emp.fechaEgreso}` : ''}
                           </span>
-                          {emp.rif && (
-                            <span className="font-mono font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-                              RIF: {emp.rif}
-                            </span>
-                          )}
+                        ) : (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Activo
+                          </span>
+                        )}
+                        <span className="font-mono font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+                          {emp.cedula}
+                        </span>
+                        {emp.rif && (
+                          <span className="font-mono font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
+                            RIF: {emp.rif}
+                          </span>
+                        )}
+                        {!isRetirado && (
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${badgeContrato}`}>
                             {emp.tipoContratacion || 'Nomina Interna'}
                           </span>
-                        </div>
+                        )}
+                      </div>
 
-                        {/* Datos de Pago y Contacto */}
-                        <div className="bg-slate-50/80 rounded-xl p-3 text-xs space-y-1.5 border border-slate-100 mb-4">
+                      {isRetirado && emp.motivoEgreso && (
+                        <div className="mb-3 px-3 py-1.5 bg-amber-50/70 border border-amber-200/80 rounded-xl text-[11px] text-amber-900 font-semibold truncate" title={emp.motivoEgreso}>
+                          Motivo: {emp.motivoEgreso}
+                        </div>
+                      )}
+
+                      {/* Datos de Pago y Contacto */}
+                      <div className="bg-slate-50/80 rounded-xl p-3 text-xs space-y-1.5 border border-slate-100 mb-4">
+                        {!isRetirado && (
                           <div className="flex justify-between items-center">
                             <span className="text-slate-500">Sueldo Base:</span>
                             <span className="font-extrabold text-slate-900">$ {emp.sueldoMensual.toFixed(2)} / mes</span>
                           </div>
-                          <div className="flex justify-between items-center">
-                            <span className="text-slate-500">Forma de Pago:</span>
-                            <span className="font-medium text-slate-700">
-                              {emp.tipoPago} • {emp.banco}
-                            </span>
-                          </div>
-                          {emp.telefono && (
-                            <div className="flex justify-between items-center pt-1 border-t border-slate-200/60">
-                              <span className="text-slate-500">Teléfono:</span>
-                              <span className="font-mono font-bold text-slate-800">{emp.telefono}</span>
-                            </div>
-                          )}
+                        )}
+                        <div className="flex justify-between items-center">
+                          <span className="text-slate-500">Forma de Pago:</span>
+                          <span className="font-medium text-slate-700">
+                            {emp.tipoPago} • {emp.banco}
+                          </span>
                         </div>
-
-                        {/* Indicadores de Archivos y Novedades */}
-                        <div className="grid grid-cols-3 gap-2 text-center text-xs mb-4">
-                          <div className="bg-slate-50 p-2 rounded-xl border border-slate-100">
-                            <span className="block font-black text-slate-900 text-sm">{docsCount} / 6</span>
-                            <span className="text-[10px] text-slate-500 font-medium">Documentos</span>
+                        {emp.telefono && (
+                          <div className="flex justify-between items-center pt-1 border-t border-slate-200/60">
+                            <span className="text-slate-500">Teléfono:</span>
+                            <span className="font-mono font-bold text-slate-800">{emp.telefono}</span>
                           </div>
-                          <div className="bg-slate-50 p-2 rounded-xl border border-slate-100">
-                            <span className="block font-black text-slate-900 text-sm">{novedadesCount}</span>
-                            <span className="text-[10px] text-slate-500 font-medium">Novedades</span>
-                          </div>
-                          <div className="bg-slate-50 p-2 rounded-xl border border-slate-100">
-                            <span className="block font-black text-emerald-700 text-sm">{empRecibosCount}</span>
-                            <span className="text-[10px] text-slate-500 font-medium">Recibos</span>
-                          </div>
-                        </div>
+                        )}
                       </div>
 
-                      {/* Botones de Acción */}
-                      <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setExpedienteWorker(emp)}
-                          className="flex-1 py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black shadow-md shadow-indigo-600/20 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95"
-                        >
-                          <FolderGit2 className="w-4 h-4" />
-                          <span>Expediente Completo</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleAbrirEditarTrabajador(emp)}
-                          className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-all cursor-pointer"
-                          title="Editar Ficha Básica"
-                        >
-                          <Edit3 className="w-4 h-4" />
-                        </button>
+                      {/* Indicadores de Archivos y Novedades */}
+                      <div className="grid grid-cols-3 gap-2 text-center text-xs mb-4">
+                        <div className="bg-slate-50 p-2 rounded-xl border border-slate-100">
+                          <span className="block font-black text-slate-900 text-sm">{docsCount}</span>
+                          <span className="text-[10px] text-slate-500 font-medium">Archivos</span>
+                        </div>
+                        <div className="bg-slate-50 p-2 rounded-xl border border-slate-100">
+                          <span className="block font-black text-slate-900 text-sm">{novedadesCount}</span>
+                          <span className="text-[10px] text-slate-500 font-medium">Novedades</span>
+                        </div>
+                        <div className="bg-slate-50 p-2 rounded-xl border border-slate-100">
+                          <span className="block font-black text-emerald-700 text-sm">{empRecibosCount}</span>
+                          <span className="text-[10px] text-slate-500 font-medium">Recibos</span>
+                        </div>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            );
-          })()}
+
+                    {/* Botones de Acción */}
+                    <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setExpedienteWorker(emp)}
+                        className="flex-1 py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black shadow-md shadow-indigo-600/20 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95"
+                      >
+                        <FolderGit2 className="w-4 h-4" />
+                        <span>Expediente Completo</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleAbrirEditarTrabajador(emp)}
+                        className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-all cursor-pointer"
+                        title="Editar Ficha Básica"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
-      )}
+        );
+      })()}
 
       {/* 5.2 Módulo Independiente: Pagos Especiales, Utilidades y Bonificaciones de Fin de Año */}
       {activeTab === 'pagos_especiales' && (
         <TabPagosEspecialesNomina
           plantillaPersonal={plantillaPersonal}
+          excolaboradores={excolaboradoresList}
           recibos={recibos}
           tasaCambio={tasaCambio}
           currentLoggedUser={currentLoggedUser}
@@ -4160,6 +4369,63 @@ Lo que se mantendrá 100% seguro e intacto:
                   </div>
                 </div>
 
+                {/* Estado Laboral: Activo en Nómina vs Retirado */}
+                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2.5">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-700 block">
+                    Estado en el Despacho
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setWorkerForm({ ...workerForm, estadoLaboral: 'activo' })}
+                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${workerForm.estadoLaboral !== 'retirado'
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs font-black'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                    >
+                      Activo en Nómina
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWorkerForm({
+                        ...workerForm,
+                        estadoLaboral: 'retirado',
+                        fechaEgreso: workerForm.fechaEgreso || todayIso,
+                        motivoEgreso: workerForm.motivoEgreso || 'Renuncia voluntaria'
+                      })}
+                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${workerForm.estadoLaboral === 'retirado'
+                        ? 'bg-amber-600 text-white border-amber-600 shadow-xs font-black'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                    >
+                      Retirado / Renunció
+                    </button>
+                  </div>
+                  {workerForm.estadoLaboral === 'retirado' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Fecha de Salida</label>
+                        <input
+                          type="date"
+                          value={workerForm.fechaEgreso}
+                          onChange={(e) => setWorkerForm({ ...workerForm, fechaEgreso: e.target.value })}
+                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Motivo</label>
+                        <input
+                          type="text"
+                          value={workerForm.motivoEgreso}
+                          onChange={(e) => setWorkerForm({ ...workerForm, motivoEgreso: e.target.value })}
+                          placeholder="Ej: Renuncia voluntaria"
+                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 {/* Modalidad y Frecuencia de Cobro */}
                 <div>
                   <label className="text-xs font-bold uppercase tracking-wider text-slate-700 block mb-1.5">
@@ -4423,7 +4689,7 @@ Lo que se mantendrá 100% seguro e intacto:
 
               {/* Modal Footer */}
               <div className="bg-slate-50 p-3.5 sm:p-4 border-t border-slate-200 flex flex-wrap justify-between items-center gap-2.5 shrink-0">
-                {editingWorker ? (
+                {editingWorker && editingWorker.estadoLaboral !== 'retirado' ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -4431,11 +4697,11 @@ Lo que se mantendrá 100% seguro e intacto:
                       setWorkerModalOpen(false);
                       handleQuitarTrabajador(emp);
                     }}
-                    className="px-3.5 py-2.5 rounded-xl text-rose-600 hover:bg-rose-100 hover:text-rose-700 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer border border-rose-200"
-                    title="Dar de baja o remover este colaborador de la nómina activa"
+                    className="px-3.5 py-2.5 rounded-xl text-amber-700 hover:bg-amber-100 hover:text-amber-800 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer border border-amber-200 bg-amber-50/70"
+                    title="Pasar a Expedientes -> Retirados conservando documentos y pagos"
                   >
                     <UserMinus className="w-3.5 h-3.5" />
-                    <span>Dar de baja / Quitar de Nómina</span>
+                    <span>Pasar a Retirados</span>
                   </button>
                 ) : (
                   <button
@@ -4447,7 +4713,7 @@ Lo que se mantendrá 100% seguro e intacto:
                   </button>
                 )}
                 <div className="flex items-center gap-2">
-                  {editingWorker && (
+                  {editingWorker && editingWorker.estadoLaboral !== 'retirado' && (
                     <button
                       type="button"
                       onClick={() => setWorkerModalOpen(false)}
@@ -4636,22 +4902,57 @@ Lo que se mantendrá 100% seguro e intacto:
         </div>
       )}
 
-      {/* Modal de Expediente Digital del Empleado (RRHH) */}
+      {/* Modal de Expediente Digital del Empleado (Activos y Retirados) */}
       {expedienteWorker && (
         <ModalExpedienteEmpleado
+          key={expedienteWorker.id}
           empleado={expedienteWorker}
           recibosHistoricos={recibos.filter(r =>
             r.estado === 'pagado' && (
-              r.empleadoNombre.toLowerCase().trim() === expedienteWorker.nombre.toLowerCase().trim() ||
-              (r.cedula && expedienteWorker.cedula && r.cedula.trim() === expedienteWorker.cedula.trim())
+              isSameNominaPerson(r.empleadoNombre, expedienteWorker.nombre) ||
+              (r.cedula && expedienteWorker.cedula && expedienteWorker.cedula !== 'V-' && r.cedula.trim() === expedienteWorker.cedula.trim())
             )
           )}
+          onPreviewCapture={(payload) => setPreviewCaptureModal(payload)}
           onClose={() => setExpedienteWorker(null)}
           onSaveEmpleado={async (updated) => {
-            const updatedList = plantillaPersonal.map(w => w.id === updated.id ? updated : w);
-            setPlantillaPersonal(updatedList);
-            await supabaseSavePlantillaNomina(updatedList);
-            setExpedienteWorker(updated);
+            const targetRetirado = updated.estadoLaboral === 'retirado';
+            const cleanFilter = (arr: PlantillaEmpleadoNomina[]) =>
+              arr.filter(w =>
+                w.id !== updated.id &&
+                !isSameNominaPerson(w.nombre, updated.nombre, w.email, updated.email)
+              );
+
+            if (targetRetirado) {
+              const wasActive = plantillaPersonal.some(w => w.id === updated.id);
+              const nextActivos = wasActive ? cleanFilter(plantillaPersonal) : plantillaPersonal;
+              const nextRetirados = excolaboradoresList.some(w => w.id === updated.id)
+                ? excolaboradoresList.map(w => (w.id === updated.id ? { ...updated, estadoLaboral: 'retirado' as const } : w))
+                : [{ ...updated, estadoLaboral: 'retirado' as const }, ...cleanFilter(excolaboradoresList)];
+
+              setPlantillaPersonal(nextActivos);
+              setExcolaboradoresList(nextRetirados);
+              setExpedienteWorker({ ...updated, estadoLaboral: 'retirado' });
+              await Promise.all([
+                ...(wasActive ? [supabaseSavePlantillaNomina(nextActivos)] : []),
+                supabaseSaveExcolaboradoresNomina(nextRetirados)
+              ]);
+            } else {
+              const wasRetired = excolaboradoresList.some(w => w.id === updated.id);
+              const cleanActive = { ...updated, estadoLaboral: 'activo' as const };
+              const nextRetirados = wasRetired ? cleanFilter(excolaboradoresList) : excolaboradoresList;
+              const nextActivos = plantillaPersonal.some(w => w.id === updated.id)
+                ? plantillaPersonal.map(w => (w.id === updated.id ? cleanActive : w))
+                : [...cleanFilter(plantillaPersonal), cleanActive];
+
+              setPlantillaPersonal(nextActivos);
+              setExcolaboradoresList(nextRetirados);
+              setExpedienteWorker(cleanActive);
+              await Promise.all([
+                supabaseSavePlantillaNomina(nextActivos),
+                ...(wasRetired ? [supabaseSaveExcolaboradoresNomina(nextRetirados)] : [])
+              ]);
+            }
           }}
         />
       )}
