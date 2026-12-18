@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import api, { uploadPdfInChunks, submitToServer, dataUrlToFile } from '../lib/api';
 import { supabase } from '../lib/supabase';
-import { Calendar as CalendarIcon, Activity, MessageSquare, FileDigit, FileCheck2, FileText, ExternalLink, Clock, CheckCircle2, AlertCircle, History, Lock, Scale, MapPin, Receipt, RefreshCw, FolderSearch, X, Wallet, Megaphone, Brush, Calculator, CheckSquare } from 'lucide-react';
+import { Calendar as CalendarIcon, Activity, MessageSquare, FileDigit, FileCheck2, FileText, ExternalLink, Clock, CheckCircle2, AlertCircle, History, Lock, Scale, MapPin, Receipt, RefreshCw, FolderSearch, X, Wallet, Megaphone, Brush, Calculator, CheckSquare, Users } from 'lucide-react';
 import { format } from 'date-fns';
 import NotificationPanel from './employee/NotificationPanel';
 import TabRegistroDiario from './employee/TabRegistroDiario';
@@ -14,6 +14,7 @@ import ModuloBibliotecaArchivos from './expedientes/ModuloBibliotecaArchivos';
 import ModuloNominaEmpleado from './nomina/ModuloNominaEmpleado';
 import ModuloRecibosHonorarios from './recibos/ModuloRecibosHonorarios';
 import ModuloRequisicionesPago from './recibos/ModuloRequisicionesPago';
+import ModuloClientesFijos from './clientes/ModuloClientesFijos';
 import BannerTareasEmpleado from './tareas/BannerTareasEmpleado';
 import LiveStatusBar from './common/LiveStatusBar';
 import type { Actuacion, Ingreso, Programacion } from '../types/libros';
@@ -1508,12 +1509,12 @@ export default function EmployeeDashboard() {
         ? Math.round((totalCompleted / totalItems) * 100)
         : (reportSubmitted ? 100 : 0);
 
-    const [activeTab, setActiveTab] = useState<'jornada' | 'tareas' | 'chat' | 'expedientes' | 'recibos' | 'requisiciones' | 'biblioteca' | 'notificaciones' | 'historial' | 'nomina'>(() => {
+    const [activeTab, setActiveTab] = useState<'jornada' | 'tareas' | 'chat' | 'expedientes' | 'clientes_fijos' | 'recibos' | 'requisiciones' | 'biblioteca' | 'notificaciones' | 'historial' | 'nomina'>(() => {
         const saved = sessionStorage.getItem('rd_emp_active_tab');
         if (saved === 'registro' || saved === 'ingresos' || saved === 'agenda' || saved === 'historial' || saved === 'gastos') return 'jornada';
         if (!isLegalOrBoss && (saved === 'expedientes' || saved === 'biblioteca' || saved === 'recibos')) return 'jornada';
         if (!isHectorUser && saved === 'requisiciones') return 'jornada';
-        if (saved === 'tareas' || saved === 'chat' || saved === 'expedientes' || saved === 'recibos' || saved === 'requisiciones' || saved === 'biblioteca' || saved === 'notificaciones' || saved === 'nomina') return saved;
+        if (saved === 'tareas' || saved === 'chat' || saved === 'expedientes' || saved === 'clientes_fijos' || saved === 'recibos' || saved === 'requisiciones' || saved === 'biblioteca' || saved === 'notificaciones' || saved === 'nomina') return saved;
         return 'jornada';
     });
     const [tareasPendientesCount, setTareasPendientesCount] = useState<number>(0);
@@ -1972,6 +1973,12 @@ export default function EmployeeDashboard() {
                     shortLabel: 'Expedientes',
                     icon: <Scale className="w-5 h-5 text-sky-400" />,
                     hidden: !isLegalOrBoss,
+                },
+                {
+                    id: 'clientes_fijos',
+                    label: 'Clientes Fijos',
+                    shortLabel: 'Fijos',
+                    icon: <Users className="w-5 h-5 text-blue-400" />,
                 },
                 {
                     id: 'recibos',
@@ -2630,6 +2637,15 @@ export default function EmployeeDashboard() {
                     {/* VISTA 2: EXPEDIENTES & CASOS (SOLO PARA PERSONAL LEGAL) */}
                     {activeTab === 'expedientes' && isLegalOrBoss && (
                         <ModuloExpedientes isAdmin={false} />
+                    )}
+
+                    {/* VISTA: DIRECTORIO DE CLIENTES FIJOS (ACCESO EQUIPO COMPLETO) */}
+                    {activeTab === 'clientes_fijos' && (
+                        <ModuloClientesFijos
+                            currentUser={currentUserName || localStorage.getItem('rd_user_name') || 'Colaborador'}
+                            isJefatura={false}
+                            globalExpedientes={globalExpedientes}
+                        />
                     )}
 
                     {/* VISTA: RECIBOS DE HONORARIOS Y CLIENTES (EXCLUSIVO ABOGADOS Y JEFATURA) */}

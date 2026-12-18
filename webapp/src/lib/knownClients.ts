@@ -1,4 +1,5 @@
 import type { ReciboCliente, RequisicionPago } from '../types/recibos';
+import type { ClienteFijo } from '../types/clientesFijos';
 import { formatCedulaRifBody, parseCedulaRifParts } from './cedulaRif';
 
 export interface KnownClientRecord {
@@ -22,11 +23,12 @@ export function normalizeClientSearchText(raw: unknown): string {
     .trim();
 }
 
-/** Reúne clientes y beneficiarios únicos desde recibos, requisiciones y expedientes. */
+/** Reúne clientes fijos activos y contactos desde recibos, requisiciones y expedientes. */
 export function buildKnownClientsDirectory(
   recibos: ReciboCliente[] = [],
   requisiciones: RequisicionPago[] = [],
-  expedientesList: any[] = []
+  expedientesList: any[] = [],
+  clientesFijos: ClienteFijo[] = []
 ): KnownClientRecord[] {
   const byName = new Map<string, KnownClientRecord>();
 
@@ -67,6 +69,18 @@ export function buildKnownClientsDirectory(
       sourceLabel: existing.sourceLabel || entry.sourceLabel,
     });
   };
+
+  for (const cf of clientesFijos || []) {
+    if (!cf || cf.estado !== 'activo' || !cf.nombre) continue;
+    upsert({
+      nombre: cf.nombre,
+      cedulaRif: cf.cedulaRif || undefined,
+      telefono: cf.telefonoPrincipal || cf.telefonoAlterno || undefined,
+      email: cf.email || undefined,
+      direccion: cf.direccion || undefined,
+      sourceLabel: 'Cliente Fijo',
+    });
+  }
 
   for (const r of recibos) {
     if (!r?.clienteNombre) continue;

@@ -30,12 +30,14 @@ import {
   Briefcase
 } from 'lucide-react';
 import type { ReciboCliente, RequisicionPago, TipoReciboCliente, MetodoPagoCliente, AjusteTasaCambiaria } from '../../types/recibos';
+import type { ClienteFijo } from '../../types/clientesFijos';
 import {
   supabaseLoadHonorariosData,
   supabaseLoadRequisicionesData,
   supabaseEmitirReciboCliente,
   supabaseAnularReciboCliente,
   supabaseGetExpedientes,
+  supabaseGetClientesFijos,
   checkIsHectorUser,
   checkIsJefatura,
   checkIsSistemas,
@@ -144,6 +146,7 @@ export default function ModuloRecibosHonorarios({
     return [];
   });
   const [siblingRequisiciones, setSiblingRequisiciones] = useState<RequisicionPago[]>([]);
+  const [clientesFijosList, setClientesFijosList] = useState<ClienteFijo[]>([]);
   const [loadingBcv, setLoadingBcv] = useState(false);
 
   // Filtros de búsqueda y orden por correlativo
@@ -314,8 +317,8 @@ export default function ModuloRecibosHonorarios({
   }, [formData.fecha, syncBcvForDate]);
 
   const knownClients = useMemo(
-    () => buildKnownClientsDirectory(recibos, siblingRequisiciones, expedientesList),
-    [recibos, siblingRequisiciones, expedientesList]
+    () => buildKnownClientsDirectory(recibos, siblingRequisiciones, expedientesList, clientesFijosList),
+    [recibos, siblingRequisiciones, expedientesList, clientesFijosList]
   );
 
   const handleSelectClient = (client: KnownClientRecord) => {
@@ -340,6 +343,17 @@ export default function ModuloRecibosHonorarios({
       })
       .catch(() => { });
 
+    const loadFixedClients = (force = false) => {
+      supabaseGetClientesFijos(force)
+        .then(list => {
+          if (Array.isArray(list)) setClientesFijosList(list);
+        })
+        .catch(() => { });
+    };
+    loadFixedClients();
+    const handleFixedUpdated = () => loadFixedClients();
+    window.addEventListener('rd_clientes_fijos_updated', handleFixedUpdated);
+
     const handleBcvUpdate = (e: any) => {
       const rate = e.detail;
       if (rate && !isNaN(rate) && rate > 0) {
@@ -347,7 +361,10 @@ export default function ModuloRecibosHonorarios({
       }
     };
     window.addEventListener('rd_bcv_updated', handleBcvUpdate);
-    return () => window.removeEventListener('rd_bcv_updated', handleBcvUpdate);
+    return () => {
+      window.removeEventListener('rd_bcv_updated', handleBcvUpdate);
+      window.removeEventListener('rd_clientes_fijos_updated', handleFixedUpdated);
+    };
   }, [loadRecibos]);
 
   // Actualizar BCV automáticamente al abrir o cambiar la fecha del recibo

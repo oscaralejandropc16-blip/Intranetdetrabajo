@@ -2,6 +2,7 @@ import { supabase, executeCustomDbAction, executeDbBatch, getAuthHeaders, bumpTa
 import { prepareFileForUpload } from './fileUploadUtils';
 import { type ReciboNomina, type PlantillaEmpleadoNomina, EMPLEADOS_NOMINA_DEFAULT, isPagoEspecialRecibo, getReciboNominaTitulo, getReciboPeriodoTexto } from '../types/nomina';
 import type { ReciboCliente, RequisicionPago } from '../types/recibos';
+import type { ClienteFijo } from '../types/clientesFijos';
 
 export interface UserSession {
   token: string;
@@ -4977,6 +4978,229 @@ export async function supabaseConfirmNotifRead(
   } catch { }
 
   return { confirmedAt: fallbackIso };
+}
+
+// -------------------------------------------------------------
+// DIRECTORIO DE CLIENTES FIJOS (TELÉFONOS & PAPELERA AUDITABLE)
+// -------------------------------------------------------------
+const STORAGE_KEY_CLIENTES_FIJOS = 'rd_clientes_fijos_v1';
+const CACHE_KEY_CLIENTES_FIJOS = 'clientes_fijos:all';
+
+function sortClientesFijosList(list: ClienteFijo[]): ClienteFijo[] {
+  return [...list].sort((a, b) => {
+    if (a.estado !== b.estado) return a.estado === 'activo' ? -1 : 1;
+    return (a.nombre || '').localeCompare(b.nombre || '', 'es', { sensitivity: 'base' });
+  });
+}
+
+function readLocalClientesFijos(): ClienteFijo[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_CLIENTES_FIJOS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? sortClientesFijosList(parsed) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalClientesFijos(list: ClienteFijo[]): ClienteFijo[] {
+  const sorted = sortClientesFijosList(list);
+  try {
+    localStorage.setItem(STORAGE_KEY_CLIENTES_FIJOS, JSON.stringify(sorted));
+  } catch { }
+  setCachedValue(CACHE_KEY_CLIENTES_FIJOS, sorted);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('rd_clientes_fijos_updated'));
+  }
+  return sorted;
+}
+
+function parseClienteFijoRow(row: any): ClienteFijo | null {
+  try {
+    if (!row?.contenido) return null;
+    const parsed = typeof row.contenido === 'string' ? JSON.parse(row.contenido) : row.contenido;
+    if (!parsed?.id || !parsed?.nombre) return null;
+    return {
+      ...parsed,
+      cloudId: row.id ? String(row.id) : parsed.cloudId,
+      estado: parsed.estado === 'archivado' ? 'archivado' : 'activo',
+      createdAt: parsed.createdAt || row.created_at || new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function supabaseGetClientesFijos(forceRefresh = false): Promise<ClienteFijo[]> {
+  if (forceRefresh) invalidateMemCache('clientes_fijos:');
+  const cached = getCachedValue<ClienteFijo[]>(CACHE_KEY_CLIENTES_FIJOS, 60000);
+  if (cached) return cached;
+
+  return runDeduplicated(CACHE_KEY_CLIENTES_FIJOS, async () => {
+    try {
+      const { data, error } = await supabase
+        .from('investigaciones_kant')
+        .select('id, contenido, created_at')
+        .eq('categoria', 'cliente_fijo')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.warn('Error cargando Clientes Fijos desde Supabase:', error.message);
+        return readLocalClientesFijos();
+      }
+
+      const byId = new Map<string, ClienteFijo>();
+      for (const row of data || []) {
+        const parsed = parseClienteFijoRow(row);
+        if (!parsed) continue;
+        const existing = byId.get(parsed.id);
+        const existingTs = existing?.updatedAt || existing?.createdAt || '';
+        const incomingTs = parsed.updatedAt || parsed.createdAt || '';
+        if (!existing || incomingTs >= existingTs) {
+          byId.set(parsed.id, parsed);
+        }
+      }
+
+      const sorted = sortClientesFijosList(Array.from(byId.values()));
+      try {
+        localStorage.setItem(STORAGE_KEY_CLIENTES_FIJOS, JSON.stringify(sorted));
+      } catch { }
+      return setCachedValue(CACHE_KEY_CLIENTES_FIJOS, sorted);
+    } catch (err) {
+      console.warn('Error de red cargando Clientes Fijos:', err);
+      return readLocalClientesFijos();
+    }
+  });
+}
+
+async function resolveClienteFijoCloudId(cliente: ClienteFijo): Promise<string | undefined> {
+  if (cliente.cloudId) return cliente.cloudId;
+  const { data } = await supabase
+    .from('investigaciones_kant')
+    .select('id, contenido')
+    .eq('categoria', 'cliente_fijo')
+    .ilike('contenido', `%${cliente.id}%`)
+    .limit(5);
+
+  const match = (data || []).find((row: any) => parseClienteFijoRow(row)?.id === cliente.id);
+  return match?.id ? String(match.id) : undefined;
+}
+
+export async function supabaseSaveClienteFijo(cliente: ClienteFijo): Promise<ClienteFijo> {
+  const nowIso = new Date().toISOString();
+  const payload: ClienteFijo = {
+    ...cliente,
+    nombre: cliente.nombre.trim(),
+    contactoNombre: cliente.contactoNombre?.trim() || undefined,
+    telefonoPrincipal: cliente.telefonoPrincipal.trim(),
+    telefonoAlterno: cliente.telefonoAlterno?.trim() || undefined,
+    email: cliente.email?.trim() || undefined,
+    cedulaRif: cliente.cedulaRif?.trim() || undefined,
+    direccion: cliente.direccion?.trim() || undefined,
+    nota: cliente.nota?.trim() || undefined,
+    estado: cliente.estado === 'archivado' ? 'archivado' : 'activo',
+    createdAt: cliente.createdAt || nowIso,
+    updatedAt: cliente.updatedAt || nowIso,
+  };
+
+  const cloudId = await resolveClienteFijoCloudId(payload);
+  const titulo = payload.cedulaRif ? `${payload.nombre} (${payload.cedulaRif})` : payload.nombre;
+  const serialized = JSON.stringify({ ...payload, cloudId });
+
+  if (cloudId) {
+    const { error } = await supabase
+      .from('investigaciones_kant')
+      .update({
+        titulo,
+        autor: payload.updatedBy || payload.createdBy || 'Equipo',
+        contenido: serialized,
+        tags: ['cliente_fijo', payload.estado],
+      })
+      .eq('id', cloudId);
+
+    if (error) {
+      throw new Error(error.message || 'No se pudo actualizar el cliente fijo en la nube.');
+    }
+    payload.cloudId = cloudId;
+  } else {
+    const { data, error } = await supabase
+      .from('investigaciones_kant')
+      .insert({
+        titulo,
+        categoria: 'cliente_fijo',
+        autor: payload.createdBy || 'Equipo',
+        contenido: JSON.stringify(payload),
+        tags: ['cliente_fijo', payload.estado],
+      })
+      .select('id');
+
+    if (error) {
+      throw new Error(error.message || 'No se pudo guardar el cliente fijo en la nube.');
+    }
+    const insertedId = Array.isArray(data) && data[0]?.id ? String(data[0].id) : undefined;
+    if (insertedId) payload.cloudId = insertedId;
+  }
+
+  invalidateMemCache('clientes_fijos:');
+  bumpTableVersion('investigaciones_kant');
+
+  const localCurrent = readLocalClientesFijos().filter(c => c.id !== payload.id);
+  writeLocalClientesFijos([payload, ...localCurrent]);
+  return payload;
+}
+
+export async function supabaseArchiveClienteFijo(
+  cliente: ClienteFijo,
+  archivedBy: string
+): Promise<ClienteFijo> {
+  const nowIso = new Date().toISOString();
+  return supabaseSaveClienteFijo({
+    ...cliente,
+    estado: 'archivado',
+    archivedBy: archivedBy || 'Usuario',
+    archivedAt: nowIso,
+    updatedBy: archivedBy || 'Usuario',
+    updatedAt: nowIso,
+  });
+}
+
+export async function supabaseRestoreClienteFijo(
+  cliente: ClienteFijo,
+  restoredBy: string
+): Promise<ClienteFijo> {
+  const nowIso = new Date().toISOString();
+  const next: ClienteFijo = {
+    ...cliente,
+    estado: 'activo',
+    archivedBy: undefined,
+    archivedAt: undefined,
+    restoredBy: restoredBy || 'Jefatura',
+    restoredAt: nowIso,
+    updatedBy: restoredBy || 'Jefatura',
+    updatedAt: nowIso,
+  };
+  return supabaseSaveClienteFijo(next);
+}
+
+export async function supabaseDeleteClienteFijoPermanent(cliente: ClienteFijo): Promise<void> {
+  const cloudId = await resolveClienteFijoCloudId(cliente);
+  if (cloudId) {
+    const { error } = await supabase
+      .from('investigaciones_kant')
+      .delete()
+      .eq('id', cloudId);
+
+    if (error) {
+      throw new Error(error.message || 'No se pudo eliminar definitivamente el registro en la nube.');
+    }
+  }
+
+  invalidateMemCache('clientes_fijos:');
+  bumpTableVersion('investigaciones_kant');
+
+  const localFiltered = readLocalClientesFijos().filter(c => c.id !== cliente.id);
+  writeLocalClientesFijos(localFiltered);
 }
 
 

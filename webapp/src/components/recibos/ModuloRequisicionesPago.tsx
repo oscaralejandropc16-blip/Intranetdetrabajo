@@ -26,12 +26,14 @@ import {
   X,
 } from 'lucide-react';
 import type { AjusteTasaCambiaria, MetodoPagoCliente, ReciboCliente, RequisicionPago, TipoLogoDocumento } from '../../types/recibos';
+import type { ClienteFijo } from '../../types/clientesFijos';
 import {
   checkIsHectorUser,
   checkIsJefatura,
   sortRequisicionesDesc,
   supabaseAnularRequisicionPago,
   supabaseEmitirRequisicionPago,
+  supabaseGetClientesFijos,
   supabaseGetExpedientes,
   supabaseLoadHonorariosData,
   supabaseLoadRequisicionesData,
@@ -121,6 +123,7 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
   const [isSaving, setIsSaving] = useState(false);
   const [expedientesList, setExpedientesList] = useState<any[]>(globalExpedientes || []);
   const [siblingRecibos, setSiblingRecibos] = useState<ReciboCliente[]>([]);
+  const [clientesFijosList, setClientesFijosList] = useState<ClienteFijo[]>([]);
   const [loadingBcv, setLoadingBcv] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -167,8 +170,8 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
       : [];
 
   const knownClients = useMemo(
-    () => buildKnownClientsDirectory(siblingRecibos, requisiciones, expedientesList),
-    [siblingRecibos, requisiciones, expedientesList]
+    () => buildKnownClientsDirectory(siblingRecibos, requisiciones, expedientesList, clientesFijosList),
+    [siblingRecibos, requisiciones, expedientesList, clientesFijosList]
   );
 
   const handleSelectClient = (client: KnownClientRecord) => {
@@ -280,6 +283,18 @@ export default function ModuloRequisicionesPago({ currentUser, globalExpedientes
         if (Array.isArray(r?.recibos)) setSiblingRecibos(r.recibos);
       })
       .catch(() => { });
+
+    const loadFixedClients = (force = false) => {
+      supabaseGetClientesFijos(force)
+        .then(list => {
+          if (Array.isArray(list)) setClientesFijosList(list);
+        })
+        .catch(() => { });
+    };
+    loadFixedClients();
+    const handleFixedUpdated = () => loadFixedClients();
+    window.addEventListener('rd_clientes_fijos_updated', handleFixedUpdated);
+    return () => window.removeEventListener('rd_clientes_fijos_updated', handleFixedUpdated);
   }, [loadRequisiciones]);
 
   useEffect(() => {
