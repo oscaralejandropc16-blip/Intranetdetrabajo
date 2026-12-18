@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, Filter, AlertCircle, FileText, CheckCircle2, MessageSquare, X, Clock, Calendar as CalendarIcon, CheckCircle, Activity, MapPin, BookOpen, History, Send, Download, ChevronDown, ChevronUp, Zap, Loader2, Trash2, ShieldCheck, Lock, Paperclip, Scale, ChevronLeft, Receipt, FolderSearch, Wallet, Cpu, Eye, Briefcase, CheckSquare, FileCheck2, Mail, Users } from 'lucide-react';
+import { Search, Filter, AlertCircle, FileText, CheckCircle2, MessageSquare, X, Clock, Calendar as CalendarIcon, CheckCircle, Activity, MapPin, BookOpen, History, Send, Download, ChevronDown, ChevronUp, Zap, Loader2, Trash2, ShieldCheck, Lock, Paperclip, Scale, ChevronLeft, Receipt, FolderSearch, Wallet, Cpu, Eye, Briefcase, CheckSquare, FileCheck2, Mail, Users, Stamp } from 'lucide-react';
 import { format, subDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import api, { uploadPdfInChunks, submitToServer, dataUrlToFile } from '../lib/api';
@@ -21,6 +21,7 @@ import ModuloComunicadosCorreo from './comunicaciones/ModuloComunicadosCorreo';
 import ModuloRecibosHonorarios from './recibos/ModuloRecibosHonorarios';
 import ModuloRequisicionesPago from './recibos/ModuloRequisicionesPago';
 import ModuloClientesFijos from './clientes/ModuloClientesFijos';
+import ModuloConstanciasLaborales from './constancias/ModuloConstanciasLaborales';
 import LiveStatusBar from './common/LiveStatusBar';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -240,7 +241,7 @@ export default function AdminDashboard() {
   const currentLoggedUserName = localStorage.getItem('rd_user_name') || '';
   const isSistemas = checkIsSistemas(currentLoggedUserName);
 
-  const [activeView, setActiveView] = useState<'bitacoras' | 'chat' | 'comunicados' | 'agenda' | 'expedientes' | 'clientes_fijos' | 'recibos_honorarios' | 'requisiciones_pago' | 'mis_libros' | 'historial' | 'biblioteca' | 'nomina' | 'usuarios' | 'bolsa_empleo' | 'tareas_asignadas'>(() => {
+  const [activeView, setActiveView] = useState<'bitacoras' | 'chat' | 'comunicados' | 'agenda' | 'expedientes' | 'clientes_fijos' | 'constancias' | 'recibos_honorarios' | 'requisiciones_pago' | 'mis_libros' | 'historial' | 'biblioteca' | 'nomina' | 'usuarios' | 'bolsa_empleo' | 'tareas_asignadas'>(() => {
     const isSistemasUser = checkIsSistemas(localStorage.getItem('rd_user_name'));
     const saved = sessionStorage.getItem('rd_admin_active_view');
     // Jefatura (Víctor / Luis) JAMÁS debe entrar a la vista de usuarios & roles
@@ -1567,6 +1568,12 @@ export default function AdminDashboard() {
           badgeColor: 'emerald',
         },
         {
+          id: 'constancias',
+          label: 'Constancias & Cartas',
+          shortLabel: 'Cartas',
+          icon: <Stamp className="w-5 h-5 text-sky-300" />,
+        },
+        {
           id: 'recibos_honorarios',
           label: 'Recibos a Clientes',
           shortLabel: 'Clientes',
@@ -2743,6 +2750,13 @@ export default function AdminDashboard() {
             isJefatura={true}
             globalExpedientes={globalExpedientes}
           />
+        </div>
+      )}
+
+      {/* VISTA: CONSTANCIAS Y CARTAS LABORALES (SOLO JEFATURA) */}
+      {activeView === 'constancias' && (
+        <div className="animate-in fade-in duration-200">
+          <ModuloConstanciasLaborales currentUser={currentLoggedUserName || 'Víctor Román'} />
         </div>
       )}
 

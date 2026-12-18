@@ -3,6 +3,7 @@ import { prepareFileForUpload } from './fileUploadUtils';
 import { type ReciboNomina, type PlantillaEmpleadoNomina, EMPLEADOS_NOMINA_DEFAULT, isPagoEspecialRecibo, getReciboNominaTitulo, getReciboPeriodoTexto } from '../types/nomina';
 import type { ReciboCliente, RequisicionPago } from '../types/recibos';
 import type { ClienteFijo } from '../types/clientesFijos';
+import { computeNextCorrelativoConstancia, type ConstanciaLaboral } from '../types/constancias';
 
 export interface UserSession {
   token: string;
@@ -5201,6 +5202,181 @@ export async function supabaseDeleteClienteFijoPermanent(cliente: ClienteFijo): 
 
   const localFiltered = readLocalClientesFijos().filter(c => c.id !== cliente.id);
   writeLocalClientesFijos(localFiltered);
+}
+
+// -------------------------------------------------------------
+// CONSTANCIAS Y CARTAS LABORALES (SOLO JEFATURA)
+// -------------------------------------------------------------
+const STORAGE_KEY_CONSTANCIAS = 'rd_constancias_laborales_v1';
+const CACHE_KEY_CONSTANCIAS = 'constancias_laborales:all';
+
+function sortConstanciasDesc(list: ConstanciaLaboral[]): ConstanciaLaboral[] {
+  return [...list].sort((a, b) => (b.createdAt || b.fechaEmision || '').localeCompare(a.createdAt || a.fechaEmision || ''));
+}
+
+function readLocalConstancias(): ConstanciaLaboral[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_CONSTANCIAS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? sortConstanciasDesc(parsed) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalConstancias(list: ConstanciaLaboral[]): ConstanciaLaboral[] {
+  const sorted = sortConstanciasDesc(list);
+  try {
+    localStorage.setItem(STORAGE_KEY_CONSTANCIAS, JSON.stringify(sorted));
+  } catch { }
+  setCachedValue(CACHE_KEY_CONSTANCIAS, sorted);
+  return sorted;
+}
+
+function parseConstanciaRow(row: any): ConstanciaLaboral | null {
+  try {
+    if (!row?.contenido) return null;
+    const parsed = typeof row.contenido === 'string' ? JSON.parse(row.contenido) : row.contenido;
+    if (!parsed?.id || !parsed?.trabajadorNombre) return null;
+    return {
+      ...parsed,
+      cloudId: row.id ? String(row.id) : parsed.cloudId,
+      createdAt: parsed.createdAt || row.created_at || new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function supabaseGetConstanciasLaborales(forceRefresh = false): Promise<ConstanciaLaboral[]> {
+  if (forceRefresh) invalidateMemCache('constancias_laborales:');
+  const cached = getCachedValue<ConstanciaLaboral[]>(CACHE_KEY_CONSTANCIAS, 60000);
+  if (cached) return cached;
+
+  return runDeduplicated(CACHE_KEY_CONSTANCIAS, async () => {
+    try {
+      const { data, error } = await supabase
+        .from('investigaciones_kant')
+        .select('id, contenido, created_at')
+        .eq('categoria', 'constancia_laboral')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.warn('Error cargando constancias laborales:', error.message);
+        return readLocalConstancias();
+      }
+
+      const byId = new Map<string, ConstanciaLaboral>();
+      for (const row of data || []) {
+        const parsed = parseConstanciaRow(row);
+        if (parsed && !byId.has(parsed.id)) {
+          byId.set(parsed.id, parsed);
+        }
+      }
+
+      const sorted = sortConstanciasDesc(Array.from(byId.values()));
+      try {
+        localStorage.setItem(STORAGE_KEY_CONSTANCIAS, JSON.stringify(sorted));
+      } catch { }
+      return setCachedValue(CACHE_KEY_CONSTANCIAS, sorted);
+    } catch {
+      return readLocalConstancias();
+    }
+  });
+}
+
+export async function supabaseSaveConstanciaLaboral(constancia: ConstanciaLaboral): Promise<ConstanciaLaboral> {
+  const existingList = await supabaseGetConstanciasLaborales(false);
+  const year = Number((constancia.fechaEmision || '').slice(0, 4)) || new Date().getFullYear();
+  const payload: ConstanciaLaboral = {
+    ...constancia,
+    numeroCorrelativo: constancia.numeroCorrelativo || computeNextCorrelativoConstancia(existingList, year),
+    createdAt: constancia.createdAt || new Date().toISOString(),
+  };
+
+  let cloudId = payload.cloudId;
+  if (!cloudId) {
+    const { data: found } = await supabase
+      .from('investigaciones_kant')
+      .select('id, contenido')
+      .eq('categoria', 'constancia_laboral')
+      .ilike('contenido', `%${payload.id}%`)
+      .limit(3);
+    const match = (found || []).find((r: any) => parseConstanciaRow(r)?.id === payload.id);
+    if (match?.id) cloudId = String(match.id);
+  }
+
+  const titulo = `${payload.numeroCorrelativo} - ${payload.trabajadorNombre}`;
+  if (cloudId) {
+    const { error } = await supabase
+      .from('investigaciones_kant')
+      .update({
+        titulo,
+        autor: payload.emitidoPor || 'Jefatura',
+        contenido: JSON.stringify({ ...payload, cloudId }),
+        tags: ['constancia_laboral', payload.tipo, payload.firmanteSocio],
+      })
+      .eq('id', cloudId);
+
+    if (error) {
+      throw new Error(error.message || 'No se pudo actualizar la constancia en la nube.');
+    }
+    payload.cloudId = cloudId;
+  } else {
+    const { data, error } = await supabase
+      .from('investigaciones_kant')
+      .insert({
+        titulo,
+        categoria: 'constancia_laboral',
+        autor: payload.emitidoPor || 'Jefatura',
+        contenido: JSON.stringify(payload),
+        tags: ['constancia_laboral', payload.tipo, payload.firmanteSocio],
+      })
+      .select('id');
+
+    if (error) {
+      throw new Error(error.message || 'No se pudo guardar la constancia en la nube.');
+    }
+    const insertedId = Array.isArray(data) && data[0]?.id ? String(data[0].id) : undefined;
+    if (insertedId) payload.cloudId = insertedId;
+  }
+
+  invalidateMemCache('constancias_laborales:');
+  bumpTableVersion('investigaciones_kant');
+
+  const localRest = readLocalConstancias().filter(c => c.id !== payload.id);
+  writeLocalConstancias([payload, ...localRest]);
+  return payload;
+}
+
+export async function supabaseAnularConstanciaLaboral(constancia: ConstanciaLaboral): Promise<void> {
+  let cloudId = constancia.cloudId;
+  if (!cloudId) {
+    const { data } = await supabase
+      .from('investigaciones_kant')
+      .select('id, contenido')
+      .eq('categoria', 'constancia_laboral')
+      .ilike('contenido', `%${constancia.id}%`)
+      .limit(3);
+    const match = (data || []).find((r: any) => parseConstanciaRow(r)?.id === constancia.id);
+    if (match?.id) cloudId = String(match.id);
+  }
+
+  if (cloudId) {
+    const { error } = await supabase
+      .from('investigaciones_kant')
+      .delete()
+      .eq('id', cloudId);
+
+    if (error) {
+      throw new Error(error.message || 'No se pudo anular la constancia en la nube.');
+    }
+  }
+
+  invalidateMemCache('constancias_laborales:');
+  bumpTableVersion('investigaciones_kant');
+  writeLocalConstancias(readLocalConstancias().filter(c => c.id !== constancia.id));
 }
 
 

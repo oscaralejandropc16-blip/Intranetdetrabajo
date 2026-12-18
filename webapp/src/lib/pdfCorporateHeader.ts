@@ -39,6 +39,18 @@ const SOCIOS_CONFIG: Record<SocioFirmanteId, { nombreCompleto: string; nombreCor
   },
 };
 
+export function getSocioStaticAssets(socioId: SocioFirmanteId) {
+  const cfg = SOCIOS_CONFIG[socioId];
+  return {
+    id: socioId,
+    nombreCompleto: cfg.nombreCompleto,
+    nombreCorto: cfg.nombreCorto,
+    ipsa: cfg.ipsa,
+    firmaUrl: cfg.firmaUrl,
+    selloUrl: selloRdUrl,
+  };
+}
+
 export function detectSocioFirmante(nameOrEmail?: string | null): SocioFirmanteId | null {
   if (!nameOrEmail) return null;
   const norm = String(nameOrEmail)

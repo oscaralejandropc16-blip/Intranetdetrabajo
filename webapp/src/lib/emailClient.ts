@@ -1,5 +1,12 @@
 import { getAuthHeaders } from './supabase';
 import { generarReciboNominaBlob } from './pdfExportNomina';
+import { generarConstanciaLaboralBlob } from './pdfExportConstancia';
+import {
+  formatFechaConstanciaLarga,
+  getTipoConstanciaEtiquetaCorta,
+  getTipoConstanciaTitulo,
+  type ConstanciaLaboral,
+} from '../types/constancias';
 import {
   KNOWN_USERS_DIR,
   normalizeName,
@@ -760,6 +767,100 @@ export async function enviarAlertaCorreoConsultaNomina(params: {
       ok: false,
       sent: [],
       errorMessage: err?.message || 'No se pudo enviar el aviso por correo.'
+    };
+  }
+}
+
+export async function enviarConstanciaPorCorreo(params: {
+  constancia: ConstanciaLaboral;
+  destinoEmail: string;
+}): Promise<SendReciboEmailResult> {
+  const cleanEmail = String(params.destinoEmail || '').trim();
+  if (!isUsableEmail(cleanEmail)) {
+    return {
+      ok: false,
+      errorCode: 'INVALID_EMAIL',
+      errorMessage: 'Ingresa un correo electrónico válido para el trabajador.'
+    };
+  }
+
+  try {
+    const { constancia } = params;
+    const { blob, fileName } = await generarConstanciaLaboralBlob(constancia);
+    const contentBase64 = await blobToBase64(blob);
+    const tituloCorto = getTipoConstanciaEtiquetaCorta(constancia.tipo);
+    const tituloLargo = getTipoConstanciaTitulo(constancia.tipo);
+    const fechaTxt = formatFechaConstanciaLarga(constancia.fechaEmision);
+    const firmanteTxt =
+      constancia.firmanteSocio === 'luis'
+        ? 'Dr. Luis Martin Delgado Niño'
+        : 'Dr. Víctor Alfonso Román Acosta';
+
+    const subject = `${tituloCorto} (${constancia.numeroCorrelativo}) • Román & Delgado`;
+    const text = [
+      'ROMÁN & DELGADO C.A. — ESCRITORIO JURÍDICO',
+      `${tituloLargo} (${constancia.numeroCorrelativo})`,
+      '',
+      `Estimado(a) ${constancia.trabajadorNombre}:`,
+      `Adjunto enviamos su ${tituloCorto.toLowerCase()} emitida el ${fechaTxt} y debidamente firmada y sellada por ${firmanteTxt}.`,
+      '',
+      `Cargo indicado: ${constancia.trabajadorCargo}`,
+      `Destinatario: ${constancia.dirigidoA || 'A QUIEN PUEDA INTERESAR'}`,
+      '',
+      'Atentamente,',
+      'Dirección — Román & Delgado C.A.',
+    ].join('\n');
+
+    const html = `
+      <div style="font-family:Segoe UI,Arial,sans-serif;max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;color:#0f172a;">
+        <div style="background:#0f172a;padding:18px 24px;border-bottom:4px solid #c59b27;">
+          <div style="color:#ffffff;font-weight:800;font-size:16px;letter-spacing:0.4px;">ROMÁN &amp; DELGADO C.A.</div>
+          <div style="color:#e5bf43;font-size:11px;font-weight:700;margin-top:3px;text-transform:uppercase;">${escapeHtml(tituloLargo)} &bull; ${escapeHtml(constancia.numeroCorrelativo)}</div>
+        </div>
+        <div style="padding:22px 24px;font-size:14px;line-height:1.6;">
+          <p style="margin:0 0 12px 0;">Estimado(a) <strong>${escapeHtml(constancia.trabajadorNombre)}</strong>,</p>
+          <p style="margin:0 0 14px 0;">Adjunto encontrará en formato PDF su <strong>${escapeHtml(tituloCorto)}</strong> emitida en fecha <strong>${escapeHtml(fechaTxt)}</strong>, debidamente firmada y sellada por <strong>${escapeHtml(firmanteTxt)}</strong>.</p>
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid #1d4ed8;border-radius:8px;padding:12px 14px;font-size:13px;color:#334155;">
+            <div><strong>Referencia:</strong> ${escapeHtml(constancia.numeroCorrelativo)}</div>
+            <div><strong>Cargo:</strong> ${escapeHtml(constancia.trabajadorCargo)}</div>
+            <div><strong>Dirigida a:</strong> ${escapeHtml(constancia.dirigidoA || 'A QUIEN PUEDA INTERESAR')}</div>
+          </div>
+          <p style="margin:18px 0 0 0;font-size:12px;color:#64748b;">Documento emitido a través de la Plataforma KANT &mdash; Román &amp; Delgado C.A.</p>
+        </div>
+      </div>
+    `;
+
+    const apiRes = await sendEmailApiRequest({
+      to: cleanEmail,
+      subject,
+      text,
+      html,
+      attachment: {
+        filename: fileName,
+        contentBase64,
+        contentType: 'application/pdf'
+      }
+    });
+
+    if (!apiRes.ok) {
+      return {
+        ok: false,
+        errorCode: apiRes.errorCode,
+        errorMessage: apiRes.errorMessage
+      };
+    }
+
+    return {
+      ok: true,
+      provider: apiRes.data?.provider,
+      from: apiRes.data?.from,
+      to: apiRes.data?.to || cleanEmail
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      errorCode: 'CONSTANCIA_EMAIL_ERROR',
+      errorMessage: err?.message || 'No se pudo enviar la constancia por correo.'
     };
   }
 }
