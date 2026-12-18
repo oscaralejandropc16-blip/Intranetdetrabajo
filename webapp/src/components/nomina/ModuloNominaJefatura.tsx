@@ -1724,29 +1724,26 @@ Lo que se mantendrá 100% seguro e intacto:
   }, [filteredHistorial]);
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-200">
-      {/* 1. Header con Estética Ejecutiva Clara y Orden Prioritario en Móvil */}
-      <div className="bg-white border border-blue-200 rounded-3xl p-4 sm:p-6 lg:p-7 text-slate-900 shadow-md shadow-blue-950/8 relative overflow-hidden">
-        <div className="relative z-10 flex flex-col lg:grid lg:grid-cols-[1fr_auto] lg:items-center gap-3.5 sm:gap-4 lg:gap-5">
+    <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-200">
+      {/* 1. Header Compacto */}
+      <div className="bg-white border border-blue-200 rounded-3xl p-4 sm:p-5 text-slate-900 shadow-sm relative overflow-hidden">
+        <div className="relative z-10 flex flex-col lg:grid lg:grid-cols-[1fr_auto] lg:items-center gap-3 sm:gap-4">
           {/* Título principal */}
           <div className="min-w-0 order-1">
-            <div className="inline-flex items-center gap-2 px-3 py-1 bg-blue-100/80 text-[#1e3a8a] border border-blue-200 rounded-full text-[11px] sm:text-xs font-bold uppercase tracking-wider mb-2">
-              <Building2 className="w-3.5 h-3.5 text-blue-700 shrink-0" /> Módulo de Jefatura • Román & Delgado
-            </div>
-            <h2 className="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight text-slate-900 flex items-center gap-3">
-              <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-[#172554] to-[#1d4ed8] text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-900/20">
-                <Wallet className="w-5 h-5 sm:w-6 sm:h-6" />
+            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 flex items-center gap-3">
+              <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#172554] to-[#1d4ed8] text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-900/20">
+                <Wallet className="w-5 h-5" />
               </span>
-              <span>Control y Liquidación de Nómina</span>
+              <span>Nómina de Personal</span>
             </h2>
-            <p className="text-slate-500 text-xs sm:text-sm mt-1 max-w-2xl font-normal leading-relaxed">
-              Edita montos, descansos, préstamos y bonos. Al marcar como pagado, se descarga el recibo oficial en PDF y se envía la notificación inmediata al portal del empleado.
+            <p className="text-slate-500 text-xs sm:text-sm mt-1 max-w-2xl font-normal">
+              Liquidación de quincenas, pagos especiales, historial y fichas del equipo.
             </p>
           </div>
 
-          {/* Selector de Período a Liquidar: aparece primero debajo del título en teléfono y encima de pestañas en escritorio */}
+          {/* Selector de Período a Liquidar: solo en Quincena en Curso */}
           {activeTab === 'quincena_actual' && (
-            <div className="order-2 lg:order-3 lg:col-span-2 bg-blue-50/75 rounded-2xl border border-blue-200/90 p-3 sm:p-3.5 flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-2.5 sm:gap-3">
+            <div className="order-2 lg:order-3 lg:col-span-2 bg-blue-50/75 rounded-2xl border border-blue-200/90 p-3 flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-2.5">
               <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 sm:gap-2.5 w-full lg:w-auto">
                 <span className="text-[11px] font-black uppercase tracking-wider text-[#1e3a8a] sm:mr-1">
                   Período a liquidar:
@@ -1756,7 +1753,7 @@ Lo que se mantendrá 100% seguro e intacto:
                   <button
                     type="button"
                     onClick={() => setSelectedQuincena(1)}
-                    className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${selectedQuincena === 1 ? 'bg-[#1e3a8a] text-white shadow-2xs font-extrabold' : 'text-slate-600 hover:text-slate-900'
+                    className={`px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${selectedQuincena === 1 ? 'bg-[#1e3a8a] text-white shadow-2xs font-extrabold' : 'text-slate-600 hover:text-slate-900'
                       }`}
                   >
                     1ra Qna (1-15)
@@ -1764,7 +1761,7 @@ Lo que se mantendrá 100% seguro e intacto:
                   <button
                     type="button"
                     onClick={() => setSelectedQuincena(2)}
-                    className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${selectedQuincena === 2 ? 'bg-[#1e3a8a] text-white shadow-2xs font-extrabold' : 'text-slate-600 hover:text-slate-900'
+                    className={`px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${selectedQuincena === 2 ? 'bg-[#1e3a8a] text-white shadow-2xs font-extrabold' : 'text-slate-600 hover:text-slate-900'
                       }`}
                   >
                     2da Qna (16-Fin)
@@ -1776,7 +1773,7 @@ Lo que se mantendrá 100% seguro e intacto:
                   <select
                     value={selectedMes}
                     onChange={(e) => setSelectedMes(Number(e.target.value))}
-                    className="w-full sm:w-auto bg-white border border-blue-200 text-slate-800 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 cursor-pointer shadow-2xs"
+                    className="w-full sm:w-auto bg-white border border-blue-200 text-slate-800 rounded-xl px-3 py-1.5 text-xs font-bold outline-none focus:border-blue-500 cursor-pointer shadow-2xs"
                   >
                     {['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'].map((m, idx) => (
                       <option key={m} value={idx + 1}>{m}</option>
@@ -1787,7 +1784,7 @@ Lo que se mantendrá 100% seguro e intacto:
                   <select
                     value={selectedAnio}
                     onChange={(e) => setSelectedAnio(Number(e.target.value))}
-                    className="w-full sm:w-auto bg-white border border-blue-200 text-slate-800 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 cursor-pointer shadow-2xs"
+                    className="w-full sm:w-auto bg-white border border-blue-200 text-slate-800 rounded-xl px-3 py-1.5 text-xs font-bold outline-none focus:border-blue-500 cursor-pointer shadow-2xs"
                   >
                     {[2025, 2026, 2027].map(y => (
                       <option key={y} value={y}>{y}</option>
@@ -1797,92 +1794,94 @@ Lo que se mantendrá 100% seguro e intacto:
               </div>
 
               <span className="text-xs text-slate-600 font-medium lg:text-right">
-                Período: <strong className="text-slate-900 font-bold">{periodoInicio}</strong> al <strong className="text-slate-900 font-bold">{periodoFin}</strong>
+                Del <strong className="text-slate-900 font-bold">{periodoInicio}</strong> al <strong className="text-slate-900 font-bold">{periodoFin}</strong>
               </span>
             </div>
           )}
 
-          {/* Configuración de Tasa BCV Oficial (por fecha de pago / cierre de quincena) */}
-          <div className="order-3 lg:order-2 bg-slate-50/90 border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-2 w-full lg:w-auto shrink-0 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <span className={`w-2.5 h-2.5 rounded-full ${fechaTasaBcv === todayIso ? 'bg-emerald-500 animate-pulse' : 'bg-blue-500'}`} />
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-600">
-                  Tasa Oficial BCV
-                </span>
-                <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold ${fechaTasaBcv === todayIso ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>
-                  {fechaTasaBcv === todayIso ? 'En Vivo' : `Del ${isoToFechaEs(fechaTasaBcv)}`}
-                </span>
+          {/* Tasa BCV (solo cuando se liquida quincena en curso) */}
+          {activeTab === 'quincena_actual' && (
+            <div className="order-3 lg:order-2 bg-slate-50/90 border border-slate-200/90 rounded-2xl p-3 flex flex-col gap-1.5 w-full lg:w-auto shrink-0 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className={`w-2 h-2 rounded-full ${fechaTasaBcv === todayIso ? 'bg-emerald-500 animate-pulse' : 'bg-blue-500'}`} />
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-600">
+                    Tasa BCV
+                  </span>
+                  <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold ${fechaTasaBcv === todayIso ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>
+                    {fechaTasaBcv === todayIso ? 'Hoy' : isoToFechaEs(fechaTasaBcv)}
+                  </span>
+                </div>
+                <input
+                  type="date"
+                  value={fechaTasaBcv}
+                  max={todayIso}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    if (next) void cargarTasaBcvHeader(next, false);
+                  }}
+                  title="Fecha de pago para consultar tasa BCV"
+                  className="bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[11px] font-bold text-slate-700 outline-none focus:border-blue-500 cursor-pointer"
+                />
               </div>
-              <input
-                type="date"
-                value={fechaTasaBcv}
-                max={todayIso}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  if (next) void cargarTasaBcvHeader(next, false);
-                }}
-                title="Fecha real del pago / cierre de quincena para buscar la tasa BCV oficial de ese día"
-                className="bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[11px] font-bold text-slate-700 outline-none focus:border-blue-500 cursor-pointer"
-              />
+              <div className="flex items-center gap-2">
+                <span className="text-slate-800 font-extrabold text-sm">Bs.</span>
+                <input
+                  type="number"
+                  step="0.0001"
+                  value={tasaCambio}
+                  onChange={(e) => setTasaCambio(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-28 bg-white border border-slate-300 rounded-xl px-2.5 py-1 text-sm font-black text-slate-900 outline-none focus:border-blue-500 shadow-2xs"
+                  title="Tasa oficial del BCV"
+                />
+                <button
+                  type="button"
+                  onClick={() => void cargarTasaBcvHeader(fechaTasaBcv || todayIso, true)}
+                  disabled={isFetchingHeaderBcv}
+                  title="Actualizar tasa BCV"
+                  className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-slate-200/70 rounded-xl transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isFetchingHeaderBcv ? 'animate-spin text-blue-600' : ''}`} />
+                </button>
+              </div>
+              {bcvHeaderNote && (
+                <p className="text-[10px] font-semibold text-slate-500 leading-tight">
+                  {bcvHeaderNote}
+                </p>
+              )}
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-slate-800 font-extrabold text-base">Bs.</span>
-              <input
-                type="number"
-                step="0.0001"
-                value={tasaCambio}
-                onChange={(e) => setTasaCambio(Math.max(1, Number(e.target.value) || 1))}
-                className="w-32 bg-white border border-slate-300 rounded-xl px-2.5 py-1 text-sm font-black text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 shadow-2xs"
-                title="Tasa oficial del BCV"
-              />
-              <button
-                type="button"
-                onClick={() => void cargarTasaBcvHeader(fechaTasaBcv || todayIso, true)}
-                disabled={isFetchingHeaderBcv}
-                title="Consultar tasa oficial BCV de la fecha seleccionada"
-                className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-slate-200/70 rounded-xl transition-all cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className={`w-4 h-4 ${isFetchingHeaderBcv ? 'animate-spin text-blue-600' : ''}`} />
-              </button>
-            </div>
-            {bcvHeaderNote && (
-              <p className="text-[10px] font-semibold text-slate-500 leading-tight">
-                {bcvHeaderNote}
-              </p>
-            )}
-          </div>
+          )}
 
           {/* Navegación principal del módulo */}
-          <div className="order-4 lg:col-span-2 pt-3 border-t border-slate-100">
+          <div className="order-4 lg:col-span-2 pt-2.5 border-t border-slate-100">
             <div className="grid grid-cols-2 sm:inline-flex flex-wrap items-stretch sm:items-center gap-1.5 bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/80 w-full sm:w-auto">
               <button
                 onClick={() => setActiveTab('quincena_actual')}
-                className={`min-h-[40px] px-2.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer text-center whitespace-nowrap ${activeTab === 'quincena_actual' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                className={`min-h-[38px] px-2.5 sm:px-4 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer text-center whitespace-nowrap ${activeTab === 'quincena_actual' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                   }`}
               >
                 Quincena en Curso
               </button>
               <button
                 onClick={() => setActiveTab('pagos_especiales')}
-                className={`min-h-[40px] px-2.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center cursor-pointer text-center whitespace-nowrap ${activeTab === 'pagos_especiales' ? 'bg-white text-amber-800 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                className={`min-h-[38px] px-2.5 sm:px-4 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center cursor-pointer text-center whitespace-nowrap ${activeTab === 'pagos_especiales' ? 'bg-white text-amber-800 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                   }`}
               >
                 <span>Pagos Especiales ({recibosEspecialesCount})</span>
               </button>
               <button
                 onClick={() => setActiveTab('historial')}
-                className={`min-h-[40px] px-2.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer text-center whitespace-nowrap ${activeTab === 'historial' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                className={`min-h-[38px] px-2.5 sm:px-4 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer text-center whitespace-nowrap ${activeTab === 'historial' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                   }`}
               >
                 Historial ({recibosHistorial.length})
               </button>
               <button
                 onClick={() => setActiveTab('expedientes_personal')}
-                className={`min-h-[40px] px-2.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center cursor-pointer text-center whitespace-nowrap ${activeTab === 'expedientes_personal' ? 'bg-white text-indigo-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                className={`min-h-[38px] px-2.5 sm:px-4 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center cursor-pointer text-center whitespace-nowrap ${activeTab === 'expedientes_personal' ? 'bg-white text-indigo-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                   }`}
               >
-                <span>Expedientes RRHH ({plantillaPersonal.length})</span>
+                <span>Expedientes ({plantillaPersonal.length})</span>
               </button>
             </div>
           </div>
@@ -1891,36 +1890,34 @@ Lo que se mantendrá 100% seguro e intacto:
 
       {activeTab === 'quincena_actual' && (
         <>
-          {/* 2. KPIs y Métricas de la Quincena */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* KPI: Total Quincena en Bolívares */}
-            <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs relative overflow-hidden">
-              <div className="flex justify-between items-start">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Total Nómina Quincenal</span>
-                <div className="p-2.5 bg-emerald-50 rounded-2xl text-emerald-600 border border-emerald-100">
-                  <DollarSign className="w-5 h-5" />
+          {/* 2. KPIs Compactos de la Quincena */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200/90 shadow-2xs">
+              <div className="flex justify-between items-start gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Quincena</span>
+                <div className="p-2 bg-emerald-50 rounded-xl text-emerald-600 border border-emerald-100 shrink-0">
+                  <DollarSign className="w-4 h-4" />
                 </div>
               </div>
-              <div className="text-2xl font-black text-slate-900 mt-2">
+              <div className="text-lg sm:text-xl font-black text-slate-900 mt-1.5 truncate">
                 Bs. {kpis.totalNominaVes.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
               </div>
-              <div className="text-xs text-emerald-600 font-bold mt-1 flex items-center gap-1">
-                <ArrowUpRight className="w-3.5 h-3.5" /> Ref. $ {kpis.totalNominaUsd.toLocaleString('es-VE', { minimumFractionDigits: 2 })} (Tasa: {tasaCambio.toFixed(2)})
+              <div className="text-[11px] text-emerald-600 font-bold mt-0.5 flex items-center gap-1">
+                <ArrowUpRight className="w-3 h-3" /> $ {kpis.totalNominaUsd.toLocaleString('es-VE', { minimumFractionDigits: 2 })} (BCV {tasaCambio.toFixed(2)})
               </div>
             </div>
 
-            {/* KPI: Progreso de Pagos */}
-            <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs relative overflow-hidden">
-              <div className="flex justify-between items-start">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Estado de Liquidación</span>
-                <div className="p-2.5 bg-blue-50 rounded-2xl text-blue-600 border border-blue-100">
-                  <Users className="w-5 h-5" />
+            <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200/90 shadow-2xs">
+              <div className="flex justify-between items-start gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Pagos Realizados</span>
+                <div className="p-2 bg-blue-50 rounded-xl text-blue-600 border border-blue-100 shrink-0">
+                  <Users className="w-4 h-4" />
                 </div>
               </div>
-              <div className="text-2xl font-black text-slate-900 mt-2">
-                {kpis.pagadosCount} / {kpis.totalPersonal} <span className="text-xs font-bold text-slate-500">personal pagado</span>
+              <div className="text-lg sm:text-xl font-black text-slate-900 mt-1.5">
+                {kpis.pagadosCount} / {kpis.totalPersonal} <span className="text-xs font-bold text-slate-500">pagados</span>
               </div>
-              <div className="w-full bg-slate-100 h-2 rounded-full mt-2.5 overflow-hidden">
+              <div className="w-full bg-slate-100 h-1.5 rounded-full mt-2 overflow-hidden">
                 <div
                   className="bg-emerald-500 h-full rounded-full transition-all duration-500"
                   style={{ width: `${(kpis.pagadosCount / Math.max(1, kpis.totalPersonal)) * 100}%` }}
@@ -1928,58 +1925,56 @@ Lo que se mantendrá 100% seguro e intacto:
               </div>
             </div>
 
-            {/* KPI: Total Asignaciones */}
-            <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs relative overflow-hidden">
-              <div className="flex justify-between items-start">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Total Devengado Base</span>
-                <div className="p-2.5 bg-indigo-50 rounded-2xl text-indigo-600 border border-indigo-100">
-                  <TrendingUp className="w-5 h-5" />
+            <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200/90 shadow-2xs">
+              <div className="flex justify-between items-start gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Sueldos y Extras</span>
+                <div className="p-2 bg-indigo-50 rounded-xl text-indigo-600 border border-indigo-100 shrink-0">
+                  <TrendingUp className="w-4 h-4" />
                 </div>
               </div>
-              <div className="text-2xl font-black text-slate-900 mt-2">
+              <div className="text-lg sm:text-xl font-black text-slate-900 mt-1.5">
                 $ {kpis.totalDevengado.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
               </div>
-              <span className="text-xs text-slate-500 font-medium mt-1 block">Sueldos quincenales e incrementos</span>
+              <span className="text-[11px] text-slate-500 font-medium block mt-0.5">Base quincenal e incrementos</span>
             </div>
 
-            {/* KPI: Retenciones y Préstamos */}
-            <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs relative overflow-hidden">
-              <div className="flex justify-between items-start">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Total Deducciones</span>
-                <div className="p-2.5 bg-rose-50 rounded-2xl text-rose-600 border border-rose-100">
-                  <ArrowDownRight className="w-5 h-5" />
+            <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200/90 shadow-2xs">
+              <div className="flex justify-between items-start gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Faltas y Descuentos</span>
+                <div className="p-2 bg-rose-50 rounded-xl text-rose-600 border border-rose-100 shrink-0">
+                  <ArrowDownRight className="w-4 h-4" />
                 </div>
               </div>
-              <div className="text-2xl font-black text-rose-600 mt-2">
+              <div className="text-lg sm:text-xl font-black text-rose-600 mt-1.5">
                 $ {kpis.totalDeducciones.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
               </div>
-              <span className="text-xs text-slate-500 font-medium mt-1 block">Leyes (IVSS/Banavih) y préstamos</span>
+              <span className="text-[11px] text-slate-500 font-medium block mt-0.5">Descuentos y préstamos</span>
             </div>
           </div>
 
           {/* 3. Acciones de Nómina, Búsqueda y Filtros */}
-          <div className="bg-white rounded-3xl border border-slate-200/90 p-4 shadow-2xs flex flex-col md:flex-row justify-between items-center gap-4">
+          <div className="bg-white rounded-3xl border border-slate-200/90 p-3.5 sm:p-4 shadow-2xs flex flex-col md:flex-row justify-between items-center gap-3">
             <div className="flex items-center gap-3 w-full md:w-auto">
               <button
                 onClick={handleAbrirAgregarTrabajador}
-                className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-black text-xs flex items-center gap-2 shadow-md shadow-blue-600/25 transition-all cursor-pointer whitespace-nowrap active:scale-95"
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-black text-xs flex items-center gap-2 shadow-sm shadow-blue-600/20 transition-all cursor-pointer whitespace-nowrap active:scale-95"
               >
-                <UserPlus className="w-4 h-4" /> + Agregar Trabajador a Nómina
+                <UserPlus className="w-4 h-4" /> + Nuevo Trabajador
               </button>
               <span className="text-xs font-bold text-slate-400 hidden sm:inline">
-                {plantillaPersonal.length} miembros registrados
+                {plantillaPersonal.length} activos
               </span>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
-              <div className="relative w-full sm:w-72">
+            <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full md:w-auto">
+              <div className="relative w-full sm:w-64">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="Buscar por nombre, cédula o cargo..."
+                  placeholder="Buscar por nombre o cédula..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl pl-10 pr-4 py-2 text-xs font-bold text-slate-800 outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 transition-all shadow-2xs"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-2 text-xs font-bold text-slate-800 outline-none focus:border-blue-500 focus:bg-white transition-all"
                 />
               </div>
 
@@ -2184,8 +2179,8 @@ Lo que se mantendrá 100% seguro e intacto:
               <table className="w-full text-left border-collapse">
                 <thead className="bg-[#dbeafe] text-[#1e3a8a] border-b border-blue-200 text-[11px] font-extrabold uppercase tracking-wider">
                   <tr>
-                    <th className="py-3.5 px-4">Trabajador, Cédula &amp; Pago</th>
-                    <th className="py-3.5 px-3 text-right whitespace-nowrap">Base / Movimientos</th>
+                    <th className="py-3.5 px-4">Trabajador</th>
+                    <th className="py-3.5 px-3 text-right whitespace-nowrap">Sueldo y Ajustes</th>
                     <th className="py-3.5 px-3 text-right whitespace-nowrap">Neto a Pagar</th>
                     <th className="py-3.5 px-3 text-center whitespace-nowrap">Estado</th>
                     <th className="py-3.5 px-4 text-right whitespace-nowrap">Acciones</th>
@@ -2395,7 +2390,7 @@ Lo que se mantendrá 100% seguro e intacto:
                       onClick={handleAbrirAgregarTrabajador}
                       className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-md shadow-blue-600/20 transition-all cursor-pointer flex items-center gap-2"
                     >
-                      <UserPlus className="w-4 h-4" /> + Agregar Trabajador a Nómina
+                      <UserPlus className="w-4 h-4" /> + Nuevo Trabajador
                     </button>
                   </div>
                 </div>
@@ -2405,28 +2400,25 @@ Lo que se mantendrá 100% seguro e intacto:
         </>
       )}
 
-      {/* 5. Historial General y Consulta de Pagos por Empleado */}
+      {/* 5. Historial General y Consulta de Pagos */}
       {activeTab === 'historial' && (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-sm space-y-6">
-          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-slate-100 pb-6">
+        <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-sm space-y-5">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-4">
             <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-xs font-bold uppercase tracking-wider mb-2">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Auditoría de Pagos & Desembolsos
-              </div>
-              <h3 className="text-xl sm:text-2xl font-black text-slate-900 flex items-center gap-2">
-                <FileText className="w-6 h-6 text-blue-600" /> Historial de Pagos Realizados por Empleado
+              <h3 className="text-lg sm:text-xl font-black text-slate-900 flex items-center gap-2">
+                <FileText className="w-5 h-5 text-blue-600" /> Historial de Pagos ({recibosHistorial.length})
               </h3>
-              <p className="text-slate-500 text-xs sm:text-sm mt-1 max-w-3xl">
-                Consulta y audita todos los recibos liquidados por Jefatura, filtra por cualquier colaborador (Legal, Marketing, Servicios Generales, Contabilidad, Sistemas), verifica referencias bancarias y reimprime recibos en PDF.
+              <p className="text-slate-500 text-xs mt-0.5">
+                Filtra recibos pagados, revisa referencias bancarias y descarga PDFs.
               </p>
             </div>
 
             <button
               onClick={fetchRecibos}
               disabled={loading}
-              className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50 shrink-0"
+              className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50 shrink-0"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Actualizar Datos
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Actualizar
             </button>
           </div>
 
@@ -2964,31 +2956,26 @@ Lo que se mantendrá 100% seguro e intacto:
         </div>
       )}
 
-      {/* 5.1 Directorio y Expedientes Digitales de Personal (RRHH) */}
+      {/* 5.1 Directorio y Expedientes de Personal */}
       {activeTab === 'expedientes_personal' && (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 lg:p-8 shadow-sm space-y-6">
-          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-slate-100 pb-6">
+        <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-sm space-y-5">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-4">
             <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-full text-xs font-bold uppercase tracking-wider mb-2">
-                <FolderGit2 className="w-3.5 h-3.5" /> Talento Humano & Expedientes Digitales
-              </div>
-              <h3 className="text-xl sm:text-2xl font-black text-slate-900 flex items-center gap-2">
-                Expedientes del Personal & Historia de Vida
+              <h3 className="text-lg sm:text-xl font-black text-slate-900 flex items-center gap-2">
+                <FolderGit2 className="w-5 h-5 text-indigo-600" /> Expedientes del Personal
               </h3>
-              <p className="text-slate-500 text-xs sm:text-sm mt-1 max-w-3xl">
-                Dossier integral de cada trabajador: datos civiles, archivador digital (Cédula, RIF, Contrato de Honorarios o Nómina, CV, Títulos), libro cronológico de novedades y su historial de pagos.
+              <p className="text-slate-500 text-xs mt-0.5">
+                Contratos, documentos e historial de pagos de cada miembro del equipo.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
-              <button
-                type="button"
-                onClick={handleAbrirAgregarTrabajador}
-                className="w-full sm:w-auto justify-center px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-md shadow-blue-600/20 transition-all cursor-pointer flex items-center gap-2 active:scale-95"
-              >
-                <UserPlus className="w-4 h-4" /> + Incorporar a Nómina / RRHH
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleAbrirAgregarTrabajador}
+              className="w-full sm:w-auto justify-center px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-sm shadow-blue-600/20 transition-all cursor-pointer flex items-center gap-2 active:scale-95 shrink-0"
+            >
+              <UserPlus className="w-4 h-4" /> + Nuevo Trabajador
+            </button>
           </div>
 
           {/* Filtros por Departamento */}
@@ -3229,60 +3216,35 @@ Lo que se mantendrá 100% seguro e intacto:
             {/* Modal Body */}
             <div className="p-4 sm:p-6 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-5 sm:space-y-6">
 
-              {/* SELECTOR DE MODALIDAD DE COBRO: QUINCENAL (50%) VS MENSUAL COMPLETO (100% • EL ÚLTIMO) */}
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5">
-                <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-1">
-                  <span className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                    <Wallet className="w-4 h-4 text-blue-600" /> Modalidad de Pago de este Recibo
-                  </span>
-                  <span className="text-xs font-bold text-slate-500">
-                    Sueldo Mensual Base: <strong className="text-slate-900 font-extrabold">$ {editingRecibo.sueldoBaseMensual.toFixed(2)}</strong>
+              {/* FRECUENCIA COMPACTA: QUINCENAL (50%) VS MES COMPLETO (100%) */}
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="text-xs">
+                  <span className="font-black uppercase tracking-wider text-slate-700 block sm:inline">Frecuencia de pago</span>
+                  <span className="text-slate-500 sm:ml-2">
+                    Base mensual: <strong className="text-slate-900">$ {editingRecibo.sueldoBaseMensual.toFixed(2)}</strong>
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 sm:inline-flex bg-white p-1 rounded-xl border border-slate-200">
                   <button
                     type="button"
                     onClick={() => handleToggleModalidadLiquidacion('quincenal')}
-                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${editingRecibo.modalidadLiquidacion !== 'mensual_completo'
-                      ? 'bg-blue-50/80 border-blue-500 text-blue-950 ring-2 ring-blue-500/20 shadow-xs'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100/70'
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${editingRecibo.modalidadLiquidacion !== 'mensual_completo'
+                      ? 'bg-blue-600 text-white shadow-2xs font-black'
+                      : 'text-slate-600 hover:text-slate-900'
                       }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black flex items-center gap-2">
-                        <span className={`w-2.5 h-2.5 rounded-full ${editingRecibo.modalidadLiquidacion !== 'mensual_completo' ? 'bg-blue-600' : 'bg-slate-300'}`} />
-                        Pago Quincenal (50%)
-                      </span>
-                      <span className="text-xs font-black text-slate-900">
-                        $ {(editingRecibo.sueldoBaseMensual / 2).toFixed(2)}
-                      </span>
-                    </div>
-                    <span className="text-[11px] text-slate-500 block mt-1">
-                      15 días de labor • Pago habitual fraccionado (15 y Último)
-                    </span>
+                    Quincenal 50% ($ {(editingRecibo.sueldoBaseMensual / 2).toFixed(2)})
                   </button>
-
                   <button
                     type="button"
                     onClick={() => handleToggleModalidadLiquidacion('mensual_completo')}
-                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${editingRecibo.modalidadLiquidacion === 'mensual_completo'
-                      ? 'bg-indigo-50/80 border-indigo-500 text-indigo-950 ring-2 ring-indigo-500/20 shadow-xs'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100/70'
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${editingRecibo.modalidadLiquidacion === 'mensual_completo'
+                      ? 'bg-indigo-600 text-white shadow-2xs font-black'
+                      : 'text-slate-600 hover:text-slate-900'
                       }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black flex items-center gap-2">
-                        <span className={`w-2.5 h-2.5 rounded-full ${editingRecibo.modalidadLiquidacion === 'mensual_completo' ? 'bg-indigo-600' : 'bg-slate-300'}`} />
-                        Un Solo Pago • Mes Completo (100%)
-                      </span>
-                      <span className="text-xs font-black text-indigo-900">
-                        $ {editingRecibo.sueldoBaseMensual.toFixed(2)}
-                      </span>
-                    </div>
-                    <span className="text-[11px] text-slate-500 block mt-1">
-                      30 días completos • Para quien cobra todo junto a fin de mes (El Último)
-                    </span>
+                    Mes Completo 100% ($ {editingRecibo.sueldoBaseMensual.toFixed(2)})
                   </button>
                 </div>
               </div>
@@ -3531,21 +3493,18 @@ Lo que se mantendrá 100% seguro e intacto:
                   const isRefRequerida = editingRecibo.tipoPago !== 'Efectivo';
 
                   return (
-                    <div className={`p-4 rounded-2xl border transition-all ${!isRefValida
-                      ? 'bg-rose-50/70 border-rose-300 ring-2 ring-rose-400/20'
-                      : 'bg-slate-50 border-slate-200'
-                      } space-y-2`}>
-                      <div className="flex justify-between items-center">
+                    <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-2 transition-all">
+                      <div className="flex justify-between items-center gap-2">
                         <label className="text-xs font-black uppercase text-slate-800 flex items-center gap-1">
-                          <span>Número de Referencia Bancaria</span>
+                          <span>Número de Referencia</span>
                           {isRefRequerida && <span className="text-rose-600 font-black">*</span>}
                         </label>
                         {isRefRequerida && (
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isRefValida
                             ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-rose-100 text-rose-700 font-extrabold animate-pulse'
+                            : 'bg-amber-100 text-amber-800'
                             }`}>
-                            {isRefValida ? 'Referencia ingresada' : 'Requerido para emitir'}
+                            {isRefValida ? 'Lista' : 'Obligatoria'}
                           </span>
                         )}
                       </div>
@@ -3554,21 +3513,14 @@ Lo que se mantendrá 100% seguro e intacto:
                         required={isRefRequerida}
                         value={editingRecibo.referenciaPago || ''}
                         onChange={(e) => setEditingRecibo({ ...editingRecibo, referenciaPago: e.target.value })}
-                        className={`w-full bg-white border rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900 outline-none shadow-xs transition-colors ${!isRefValida
-                          ? 'border-rose-400 focus:border-rose-500'
-                          : 'border-slate-300 focus:border-emerald-500'
-                          }`}
+                        className="w-full bg-white border border-slate-300 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900 outline-none shadow-xs transition-colors"
                         placeholder="Ej: 849201 (Transferencia o Pago Móvil)"
                       />
-                      {!isRefValida ? (
-                        <p className="text-[11px] text-rose-700 font-bold flex items-center gap-1">
-                          <span>Debes ingresar la referencia bancaria para poder confirmar y emitir el pago.</span>
-                        </p>
-                      ) : (
-                        <p className="text-[11px] text-slate-500">
-                          Aparecerá en el recibo PDF oficial y en la notificación instantánea del trabajador.
-                        </p>
-                      )}
+                      <p className="text-[11px] text-slate-500">
+                        {isRefValida
+                          ? 'Aparecerá en el recibo PDF oficial y en la notificación del trabajador.'
+                          : 'Ingresa la referencia bancaria para habilitar el botón de pago.'}
+                      </p>
                     </div>
                   );
                 })()}
@@ -4174,7 +4126,7 @@ Lo que se mantendrá 100% seguro e intacto:
                     required
                     value={workerForm.nombre}
                     onChange={(e) => setWorkerForm({ ...workerForm, nombre: e.target.value })}
-                    placeholder="Ej: Carmen Luisa Delgado"
+                    placeholder="Ej: María Pérez"
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-900 outline-none focus:border-blue-500 focus:bg-white transition-all"
                   />
                 </div>
