@@ -1,4 +1,6 @@
 import { getAuthHeaders } from './supabase';
+import { getTipoEventoMeta, type EventoAgenda } from '../types/agenda';
+import { buildGoogleCalendarTemplateUrl } from './googleCalendar';
 import { generarReciboNominaBlob } from './pdfExportNomina';
 import { generarConstanciaLaboralBlob } from './pdfExportConstancia';
 import {
@@ -863,6 +865,74 @@ export async function enviarConstanciaPorCorreo(params: {
       ok: false,
       errorCode: 'CONSTANCIA_EMAIL_ERROR',
       errorMessage: err?.message || 'No se pudo enviar la constancia por correo.'
+    };
+  }
+}
+
+export async function enviarInvitacionAgendaPorCorreo(params: {
+  evento: EventoAgenda;
+  recipients: string[];
+}): Promise<{ ok: boolean; sent: string[]; failedCount?: number; errorMessage?: string }> {
+  const validRecipients = Array.from(
+    new Set(
+      (params.recipients || [])
+        .map(e => String(e || '').trim().toLowerCase())
+        .filter(e => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e))
+    )
+  ).slice(0, 40);
+
+  if (validRecipients.length === 0) {
+    return {
+      ok: false,
+      sent: [],
+      errorMessage: 'No hay correos válidos seleccionados para enviar la invitación.'
+    };
+  }
+
+  try {
+    const meta = getTipoEventoMeta(params.evento.tipo);
+    const googleCalendarUrl = buildGoogleCalendarTemplateUrl({
+      ...params.evento,
+      destinatariosEmails: validRecipients,
+    });
+
+    const response = await fetch('/api/send-email', {
+      method: 'POST',
+      headers: getAuthHeaders(true),
+      body: JSON.stringify({
+        kind: 'agenda_evento_ics',
+        eventId: params.evento.id,
+        titulo: params.evento.titulo,
+        tipoLabel: meta.shortLabel,
+        fecha: params.evento.fecha,
+        horaInicio: params.evento.horaInicio,
+        horaFin: params.evento.horaFin || '',
+        lugar: params.evento.lugar || '',
+        expediente: params.evento.expedienteRelacionado || '',
+        descripcion: params.evento.descripcion || '',
+        creatorName: params.evento.createdBy || 'Equipo KANT',
+        googleCalendarUrl,
+        recipients: validRecipients,
+      })
+    });
+
+    const json = await response.json().catch(() => ({}));
+    if (!response.ok || json?.error) {
+      return {
+        ok: false,
+        sent: [],
+        errorMessage: json?.error?.message || `Error HTTP ${response.status}`
+      };
+    }
+
+    const sent = Array.isArray(json?.data?.sent) ? json.data.sent : validRecipients;
+    const failedCount = typeof json?.data?.failedCount === 'number' ? json.data.failedCount : 0;
+    return { ok: true, sent, failedCount };
+  } catch (err: any) {
+    return {
+      ok: false,
+      sent: [],
+      errorMessage: err?.message || 'No se pudo enviar la invitación de calendario por correo.'
     };
   }
 }

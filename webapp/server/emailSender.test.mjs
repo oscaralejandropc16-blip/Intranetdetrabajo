@@ -93,3 +93,38 @@ test('consulta_nomina dirigida a Victor Roman solo envia a victorroman@romanydel
   assert.equal(res.status, 200);
   assert.deepEqual(sent.map((m) => m.to), ['victorroman@romanydelgado.com']);
 });
+
+test('agenda_evento_ics envia invitacion .ics generada en servidor e ignora adjuntos/URLs arbitrarios', async () => {
+  const token = signSessionToken({ username: 'mariela', role: 'empleado', isAdmin: false }, TEST_ENV.DATABASE_URL);
+  const sent = [];
+  const res = await handleSendEmailRequest({
+    method: 'POST',
+    authHeader: `Bearer ${token}`,
+    body: {
+      kind: 'agenda_evento_ics',
+      eventId: 'ev_123',
+      titulo: 'Audiencia Preliminar',
+      tipoLabel: 'Audiencia',
+      fecha: '2026-12-23',
+      horaInicio: '09:30',
+      lugar: 'Tribunal Segundo',
+      expediente: 'RD-2026-001',
+      creatorName: 'Mariela',
+      googleCalendarUrl: 'https://evil.example/phish',
+      attachment: { filename: 'malicious.exe', contentBase64: 'AAAA' },
+      recipients: ['victorroman@romanydelgado.com', 'lcastillog711@gmail.com']
+    },
+    env: TEST_ENV,
+    createTransportImpl: makeMockTransport(sent)
+  });
+
+  assert.equal(res.status, 200);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].attachments.length, 1);
+  assert.equal(sent[0].attachments[0].filename, 'Agenda_KANT.ics');
+  assert.equal(sent[0].attachments[0].contentType, 'text/calendar; charset=utf-8');
+  const icsStr = sent[0].attachments[0].content.toString('utf8');
+  assert.ok(icsStr.includes('BEGIN:VCALENDAR'));
+  assert.ok(icsStr.includes('DTSTART;TZID=America/Caracas:20261223T093000'));
+  assert.ok(!sent[0].html.includes('evil.example'));
+});

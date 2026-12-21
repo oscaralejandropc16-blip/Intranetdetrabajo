@@ -22,6 +22,7 @@ import ModuloRecibosHonorarios from './recibos/ModuloRecibosHonorarios';
 import ModuloRequisicionesPago from './recibos/ModuloRequisicionesPago';
 import ModuloClientesFijos from './clientes/ModuloClientesFijos';
 import ModuloConstanciasLaborales from './constancias/ModuloConstanciasLaborales';
+import ModuloAgendaAudiencias from './agenda/ModuloAgendaAudiencias';
 import LiveStatusBar from './common/LiveStatusBar';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -241,7 +242,7 @@ export default function AdminDashboard() {
   const currentLoggedUserName = localStorage.getItem('rd_user_name') || '';
   const isSistemas = checkIsSistemas(currentLoggedUserName);
 
-  const [activeView, setActiveView] = useState<'bitacoras' | 'chat' | 'comunicados' | 'agenda' | 'expedientes' | 'clientes_fijos' | 'constancias' | 'recibos_honorarios' | 'requisiciones_pago' | 'mis_libros' | 'historial' | 'biblioteca' | 'nomina' | 'usuarios' | 'bolsa_empleo' | 'tareas_asignadas'>(() => {
+  const [activeView, setActiveView] = useState<'bitacoras' | 'chat' | 'comunicados' | 'agenda' | 'agenda_audiencias' | 'expedientes' | 'clientes_fijos' | 'constancias' | 'recibos_honorarios' | 'requisiciones_pago' | 'mis_libros' | 'historial' | 'biblioteca' | 'nomina' | 'usuarios' | 'bolsa_empleo' | 'tareas_asignadas'>(() => {
     const isSistemasUser = checkIsSistemas(localStorage.getItem('rd_user_name'));
     const saved = sessionStorage.getItem('rd_admin_active_view');
     // Jefatura (Víctor / Luis) JAMÁS debe entrar a la vista de usuarios & roles
@@ -1543,6 +1544,12 @@ export default function AdminDashboard() {
           icon: <Scale className="w-5 h-5 text-sky-400" />,
         },
         {
+          id: 'agenda_audiencias',
+          label: 'Agenda & Audiencias',
+          shortLabel: 'Agenda',
+          icon: <CalendarIcon className="w-5 h-5 text-amber-300" />,
+        },
+        {
           id: 'clientes_fijos',
           label: 'Clientes Fijos',
           shortLabel: 'Fijos',
@@ -2749,6 +2756,18 @@ export default function AdminDashboard() {
             currentUser={currentLoggedUserName || 'Jefatura'}
             isJefatura={true}
             globalExpedientes={globalExpedientes}
+          />
+        </div>
+      )}
+
+      {/* VISTA: AGENDA & AUDIENCIAS */}
+      {activeView === 'agenda_audiencias' && (
+        <div className="animate-in fade-in duration-200">
+          <ModuloAgendaAudiencias
+            currentUser={currentLoggedUserName || 'Jefatura'}
+            currentUserEmail={localStorage.getItem('rd_user_email') || ''}
+            isJefatura={true}
+            expedientes={globalExpedientes}
           />
         </div>
       )}

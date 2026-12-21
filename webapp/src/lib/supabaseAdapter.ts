@@ -4,6 +4,7 @@ import { type ReciboNomina, type PlantillaEmpleadoNomina, EMPLEADOS_NOMINA_DEFAU
 import type { ReciboCliente, RequisicionPago } from '../types/recibos';
 import type { ClienteFijo } from '../types/clientesFijos';
 import { computeNextCorrelativoConstancia, type ConstanciaLaboral } from '../types/constancias';
+import { sortEventosAgendaAsc, type EventoAgenda } from '../types/agenda';
 
 export interface UserSession {
   token: string;
@@ -2154,7 +2155,7 @@ export async function supabaseGetInvestigaciones(): Promise<any[]> {
     const { data, error } = await supabase
       .from('investigaciones_kant')
       .select('id, titulo, categoria, contenido, autor, tags, created_at, archivos_url')
-      .not('categoria', 'in', '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","requisicion_pago","correlativo_requisicion","system_users_directory","system_deleted_users_history","nomina_plantilla")')
+      .not('categoria', 'in', '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","requisicion_pago","correlativo_requisicion","system_users_directory","system_deleted_users_history","nomina_plantilla","cliente_fijo","constancia_laboral","evento_agenda")')
       .order('created_at', { ascending: false })
       .limit(30);
 
@@ -4700,7 +4701,7 @@ export async function supabaseBootstrapAdmin(isSistemas = false, includeStatic =
             type: 'not',
             col: 'categoria',
             op: 'in',
-            val: '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","requisicion_pago","correlativo_requisicion","system_users_directory","system_deleted_users_history","nomina_plantilla")'
+            val: '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","requisicion_pago","correlativo_requisicion","system_users_directory","system_deleted_users_history","nomina_plantilla","cliente_fijo","constancia_laboral","evento_agenda")'
           }],
           order: [{ col: 'created_at', ascending: false }],
           limit: 30,
@@ -5377,6 +5378,262 @@ export async function supabaseAnularConstanciaLaboral(constancia: ConstanciaLabo
   invalidateMemCache('constancias_laborales:');
   bumpTableVersion('investigaciones_kant');
   writeLocalConstancias(readLocalConstancias().filter(c => c.id !== constancia.id));
+}
+
+// =============================================================
+// 19. AGENDA & AUDIENCIAS COMPARTIDA (CATEGORÍA 'evento_agenda')
+// =============================================================
+const STORAGE_KEY_EVENTOS_AGENDA = 'rd_agenda_audiencias_v1';
+const CACHE_KEY_EVENTOS_AGENDA = 'agenda_audiencias:all';
+
+function readLocalEventosAgenda(): EventoAgenda[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_EVENTOS_AGENDA);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? sortEventosAgendaAsc(parsed) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalEventosAgenda(list: EventoAgenda[]): EventoAgenda[] {
+  const sorted = sortEventosAgendaAsc(list);
+  try {
+    localStorage.setItem(STORAGE_KEY_EVENTOS_AGENDA, JSON.stringify(sorted));
+  } catch { }
+  setCachedValue(CACHE_KEY_EVENTOS_AGENDA, sorted);
+  return sorted;
+}
+
+function parseEventoAgendaRow(row: any): EventoAgenda | null {
+  try {
+    if (!row?.contenido) return null;
+    const parsed = typeof row.contenido === 'string' ? JSON.parse(row.contenido) : row.contenido;
+    if (!parsed?.id || !parsed?.titulo || !parsed?.fecha) return null;
+    return {
+      ...parsed,
+      cloudId: row.id ? String(row.id) : parsed.cloudId,
+      createdAt: parsed.createdAt || row.created_at || new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function supabaseGetEventosAgenda(forceRefresh = false): Promise<EventoAgenda[]> {
+  if (forceRefresh) invalidateMemCache('agenda_audiencias:');
+  const cached = getCachedValue<EventoAgenda[]>(CACHE_KEY_EVENTOS_AGENDA, 45000);
+  if (cached) return cached;
+
+  return runDeduplicated(CACHE_KEY_EVENTOS_AGENDA, async () => {
+    try {
+      const { data, error } = await supabase
+        .from('investigaciones_kant')
+        .select('id, contenido, created_at')
+        .eq('categoria', 'evento_agenda')
+        .order('created_at', { ascending: false })
+        .limit(250);
+
+      if (error) {
+        console.warn('Error cargando agenda de audiencias:', error.message);
+        return readLocalEventosAgenda();
+      }
+
+      const byId = new Map<string, EventoAgenda>();
+      for (const row of data || []) {
+        const parsed = parseEventoAgendaRow(row);
+        if (parsed && !byId.has(parsed.id)) {
+          byId.set(parsed.id, parsed);
+        }
+      }
+
+      const sorted = sortEventosAgendaAsc(Array.from(byId.values()));
+      try {
+        localStorage.setItem(STORAGE_KEY_EVENTOS_AGENDA, JSON.stringify(sorted));
+      } catch { }
+      return setCachedValue(CACHE_KEY_EVENTOS_AGENDA, sorted);
+    } catch {
+      return readLocalEventosAgenda();
+    }
+  });
+}
+
+export async function supabaseSaveEventoAgenda(evento: EventoAgenda): Promise<EventoAgenda> {
+  const payload: EventoAgenda = {
+    ...evento,
+    titulo: String(evento.titulo || '').trim(),
+    fecha: String(evento.fecha || '').trim(),
+    horaInicio: String(evento.horaInicio || '09:00').trim(),
+    createdAt: evento.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  let cloudId = payload.cloudId;
+  if (!cloudId) {
+    const { data: found } = await supabase
+      .from('investigaciones_kant')
+      .select('id, contenido')
+      .eq('categoria', 'evento_agenda')
+      .ilike('contenido', `%${payload.id}%`)
+      .limit(3);
+    const match = (found || []).find((r: any) => parseEventoAgendaRow(r)?.id === payload.id);
+    if (match?.id) cloudId = String(match.id);
+  }
+
+  const tituloRow = `AGENDA-${payload.fecha}-${payload.titulo}`.slice(0, 140);
+  if (cloudId) {
+    const { error } = await supabase
+      .from('investigaciones_kant')
+      .update({
+        titulo: tituloRow,
+        autor: payload.createdBy || 'Equipo KANT',
+        contenido: JSON.stringify({ ...payload, cloudId }),
+        tags: ['evento_agenda', payload.tipo, payload.fecha],
+      })
+      .eq('id', cloudId);
+
+    if (error) {
+      throw new Error(error.message || 'No se pudo actualizar el evento en la nube.');
+    }
+    payload.cloudId = cloudId;
+  } else {
+    const { data, error } = await supabase
+      .from('investigaciones_kant')
+      .insert({
+        titulo: tituloRow,
+        categoria: 'evento_agenda',
+        autor: payload.createdBy || 'Equipo KANT',
+        contenido: JSON.stringify(payload),
+        tags: ['evento_agenda', payload.tipo, payload.fecha],
+      })
+      .select('id');
+
+    if (error) {
+      throw new Error(error.message || 'No se pudo guardar el evento en la nube.');
+    }
+    const insertedId = Array.isArray(data) && data[0]?.id ? String(data[0].id) : undefined;
+    if (insertedId) payload.cloudId = insertedId;
+  }
+
+  invalidateMemCache('agenda_audiencias:');
+  bumpTableVersion('investigaciones_kant');
+
+  const localRest = readLocalEventosAgenda().filter(e => e.id !== payload.id);
+  writeLocalEventosAgenda([...localRest, payload]);
+  return payload;
+}
+
+export async function supabaseDeleteEventoAgenda(evento: EventoAgenda): Promise<void> {
+  let cloudId = evento.cloudId;
+  if (!cloudId) {
+    const { data } = await supabase
+      .from('investigaciones_kant')
+      .select('id, contenido')
+      .eq('categoria', 'evento_agenda')
+      .ilike('contenido', `%${evento.id}%`)
+      .limit(3);
+    const match = (data || []).find((r: any) => parseEventoAgendaRow(r)?.id === evento.id);
+    if (match?.id) cloudId = String(match.id);
+  }
+
+  if (cloudId) {
+    const { error } = await supabase
+      .from('investigaciones_kant')
+      .delete()
+      .eq('id', cloudId);
+
+    if (error) {
+      throw new Error(error.message || 'No se pudo eliminar el evento de la agenda.');
+    }
+  }
+
+  invalidateMemCache('agenda_audiencias:');
+  bumpTableVersion('investigaciones_kant');
+  writeLocalEventosAgenda(readLocalEventosAgenda().filter(e => e.id !== evento.id));
+}
+
+export async function supabaseNotifyAgendaEvento(params: {
+  evento: EventoAgenda;
+  googleCalendarUrl?: string;
+  isUpdate?: boolean;
+}): Promise<{ inserted: number }> {
+  const { evento, googleCalendarUrl, isUpdate } = params;
+  const nowIso = new Date().toISOString();
+  const stamp = Date.now();
+  const dateDisplay = new Intl.DateTimeFormat('es-VE', {
+    timeZone: 'America/Caracas',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date());
+
+  const [yyyy, mm, dd] = (evento.fecha || '').split('-');
+  const fechaBonita = yyyy && mm && dd ? `${dd}/${mm}/${yyyy}` : evento.fecha;
+  const horario = evento.horaFin ? `${evento.horaInicio} a ${evento.horaFin}` : evento.horaInicio;
+  const prefijo = isUpdate ? 'Evento actualizado en Agenda' : 'Nuevo evento en Agenda';
+
+  const messageLines = [
+    `${prefijo}: ${evento.titulo}`,
+    `Fecha y hora: ${fechaBonita} • ${horario} (Hora Venezuela)`,
+    evento.lugar ? `Lugar / Tribunal: ${evento.lugar}` : '',
+    evento.expedienteRelacionado ? `Expediente: ${evento.expedienteRelacionado}` : '',
+    evento.descripcion ? `Detalle: ${evento.descripcion}` : '',
+    `Programado por: ${evento.createdBy || 'Equipo KANT'}`,
+  ].filter(Boolean);
+
+  const targets: Array<{ targetUser: string; targetEmail: string }> =
+    evento.destinatariosMode === 'seleccion' &&
+    (evento.destinatariosNombres.length > 0 || evento.destinatariosEmails.length > 0)
+      ? Array.from(
+          { length: Math.max(evento.destinatariosNombres.length, evento.destinatariosEmails.length) },
+          (_, idx) => ({
+            targetUser: evento.destinatariosNombres[idx] || '',
+            targetEmail: evento.destinatariosEmails[idx] || '',
+          })
+        ).filter(t => t.targetUser || t.targetEmail)
+      : [{ targetUser: '', targetEmail: '' }];
+
+  const rowsToInsert = targets.map((t, idx) => {
+    const notifId = `agenda_${evento.id}_${stamp}_${idx}`;
+    const payload = {
+      id: notifId,
+      type: 'agenda',
+      title: `Agenda: ${evento.titulo} (${fechaBonita})`,
+      message: messageLines.join('\n'),
+      sender: evento.createdBy || 'Equipo KANT',
+      date: dateDisplay,
+      createdAt: nowIso,
+      read: false,
+      target_user: t.targetUser,
+      target_email: t.targetEmail,
+      attachmentUrl: googleCalendarUrl || undefined,
+      attachmentName: googleCalendarUrl ? 'Agregar a Google Calendar' : undefined,
+      eventoId: evento.id,
+      eventoFecha: evento.fecha,
+    };
+    return {
+      titulo: `NOTIF-AGENDA-${evento.id}-${idx}`,
+      categoria: 'notificacion_empleado',
+      autor: evento.createdBy || 'Equipo KANT',
+      contenido: JSON.stringify(payload),
+      tags: ['agenda', 'notificacion_empleado', evento.fecha, evento.tipo],
+    };
+  });
+
+  if (rowsToInsert.length === 0) return { inserted: 0 };
+
+  const { error } = await supabase
+    .from('investigaciones_kant')
+    .insert(rowsToInsert);
+
+  if (error) {
+    console.warn('Error creando notificación interna de agenda:', error.message);
+    return { inserted: 0 };
+  }
+  return { inserted: rowsToInsert.length };
 }
 
 

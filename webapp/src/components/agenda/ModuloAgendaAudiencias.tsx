@@ -1,0 +1,1420 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Bell,
+  Briefcase,
+  Calendar,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Download,
+  Edit3,
+  ExternalLink,
+  Mail,
+  MapPin,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  TIPO_EVENTO_AGENDA_META,
+  getCaracasTodayYmd,
+  getTipoEventoMeta,
+  sortEventosAgendaAsc,
+  type EventoAgenda,
+  type TipoEventoAgenda,
+} from '../../types/agenda';
+import {
+  buildGoogleCalendarTemplateUrl,
+  computeEndTimeHHmm,
+  downloadEventoIcsFile,
+} from '../../lib/googleCalendar';
+import {
+  KNOWN_USERS_DIR,
+  supabaseDeleteEventoAgenda,
+  supabaseGetEventosAgenda,
+  supabaseGetExpedientes,
+  supabaseGetSystemUsers,
+  supabaseNotifyAgendaEvento,
+  supabaseSaveEventoAgenda,
+  type SystemUser,
+} from '../../lib/supabaseAdapter';
+import { enviarInvitacionAgendaPorCorreo } from '../../lib/emailClient';
+import ExpedienteComboboxInput from '../recibos/ExpedienteComboboxInput';
+import { getStoredExpedientes } from '../expedientes/mockExpedientesData';
+
+interface ModuloAgendaAudienciasProps {
+  currentUser: string;
+  currentUserEmail?: string;
+  isJefatura: boolean;
+  expedientes?: any[];
+}
+
+interface TeamMemberOption {
+  name: string;
+  email: string;
+  roleLabel: string;
+}
+
+const MESES_ES = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
+const MESES_CORTO_ES = [
+  'ENE',
+  'FEB',
+  'MAR',
+  'ABR',
+  'MAY',
+  'JUN',
+  'JUL',
+  'AGO',
+  'SEP',
+  'OCT',
+  'NOV',
+  'DIC',
+];
+
+const DIAS_SEMANA_CORTO = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+
+function normalizeText(raw?: string): string {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function isValidEmail(raw?: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(raw || '').trim());
+}
+
+function parseYmdParts(ymd: string): { year: number; month: number; day: number } | null {
+  const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
+}
+
+function addDaysYmd(ymd: string, deltaDays: number): string {
+  const p = parseYmdParts(ymd);
+  if (!p) return ymd;
+  const dt = new Date(Date.UTC(p.year, p.month - 1, p.day + deltaDays));
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatFechaDisplay(ymd: string): string {
+  const p = parseYmdParts(ymd);
+  if (!p) return ymd;
+  return `${String(p.day).padStart(2, '0')}/${String(p.month).padStart(2, '0')}/${p.year}`;
+}
+
+function buildTeamDirectory(systemUsers: SystemUser[]): TeamMemberOption[] {
+  const byEmail = new Map<string, TeamMemberOption>();
+  const byName = new Map<string, TeamMemberOption>();
+
+  const register = (name: string, email: string, roleLabel: string) => {
+    const cleanName = String(name || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanName || !isValidEmail(cleanEmail)) return;
+    const normName = normalizeText(cleanName);
+    if (byEmail.has(cleanEmail) || byName.has(normName)) return;
+    const item: TeamMemberOption = { name: cleanName, email: cleanEmail, roleLabel };
+    byEmail.set(cleanEmail, item);
+    byName.set(normName, item);
+  };
+
+  for (const u of systemUsers || []) {
+    if (u.active === false) continue;
+    register(
+      u.fullName || u.username,
+      u.email,
+      u.role === 'jefatura' ? 'Jefatura' : u.department || 'Equipo'
+    );
+  }
+
+  for (const entry of Object.values(KNOWN_USERS_DIR)) {
+    if (!entry?.displayName || !entry?.email) continue;
+    if (entry.email.toLowerCase() === 'info@romanydelgado.com') continue;
+    register(
+      entry.displayName,
+      entry.email,
+      entry.role === 'jefatura' ? 'Jefatura' : entry.department || 'Equipo'
+    );
+  }
+
+  return Array.from(byEmail.values()).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+}
+
+export default function ModuloAgendaAudiencias({
+  currentUser,
+  currentUserEmail = '',
+  isJefatura,
+  expedientes: expedientesProp,
+}: ModuloAgendaAudienciasProps) {
+  const todayYmd = getCaracasTodayYmd();
+  const initialParts = parseYmdParts(todayYmd) || {
+    year: new Date().getFullYear(),
+    month: new Date().getMonth() + 1,
+    day: new Date().getDate(),
+  };
+
+  const [eventos, setEventos] = useState<EventoAgenda[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [expedientesList, setExpedientesList] = useState<any[]>(() =>
+    Array.isArray(expedientesProp) && expedientesProp.length > 0
+      ? expedientesProp
+      : getStoredExpedientes()
+  );
+  const [teamDirectory, setTeamDirectory] = useState<TeamMemberOption[]>(() =>
+    buildTeamDirectory([])
+  );
+
+  // Calendar month navigation & filters
+  const [calYear, setCalYear] = useState(initialParts.year);
+  const [calMonthIdx, setCalMonthIdx] = useState(initialParts.month - 1); // 0..11
+  const [selectedDayYmd, setSelectedDayYmd] = useState<string | null>(null);
+  const [tipoFilter, setTipoFilter] = useState<'all' | TipoEventoAgenda>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showPastEvents, setShowPastEvents] = useState(false);
+
+  // Modal & form state
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingEvento, setEditingEvento] = useState<EventoAgenda | null>(null);
+  const [titulo, setTitulo] = useState('');
+  const [tipo, setTipo] = useState<TipoEventoAgenda>('audiencia');
+  const [fecha, setFecha] = useState(todayYmd);
+  const [horaInicio, setHoraInicio] = useState('09:00');
+  const [horaFin, setHoraFin] = useState('');
+  const [lugar, setLugar] = useState('');
+  const [expedienteRelacionado, setExpedienteRelacionado] = useState('');
+  const [descripcion, setDescripcion] = useState('');
+  const [destinatariosMode, setDestinatariosMode] = useState<'todos' | 'seleccion'>('todos');
+  const [selectedEmails, setSelectedEmails] = useState<string[]>([]);
+  const [notificarEnKant, setNotificarEnKant] = useState(true);
+  const [enviarCorreoIcs, setEnviarCorreoIcs] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Action feedback & delete confirmation
+  const [feedback, setFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+    googleUrl?: string;
+    evento?: EventoAgenda;
+  } | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const loadAgendaData = async (forceRefresh = false) => {
+    setLoading(true);
+    try {
+      const [eventsRes, usersRes, expRes] = await Promise.allSettled([
+        supabaseGetEventosAgenda(forceRefresh),
+        supabaseGetSystemUsers(false),
+        Array.isArray(expedientesProp) && expedientesProp.length > 0
+          ? Promise.resolve({ expedientes: expedientesProp })
+          : supabaseGetExpedientes(),
+      ]);
+
+      if (eventsRes.status === 'fulfilled') {
+        setEventos(sortEventosAgendaAsc(eventsRes.value || []));
+      }
+      if (usersRes.status === 'fulfilled') {
+        setTeamDirectory(buildTeamDirectory(usersRes.value || []));
+      }
+      if (expRes.status === 'fulfilled') {
+        const list = (expRes.value as any)?.expedientes || (expRes.value as any)?.data;
+        if (Array.isArray(list) && list.length > 0) {
+          setExpedientesList(list);
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadAgendaData(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (Array.isArray(expedientesProp) && expedientesProp.length > 0) {
+      setExpedientesList(expedientesProp);
+    }
+  }, [expedientesProp]);
+
+  const canManageEvento = (ev: EventoAgenda): boolean => {
+    if (isJefatura) return true;
+    const meName = normalizeText(currentUser);
+    const creatorName = normalizeText(ev.createdBy);
+    if (meName && creatorName && meName === creatorName) return true;
+    const meEmail = String(currentUserEmail || '').trim().toLowerCase();
+    const creatorEmail = String(ev.createdByEmail || '').trim().toLowerCase();
+    if (meEmail && creatorEmail && meEmail === creatorEmail) return true;
+    return false;
+  };
+
+  // KPI metrics
+  const next7EndYmd = useMemo(() => addDaysYmd(todayYmd, 7), [todayYmd]);
+  const stats = useMemo(() => {
+    let hoyCount = 0;
+    let proximos7Count = 0;
+    let futurosCount = 0;
+    for (const ev of eventos) {
+      if (ev.fecha === todayYmd) hoyCount++;
+      if (ev.fecha >= todayYmd && ev.fecha <= next7EndYmd) proximos7Count++;
+      if (ev.fecha >= todayYmd) futurosCount++;
+    }
+    return { hoyCount, proximos7Count, futurosCount };
+  }, [eventos, todayYmd, next7EndYmd]);
+
+  // Calendar grid for active month (Mon -> Sun)
+  const calendarCells = useMemo(() => {
+    const firstDayWeekday = new Date(calYear, calMonthIdx, 1).getDay();
+    const leadingBlanks = (firstDayWeekday + 6) % 7; // Mon=0 ... Sun=6
+    const daysInMonth = new Date(calYear, calMonthIdx + 1, 0).getDate();
+    const cells: Array<{ day: number | null; ymd: string | null }> = [];
+    for (let i = 0; i < leadingBlanks; i++) {
+      cells.push({ day: null, ymd: null });
+    }
+    const mm = String(calMonthIdx + 1).padStart(2, '0');
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dd = String(d).padStart(2, '0');
+      cells.push({ day: d, ymd: `${calYear}-${mm}-${dd}` });
+    }
+    while (cells.length % 7 !== 0) {
+      cells.push({ day: null, ymd: null });
+    }
+    return cells;
+  }, [calYear, calMonthIdx]);
+
+  const eventsByDay = useMemo(() => {
+    const map = new Map<string, EventoAgenda[]>();
+    for (const ev of eventos) {
+      if (tipoFilter !== 'all' && ev.tipo !== tipoFilter) continue;
+      const arr = map.get(ev.fecha) || [];
+      arr.push(ev);
+      map.set(ev.fecha, arr);
+    }
+    return map;
+  }, [eventos, tipoFilter]);
+
+  const filteredListEventos = useMemo(() => {
+    const q = normalizeText(searchQuery);
+    return sortEventosAgendaAsc(eventos).filter(ev => {
+      if (tipoFilter !== 'all' && ev.tipo !== tipoFilter) return false;
+      if (selectedDayYmd) {
+        if (ev.fecha !== selectedDayYmd) return false;
+      } else if (!showPastEvents && !q) {
+        if (ev.fecha < todayYmd) return false;
+      }
+      if (q) {
+        const blob = normalizeText(
+          [
+            ev.titulo,
+            ev.lugar,
+            ev.expedienteRelacionado,
+            ev.descripcion,
+            ev.createdBy,
+            ...(ev.destinatariosNombres || []),
+          ]
+            .filter(Boolean)
+            .join(' ')
+        );
+        if (!blob.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [eventos, tipoFilter, selectedDayYmd, showPastEvents, searchQuery, todayYmd]);
+
+  const goPrevMonth = () => {
+    if (calMonthIdx === 0) {
+      setCalYear(y => y - 1);
+      setCalMonthIdx(11);
+    } else {
+      setCalMonthIdx(m => m - 1);
+    }
+  };
+
+  const goNextMonth = () => {
+    if (calMonthIdx === 11) {
+      setCalYear(y => y + 1);
+      setCalMonthIdx(0);
+    } else {
+      setCalMonthIdx(m => m + 1);
+    }
+  };
+
+  const goToTodayMonth = () => {
+    setCalYear(initialParts.year);
+    setCalMonthIdx(initialParts.month - 1);
+    setSelectedDayYmd(todayYmd);
+  };
+
+  const openCreateModal = (presetDate?: string) => {
+    setEditingEvento(null);
+    setTitulo('');
+    setTipo('audiencia');
+    setFecha(presetDate || selectedDayYmd || todayYmd);
+    setHoraInicio('09:00');
+    setHoraFin('');
+    setLugar('');
+    setExpedienteRelacionado('');
+    setDescripcion('');
+    setDestinatariosMode('todos');
+    setSelectedEmails(teamDirectory.map(m => m.email));
+    setNotificarEnKant(true);
+    setEnviarCorreoIcs(true);
+    setFormError(null);
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (ev: EventoAgenda) => {
+    setEditingEvento(ev);
+    setTitulo(ev.titulo || '');
+    setTipo(ev.tipo || 'audiencia');
+    setFecha(ev.fecha || todayYmd);
+    setHoraInicio(ev.horaInicio || '09:00');
+    setHoraFin(ev.horaFin || '');
+    setLugar(ev.lugar || '');
+    setExpedienteRelacionado(ev.expedienteRelacionado || '');
+    setDescripcion(ev.descripcion || '');
+    setDestinatariosMode(ev.destinatariosMode || 'todos');
+    setSelectedEmails(
+      ev.destinatariosEmails?.length
+        ? ev.destinatariosEmails.map(e => e.toLowerCase())
+        : teamDirectory.map(m => m.email)
+    );
+    setNotificarEnKant(ev.notificarEnKant ?? true);
+    setEnviarCorreoIcs(ev.enviarCorreoIcs ?? false);
+    setFormError(null);
+    setIsModalOpen(true);
+  };
+
+  const toggleRecipientEmail = (email: string) => {
+    const clean = email.toLowerCase();
+    setSelectedEmails(prev =>
+      prev.includes(clean) ? prev.filter(e => e !== clean) : [...prev, clean]
+    );
+  };
+
+  const handleSaveEvento = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    const cleanTitulo = titulo.trim();
+    if (!cleanTitulo) {
+      setFormError('Escribe el título de la audiencia, actuación o cita.');
+      return;
+    }
+    if (!fecha) {
+      setFormError('Selecciona la fecha del evento.');
+      return;
+    }
+    if (!horaInicio) {
+      setFormError('Indica la hora de inicio.');
+      return;
+    }
+
+    const resolvedMembers =
+      destinatariosMode === 'todos'
+        ? teamDirectory
+        : teamDirectory.filter(m => selectedEmails.includes(m.email.toLowerCase()));
+
+    if (destinatariosMode === 'seleccion' && resolvedMembers.length === 0) {
+      setFormError('Selecciona al menos una persona del equipo o marca "Todos en KANT".');
+      return;
+    }
+
+    const destinatariosNombres = resolvedMembers.map(m => m.name);
+    const destinatariosEmails = Array.from(
+      new Set(
+        [
+          ...resolvedMembers.map(m => m.email),
+          ...(destinatariosMode === 'todos' && isValidEmail(currentUserEmail)
+            ? [String(currentUserEmail).trim().toLowerCase()]
+            : []),
+        ].filter(isValidEmail)
+      )
+    );
+
+    const computedEnd = horaFin.trim()
+      ? computeEndTimeHHmm(horaInicio, horaFin.trim())
+      : undefined;
+
+    const draftEvento: EventoAgenda = {
+      id: editingEvento?.id || `ag_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      cloudId: editingEvento?.cloudId,
+      titulo: cleanTitulo,
+      tipo,
+      fecha,
+      horaInicio,
+      horaFin: computedEnd,
+      lugar: lugar.trim() || undefined,
+      expedienteRelacionado: expedienteRelacionado.trim() || undefined,
+      descripcion: descripcion.trim() || undefined,
+      destinatariosMode,
+      destinatariosNombres,
+      destinatariosEmails,
+      notificarEnKant,
+      enviarCorreoIcs,
+      createdBy: editingEvento?.createdBy || currentUser || 'Equipo KANT',
+      createdByEmail: editingEvento?.createdByEmail || currentUserEmail || undefined,
+      createdAt: editingEvento?.createdAt || new Date().toISOString(),
+      updatedBy: editingEvento ? currentUser : undefined,
+      updatedAt: editingEvento ? new Date().toISOString() : undefined,
+    };
+
+    setSaving(true);
+    try {
+      const saved = await supabaseSaveEventoAgenda(draftEvento);
+      const googleUrl = buildGoogleCalendarTemplateUrl(saved);
+
+      let kantNotifMsg = '';
+      if (notificarEnKant) {
+        const resNotif = await supabaseNotifyAgendaEvento({
+          evento: saved,
+          googleCalendarUrl: googleUrl,
+          isUpdate: Boolean(editingEvento),
+        });
+        if (resNotif.inserted > 0) {
+          kantNotifMsg = 'Notificación enviada en KANT';
+        }
+      }
+
+      let emailMsg = '';
+      let emailWarn = '';
+      if (enviarCorreoIcs && destinatariosEmails.length > 0) {
+        const resMail = await enviarInvitacionAgendaPorCorreo({
+          evento: saved,
+          recipients: destinatariosEmails,
+        });
+        if (resMail.ok) {
+          saved.correoEnviadoCount = resMail.sent.length;
+          emailMsg = `invitación de calendario (.ics) enviada a ${resMail.sent.length} correo(s)`;
+        } else {
+          emailWarn = resMail.errorMessage || 'no se pudo enviar la invitación por correo';
+        }
+      }
+
+      setEventos(prev =>
+        sortEventosAgendaAsc([...prev.filter(item => item.id !== saved.id), saved])
+      );
+
+      // Jump calendar focus to saved event month & clear day block if another day was filtered
+      const savedParts = parseYmdParts(saved.fecha);
+      if (savedParts) {
+        setCalYear(savedParts.year);
+        setCalMonthIdx(savedParts.month - 1);
+      }
+      if (selectedDayYmd && selectedDayYmd !== saved.fecha) {
+        setSelectedDayYmd(saved.fecha);
+      }
+
+      const summaryParts = [
+        editingEvento ? 'Evento actualizado en la nube.' : 'Evento guardado en la nube.',
+        kantNotifMsg,
+        emailMsg,
+      ].filter(Boolean);
+
+      setFeedback({
+        type: emailWarn ? 'error' : 'success',
+        message: emailWarn
+          ? `${summaryParts.join(' • ')} Aviso correo: ${emailWarn}`
+          : summaryParts.join(' • '),
+        googleUrl,
+        evento: saved,
+      });
+
+      setIsModalOpen(false);
+    } catch (err: any) {
+      setFormError(err?.message || 'Ocurrió un error al guardar el evento en la nube.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async (ev: EventoAgenda) => {
+    setDeletingId(ev.id);
+    try {
+      await supabaseDeleteEventoAgenda(ev);
+      setEventos(prev => prev.filter(item => item.id !== ev.id));
+      setConfirmDeleteId(null);
+      setFeedback({
+        type: 'success',
+        message: `Evento "${ev.titulo}" eliminado de la agenda.`,
+      });
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        message: err?.message || 'No se pudo eliminar el evento.',
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Header Institucional */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-2xs">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-lg bg-slate-900 text-amber-300 flex items-center justify-center shrink-0">
+              <Calendar className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                Agenda & Audiencias
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600">
+                Calendario compartido de audiencias, actuaciones, vencimientos y citas para todo el despacho.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => void loadAgendaData(true)}
+            disabled={loading}
+            className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <span>Actualizar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openCreateModal()}
+            className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer shadow-xs"
+          >
+            <Plus className="w-4 h-4 text-amber-300" />
+            <span>Nuevo Evento</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Feedback Banner tras guardar o eliminar */}
+      {feedback && (
+        <div
+          className={`border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            feedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+              : 'bg-amber-50 border-amber-300 text-amber-950'
+          }`}
+        >
+          <div className="flex items-start gap-2.5 text-sm font-medium">
+            {feedback.type === 'success' ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            )}
+            <span>{feedback.message}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {feedback.googleUrl && (
+              <a
+                href={feedback.googleUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-amber-300" />
+                <span>Abrir en Google Calendar</span>
+              </a>
+            )}
+            {feedback.evento && (
+              <button
+                type="button"
+                onClick={() => downloadEventoIcsFile(feedback.evento!)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Descargar .ics</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              className="p-1.5 rounded-lg hover:bg-black/5 text-slate-600 cursor-pointer"
+              aria-label="Cerrar aviso"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Para Hoy ({formatFechaDisplay(todayYmd)})
+            </p>
+            <p className="text-2xl font-extrabold text-slate-900 mt-1">{stats.hoyCount}</p>
+          </div>
+          <div className="w-10 h-10 rounded-lg bg-sky-50 border border-sky-200 text-sky-800 flex items-center justify-center font-bold text-sm">
+            HOY
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Próximos 7 Días
+            </p>
+            <p className="text-2xl font-extrabold text-slate-900 mt-1">{stats.proximos7Count}</p>
+          </div>
+          <div className="w-10 h-10 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 flex items-center justify-center">
+            <Clock className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Agenda Activa Total
+            </p>
+            <p className="text-2xl font-extrabold text-slate-900 mt-1">{stats.futurosCount}</p>
+          </div>
+          <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 text-slate-800 flex items-center justify-center">
+            <Calendar className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
+
+      {/* Main Split View: Calendario Mensual + Lista Cronológica */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left: Calendario Mensual Visual */}
+        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+          <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={goPrevMonth}
+                className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+                title="Mes anterior"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900 min-w-[155px] text-center">
+                {MESES_ES[calMonthIdx]} {calYear}
+              </h3>
+              <button
+                type="button"
+                onClick={goNextMonth}
+                className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+                title="Mes siguiente"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={goToTodayMonth}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Hoy
+              </button>
+              {selectedDayYmd && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDayYmd(null)}
+                  className="px-3 py-1.5 rounded-lg border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-900 text-xs font-semibold cursor-pointer"
+                >
+                  Ver todos
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="p-2.5 sm:p-4">
+            {/* Weekday headers */}
+            <div className="grid grid-cols-7 gap-1 sm:gap-1.5 mb-1.5">
+              {DIAS_SEMANA_CORTO.map(d => (
+                <div
+                  key={d}
+                  className="text-center text-[11px] font-bold uppercase tracking-wider text-slate-500 py-1"
+                >
+                  {d}
+                </div>
+              ))}
+            </div>
+
+            {/* Day cells */}
+            <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+              {calendarCells.map((cell, idx) => {
+                if (!cell.day || !cell.ymd) {
+                  return (
+                    <div
+                      key={`empty_${idx}`}
+                      className="min-h-[68px] sm:min-h-[90px] rounded-lg bg-slate-50/70 border border-slate-100"
+                    />
+                  );
+                }
+
+                const dayEvents = eventsByDay.get(cell.ymd) || [];
+                const isToday = cell.ymd === todayYmd;
+                const isSelected = cell.ymd === selectedDayYmd;
+
+                return (
+                  <button
+                    key={cell.ymd}
+                    type="button"
+                    onClick={() =>
+                      setSelectedDayYmd(prev => (prev === cell.ymd ? null : cell.ymd))
+                    }
+                    className={`min-h-[68px] sm:min-h-[90px] p-1 sm:p-1.5 rounded-lg border text-left flex flex-col justify-between transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'border-slate-900 bg-slate-50 ring-1 ring-slate-900'
+                        : isToday
+                          ? 'border-blue-600 bg-blue-50/50 hover:bg-blue-50'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span
+                        className={`text-xs font-extrabold px-1.5 py-0.5 rounded ${
+                          isToday
+                            ? 'bg-blue-700 text-white'
+                            : isSelected
+                              ? 'bg-slate-900 text-white'
+                              : 'text-slate-800'
+                        }`}
+                      >
+                        {cell.day}
+                      </span>
+                      {dayEvents.length > 0 && (
+                        <span className="text-[10px] font-bold text-slate-600 sm:hidden">
+                          {dayEvents.length}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-0.5 w-full mt-1">
+                      {dayEvents.slice(0, 2).map(ev => {
+                        const meta = getTipoEventoMeta(ev.tipo);
+                        return (
+                          <div
+                            key={ev.id}
+                            className={`hidden sm:block text-[10px] font-semibold px-1.5 py-0.5 rounded-sm border truncate ${meta.badgeClass}`}
+                            title={`${ev.horaInicio} ${ev.titulo}`}
+                          >
+                            {ev.horaInicio} {ev.titulo}
+                          </div>
+                        );
+                      })}
+                      {dayEvents.length > 2 && (
+                        <div className="hidden sm:block text-[10px] font-bold text-slate-600 px-1">
+                          +{dayEvents.length - 2} más
+                        </div>
+                      )}
+                      {/* Mobile compact indicator bars */}
+                      {dayEvents.length > 0 && (
+                        <div className="flex sm:hidden flex-wrap gap-0.5 mt-1">
+                          {dayEvents.slice(0, 3).map(ev => {
+                            const meta = getTipoEventoMeta(ev.tipo);
+                            return (
+                              <span
+                                key={ev.id}
+                                className={`h-1.5 w-3 rounded-xs ${meta.dotClass}`}
+                              />
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedDayYmd && (
+              <div className="mt-3 pt-3 border-t border-slate-200 flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-700">
+                  Filtrando día: <strong>{formatFechaDisplay(selectedDayYmd)}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openCreateModal(selectedDayYmd)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Agendar en esta fecha</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Filtros y Próximos Eventos */}
+        <div className="lg:col-span-5 space-y-3.5">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-2xs">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                {selectedDayYmd
+                  ? `Eventos del ${formatFechaDisplay(selectedDayYmd)}`
+                  : 'Próximos Eventos'}
+              </h3>
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showPastEvents}
+                  onChange={e => setShowPastEvents(e.target.checked)}
+                  className="rounded border-slate-300 text-slate-900"
+                />
+                <span>Ver pasados</span>
+              </label>
+            </div>
+
+            {/* Search */}
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder="Buscar título, tribunal o expediente..."
+                className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+              />
+            </div>
+
+            {/* Rectangular Type Segmented Filter (no rounded pills) */}
+            <div className="grid grid-cols-5 gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setTipoFilter('all')}
+                className={`py-1.5 px-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                  tipoFilter === 'all'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Todos
+              </button>
+              {(['audiencia', 'actuacion', 'vencimiento', 'reunion'] as TipoEventoAgenda[]).map(
+                t => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTipoFilter(t)}
+                    className={`py-1.5 px-1 rounded-md text-[11px] font-bold truncate cursor-pointer transition-colors ${
+                      tipoFilter === t
+                        ? 'bg-slate-900 text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {TIPO_EVENTO_AGENDA_META[t].shortLabel}
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+
+          {/* Events List */}
+          {loading && eventos.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+              Cargando eventos de la agenda...
+            </div>
+          ) : filteredListEventos.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-7 text-center space-y-2.5">
+              <Calendar className="w-8 h-8 text-slate-300 mx-auto" />
+              <p className="text-sm font-bold text-slate-700">
+                No hay eventos programados para esta vista.
+              </p>
+              <p className="text-xs text-slate-500">
+                Crea una audiencia, actuación o cita para notificar al equipo y enviarlo a Google Calendar.
+              </p>
+              <button
+                type="button"
+                onClick={() => openCreateModal(selectedDayYmd || undefined)}
+                className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 text-amber-300" />
+                <span>Programar Evento</span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredListEventos.map(ev => {
+                const meta = getTipoEventoMeta(ev.tipo);
+                const p = parseYmdParts(ev.fecha);
+                const isToday = ev.fecha === todayYmd;
+                const isPast = ev.fecha < todayYmd;
+                const editable = canManageEvento(ev);
+                const gcalUrl = buildGoogleCalendarTemplateUrl(ev);
+
+                return (
+                  <div
+                    key={ev.id}
+                    className={`bg-white border rounded-xl p-4 space-y-3 shadow-2xs ${
+                      isToday ? 'border-blue-400 bg-blue-50/20' : 'border-slate-200'
+                    } ${isPast ? 'opacity-80' : ''}`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        {/* Rectangular Date Box */}
+                        <div
+                          className={`w-12 py-1.5 rounded-lg border text-center shrink-0 ${
+                            isToday
+                              ? 'bg-blue-700 border-blue-700 text-white'
+                              : 'bg-slate-900 border-slate-900 text-white'
+                          }`}
+                        >
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                            {p ? MESES_CORTO_ES[p.month - 1] : ''}
+                          </div>
+                          <div className="text-lg font-extrabold leading-tight">
+                            {p ? String(p.day).padStart(2, '0') : '--'}
+                          </div>
+                        </div>
+
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-md border text-[10px] font-extrabold uppercase tracking-wider ${meta.badgeClass}`}
+                            >
+                              {meta.shortLabel}
+                            </span>
+                            {isToday && (
+                              <span className="px-2 py-0.5 rounded-md bg-blue-700 text-white text-[10px] font-extrabold uppercase tracking-wider">
+                                HOY
+                              </span>
+                            )}
+                            <span className="text-xs font-bold text-slate-700 inline-flex items-center gap-1">
+                              <Clock className="w-3.5 h-3.5 text-slate-400" />
+                              {ev.horaInicio}
+                              {ev.horaFin ? ` – ${ev.horaFin}` : ''}
+                            </span>
+                          </div>
+
+                          <h4 className="text-sm sm:text-base font-extrabold text-slate-900 break-words">
+                            {ev.titulo}
+                          </h4>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Metadata */}
+                    <div className="space-y-1.5 text-xs text-slate-600 pl-0 sm:pl-15">
+                      {ev.lugar && (
+                        <div className="flex items-start gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                          <span className="break-words">{ev.lugar}</span>
+                        </div>
+                      )}
+                      {ev.expedienteRelacionado && (
+                        <div className="flex items-start gap-1.5">
+                          <Briefcase className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                          <span className="font-semibold text-slate-800 break-words">
+                            {ev.expedienteRelacionado}
+                          </span>
+                        </div>
+                      )}
+                      {ev.descripcion && (
+                        <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-2.5 whitespace-pre-line break-words">
+                          {ev.descripcion}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 pt-0.5">
+                        <span className="inline-flex items-center gap-1">
+                          <Users className="w-3.5 h-3.5" />
+                          {ev.destinatariosMode === 'todos'
+                            ? 'Para: Todos en KANT'
+                            : `Para: ${ev.destinatariosNombres.join(', ') || 'Seleccionados'}`}
+                        </span>
+                        <span>• Agendado por: {ev.createdBy}</span>
+                      </div>
+                    </div>
+
+                    {/* Actions */}
+                    <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={gcalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5 text-amber-300" />
+                          <span>Google Calendar</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => downloadEventoIcsFile(ev)}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          title="Descargar archivo .ics compatible con Apple Calendar, Outlook y Google Calendar"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>.ics</span>
+                        </button>
+                      </div>
+
+                      {editable && (
+                        <div className="flex items-center gap-1.5">
+                          {confirmDeleteId === ev.id ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={deletingId === ev.id}
+                                onClick={() => void handleConfirmDelete(ev)}
+                                className="px-2.5 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                {deletingId === ev.id ? 'Eliminando...' : 'Confirmar'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                              >
+                                Cancelar
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(ev)}
+                                className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
+                                title="Editar evento"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(ev.id)}
+                                className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
+                                title="Eliminar evento"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Create / Edit Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl shadow-2xl overflow-hidden my-auto">
+            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Calendar className="w-5 h-5 text-amber-300" />
+                <h3 className="text-base font-extrabold">
+                  {editingEvento ? 'Editar Evento de Agenda' : 'Nuevo Evento en Agenda'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEvento} className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+              {formError && (
+                <div className="p-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-xs font-semibold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                  Título del Evento *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={titulo}
+                  onChange={e => setTitulo(e.target.value)}
+                  placeholder="Ej: Audiencia Preliminar — Tribunal 2do de Primera Instancia"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                  Tipo de Evento *
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(['audiencia', 'actuacion', 'vencimiento', 'reunion'] as TipoEventoAgenda[]).map(
+                    t => {
+                      const meta = TIPO_EVENTO_AGENDA_META[t];
+                      const active = tipo === t;
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setTipo(t)}
+                          className={`px-3 py-2 rounded-lg border text-xs font-bold text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'border-slate-900 bg-slate-900 text-white'
+                              : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+                          }`}
+                        >
+                          {meta.label}
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    Fecha *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={fecha}
+                    onChange={e => setFecha(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    Hora Inicio *
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={horaInicio}
+                    onChange={e => setHoraInicio(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    Hora Fin (Opcional)
+                  </label>
+                  <input
+                    type="time"
+                    value={horaFin}
+                    onChange={e => setHoraFin(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    Lugar / Tribunal / Sala
+                  </label>
+                  <input
+                    type="text"
+                    value={lugar}
+                    onChange={e => setLugar(e.target.value)}
+                    placeholder="Ej: Palacio de Justicia Valencia / Ofic. 86D"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+                <div>
+                  <ExpedienteComboboxInput
+                    label="Expediente Relacionado (Opcional)"
+                    value={expedienteRelacionado}
+                    expedientesList={expedientesList}
+                    onChange={val => setExpedienteRelacionado(val)}
+                    placeholder="Escribe asunto o selecciona expediente..."
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                  Observaciones / Indicaciones
+                </label>
+                <textarea
+                  rows={3}
+                  value={descripcion}
+                  onChange={e => setDescripcion(e.target.value)}
+                  placeholder="Documentos por consignar, recaudos, enlace de videollamada o comentarios para el equipo..."
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                />
+              </div>
+
+              {/* Notificación y Destinatarios */}
+              <div className="border border-slate-200 rounded-xl p-4 bg-slate-50 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 inline-flex items-center gap-1.5">
+                    <Users className="w-4 h-4 text-slate-600" />
+                    A quién notificar y enviar invitación
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setDestinatariosMode('todos')}
+                      className={`px-3 py-1 rounded-md text-xs font-bold border cursor-pointer ${
+                        destinatariosMode === 'todos'
+                          ? 'bg-slate-900 border-slate-900 text-white'
+                          : 'bg-white border-slate-300 text-slate-700'
+                      }`}
+                    >
+                      Todos en KANT ({teamDirectory.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDestinatariosMode('seleccion')}
+                      className={`px-3 py-1 rounded-md text-xs font-bold border cursor-pointer ${
+                        destinatariosMode === 'seleccion'
+                          ? 'bg-slate-900 border-slate-900 text-white'
+                          : 'bg-white border-slate-300 text-slate-700'
+                      }`}
+                    >
+                      Seleccionar personas
+                    </button>
+                  </div>
+                </div>
+
+                {destinatariosMode === 'seleccion' && (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-600 font-medium">
+                        {selectedEmails.length} seleccionado(s)
+                      </span>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedEmails(teamDirectory.map(m => m.email))}
+                          className="text-blue-700 font-bold hover:underline cursor-pointer"
+                        >
+                          Todos
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedEmails([])}
+                          className="text-slate-600 font-bold hover:underline cursor-pointer"
+                        >
+                          Ninguno
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-1">
+                      {teamDirectory.map(member => {
+                        const checked = selectedEmails.includes(member.email.toLowerCase());
+                        return (
+                          <label
+                            key={member.email}
+                            className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer ${
+                              checked
+                                ? 'bg-white border-slate-900 text-slate-900 font-semibold'
+                                : 'bg-white/70 border-slate-200 text-slate-600'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleRecipientEmail(member.email)}
+                              className="rounded border-slate-300 text-slate-900"
+                            />
+                            <span className="truncate flex-1">{member.name}</span>
+                            <span className="text-[10px] text-slate-400 shrink-0">
+                              {member.roleLabel}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-200">
+                  <label className="flex items-start gap-2 text-xs text-slate-800 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={notificarEnKant}
+                      onChange={e => setNotificarEnKant(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-slate-900"
+                    />
+                    <span className="inline-flex items-center gap-1.5">
+                      <Bell className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                      Notificar dentro de KANT (Buzón del equipo)
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-2 text-xs text-slate-800 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={enviarCorreoIcs}
+                      onChange={e => setEnviarCorreoIcs(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-slate-900"
+                    />
+                    <span className="inline-flex items-center gap-1.5">
+                      <Mail className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      Enviar invitación por correo (.ics Google Calendar)
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  disabled={saving}
+                  className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  {saving ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin text-amber-300" />
+                      <span>Guardando y enviando...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4 text-amber-300" />
+                      <span>{editingEvento ? 'Guardar Cambios' : 'Guardar y Notificar'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

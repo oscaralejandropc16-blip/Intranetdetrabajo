@@ -375,6 +375,229 @@ function buildNominaConsultaServerEmail(payload, authUser) {
   return { recipients, subject, text, html, detalle };
 }
 
+function escapeIcsServerField(raw) {
+  return String(raw || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;');
+}
+
+function normalizeServerTime(raw, fallback = '09:00') {
+  const m = String(raw || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return fallback;
+  const hh = Math.min(23, Math.max(0, Number(m[1])));
+  const mm = Math.min(59, Math.max(0, Number(m[2])));
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+function buildServerAgendaIcsBuffer({ eventId, titulo, tipoLabel, fecha, horaInicio, horaFin, lugar, detailsText, recipients }) {
+  const startHm = normalizeServerTime(horaInicio, '09:00');
+  let endHm = normalizeServerTime(horaFin, '');
+  if (!horaFin || !endHm || endHm <= startHm) {
+    const [h, m] = startHm.split(':').map(Number);
+    const nextH = Math.min(23, h + 1);
+    endHm = nextH === h ? '23:59' : `${String(nextH).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+
+  const ymd = String(fecha || '').replace(/[^0-9]/g, '').slice(0, 8) || '20260101';
+  const dtStart = `${ymd}T${startHm.replace(':', '')}00`;
+  const dtEnd = `${ymd}T${endHm.replace(':', '')}00`;
+  const stampUtc = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+  const attendees = recipients.map((email) => `ATTENDEE;CN=${escapeIcsServerField(email)};RSVP=TRUE:mailto:${email}`);
+
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Roman y Delgado//Plataforma KANT//ES',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'BEGIN:VTIMEZONE',
+    'TZID:America/Caracas',
+    'BEGIN:STANDARD',
+    'DTSTART:19700101T000000',
+    'TZOFFSETFROM:-0400',
+    'TZOFFSETTO:-0400',
+    'TZNAME:-04',
+    'END:STANDARD',
+    'END:VTIMEZONE',
+    'BEGIN:VEVENT',
+    `UID:${cleanHeaderText(eventId || String(Date.now()), 80)}@kant.romanydelgado.com`,
+    `DTSTAMP:${stampUtc}`,
+    `DTSTART;TZID=America/Caracas:${dtStart}`,
+    `DTEND;TZID=America/Caracas:${dtEnd}`,
+    `SUMMARY:${escapeIcsServerField(`[${tipoLabel}] ${titulo}`)}`,
+    lugar ? `LOCATION:${escapeIcsServerField(lugar)}` : '',
+    `DESCRIPTION:${escapeIcsServerField(detailsText)}`,
+    'STATUS:CONFIRMED',
+    ...attendees,
+    'BEGIN:VALARM',
+    'TRIGGER:-PT60M',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:${escapeIcsServerField(`Recordatorio KANT: ${titulo}`)}`,
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].filter(Boolean);
+
+  return Buffer.from(lines.join('\r\n'), 'utf8');
+}
+
+function buildAgendaInviteServerEmail(payload, authUser) {
+  const titulo = cleanHeaderText(payload.titulo, 160);
+  const fecha = cleanHeaderText(payload.fecha, 20);
+  if (!titulo || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+    return { errorStatus: 400, errorCode: 'INVALID_EVENT', errorMessage: 'Falta título o fecha válida del evento.' };
+  }
+
+  const parsedTo = parseRecipients(payload.recipients);
+  if (!parsedTo.valid) {
+    return {
+      errorStatus: 400,
+      errorCode: 'INVALID_EMAIL',
+      errorMessage: parsedTo.invalidEmail
+        ? `Correo inválido: ${parsedTo.invalidEmail}`
+        : 'Indica al menos un correo destinatario válido.'
+    };
+  }
+
+  const tipoLabel = cleanHeaderText(payload.tipoLabel || 'Audiencia / Actuación', 60);
+  const horaInicio = normalizeServerTime(payload.horaInicio, '09:00');
+  const horaFin = payload.horaFin ? normalizeServerTime(payload.horaFin, '') : '';
+  const lugar = cleanHeaderText(payload.lugar || '', 180);
+  const expediente = cleanHeaderText(payload.expediente || '', 160);
+  const descripcion = String(payload.descripcion || '').trim().slice(0, 2000);
+  const creatorName = cleanHeaderText(payload.creatorName || authUser?.u || 'Equipo KANT', 120);
+  const rawGcal = String(payload.googleCalendarUrl || '').trim();
+  const safeGcalUrl = rawGcal.startsWith('https://calendar.google.com/calendar/render?') ? rawGcal : '';
+
+  const detailsText = [
+    `Tipo: ${tipoLabel}`,
+    expediente ? `Expediente: ${expediente}` : '',
+    descripcion ? `Detalle: ${descripcion}` : '',
+    `Agendado por: ${creatorName} (Plataforma KANT)`
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const icsBuffer = buildServerAgendaIcsBuffer({
+    eventId: payload.eventId,
+    titulo,
+    tipoLabel,
+    fecha,
+    horaInicio,
+    horaFin,
+    lugar,
+    detailsText,
+    recipients: parsedTo.recipients
+  });
+
+  const horarioDisplay = horaFin ? `${horaInicio} - ${horaFin}` : horaInicio;
+  const subject = cleanHeaderText(`[Agenda KANT] ${tipoLabel}: ${titulo} (${fecha} ${horaInicio})`, 200);
+  const text = [
+    'ROMÁN & DELGADO C.A. — AGENDA & AUDIENCIAS KANT',
+    `${tipoLabel}: ${titulo}`,
+    `Fecha: ${fecha} • Hora: ${horarioDisplay} (Venezuela)`,
+    lugar ? `Tribunal / Lugar: ${lugar}` : '',
+    expediente ? `Expediente: ${expediente}` : '',
+    descripcion ? `Notas: ${descripcion}` : '',
+    `Agendado por: ${creatorName}`,
+    safeGcalUrl ? `Agregar a Google Calendar: ${safeGcalUrl}` : '',
+    '',
+    'Adjunto encontrarás el archivo calendario (.ics) para añadirlo directo a Google Calendar o tu teléfono.'
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const descHtml = escapeEmailHtml(descripcion).replace(/\n/g, '<br />');
+  const html = `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden;">
+      <div style="background: #0f172a; color: #ffffff; padding: 16px 20px; border-bottom: 4px solid #c59b27;">
+        <div style="font-size: 11px; letter-spacing: 0.7px; text-transform: uppercase; color: #e5bf43; font-weight: bold;">Román &amp; Delgado C.A. &bull; Agenda KANT</div>
+        <h2 style="margin: 6px 0 0; font-size: 17px;">${escapeEmailHtml(tipoLabel)}: ${escapeEmailHtml(titulo)}</h2>
+      </div>
+      <div style="padding: 18px 20px; font-size: 13px; line-height: 1.55;">
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 12.5px;">
+          <tr>
+            <td style="padding: 7px 10px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; width: 32%;">Fecha y Hora</td>
+            <td style="padding: 7px 10px; border: 1px solid #e2e8f0; font-weight: bold;">${escapeEmailHtml(fecha)} &bull; ${escapeEmailHtml(horarioDisplay)}</td>
+          </tr>
+          ${lugar ? `
+          <tr>
+            <td style="padding: 7px 10px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569;">Tribunal / Lugar</td>
+            <td style="padding: 7px 10px; border: 1px solid #e2e8f0;">${escapeEmailHtml(lugar)}</td>
+          </tr>` : ''}
+          ${expediente ? `
+          <tr>
+            <td style="padding: 7px 10px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569;">Expediente</td>
+            <td style="padding: 7px 10px; border: 1px solid #e2e8f0; font-weight: bold;">${escapeEmailHtml(expediente)}</td>
+          </tr>` : ''}
+          <tr>
+            <td style="padding: 7px 10px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569;">Agendado por</td>
+            <td style="padding: 7px 10px; border: 1px solid #e2e8f0;">${escapeEmailHtml(creatorName)}</td>
+          </tr>
+        </table>
+        ${descripcion ? `
+        <div style="padding: 10px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #1d4ed8; border-radius: 6px; margin-bottom: 14px;">
+          <div style="font-size: 11px; font-weight: bold; text-transform: uppercase; color: #475569; margin-bottom: 4px;">Detalle</div>
+          <div>${descHtml}</div>
+        </div>` : ''}
+        ${safeGcalUrl ? `
+        <div style="margin: 14px 0;">
+          <a href="${escapeEmailHtml(safeGcalUrl)}" style="display: inline-block; background: #1d4ed8; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 12.5px; padding: 10px 16px; border-radius: 8px;">Agregar a Google Calendar</a>
+        </div>` : ''}
+        <p style="margin: 0; font-size: 12px; color: #64748b;">También se adjunta el archivo <strong>Agenda_KANT.ics</strong> para añadir la fecha directamente en Gmail, Google Calendar o tu dispositivo.</p>
+      </div>
+    </div>
+  `.trim();
+
+  return {
+    recipients: parsedTo.recipients,
+    subject,
+    text,
+    html,
+    attachments: [{
+      filename: 'Agenda_KANT.ics',
+      contentType: 'text/calendar; charset=utf-8',
+      buffer: icsBuffer
+    }]
+  };
+}
+
+async function deliverStructuredResponse({ recipients, subject, text, html, attachments = [], env, fetchImpl, createTransportImpl }) {
+  const result = await deliverTransactionalEmail({
+    recipients,
+    subject,
+    text,
+    html,
+    attachments,
+    env,
+    fetchImpl,
+    createTransportImpl
+  });
+
+  if (!result.ok) {
+    return {
+      status: result.status,
+      body: {
+        data: null,
+        error: {
+          code: result.errorCode,
+          message: result.errorMessage
+        }
+      }
+    };
+  }
+
+  return {
+    status: 200,
+    body: {
+      data: result.data,
+      error: null
+    }
+  };
+}
+
 /**
  * Envía un correo transaccional o circular oficial (1 o múltiples destinatarios,
  * con PDF adjunto opcional) usando Resend API o SMTP directo (PrivateEmail / Google Workspace).
@@ -417,7 +640,7 @@ export async function handleSendEmailRequest({
       };
     }
 
-    const consultaResult = await deliverTransactionalEmail({
+    return deliverStructuredResponse({
       recipients: consulta.recipients,
       subject: consulta.subject,
       text: consulta.text,
@@ -427,27 +650,28 @@ export async function handleSendEmailRequest({
       fetchImpl,
       createTransportImpl
     });
+  }
 
-    if (!consultaResult.ok) {
+  // Canal acotado para equipo autenticado: invitación .ics de evento de Agenda KANT
+  if (payload.kind === 'agenda_evento_ics') {
+    const invite = buildAgendaInviteServerEmail(payload, auth.user);
+    if (invite.errorStatus) {
       return {
-        status: consultaResult.status,
-        body: {
-          data: null,
-          error: {
-            code: consultaResult.errorCode,
-            message: consultaResult.errorMessage
-          }
-        }
+        status: invite.errorStatus,
+        body: { data: null, error: { code: invite.errorCode, message: invite.errorMessage } }
       };
     }
 
-    return {
-      status: 200,
-      body: {
-        data: consultaResult.data,
-        error: null
-      }
-    };
+    return deliverStructuredResponse({
+      recipients: invite.recipients,
+      subject: invite.subject,
+      text: invite.text,
+      html: invite.html,
+      attachments: invite.attachments,
+      env,
+      fetchImpl,
+      createTransportImpl
+    });
   }
 
   const role = String(auth.user.r || '').toLowerCase();
