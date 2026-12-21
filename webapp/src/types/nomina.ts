@@ -24,7 +24,7 @@ export interface ReciboNomina {
   comprobanteBase64?: string;
   comprobanteNombre?: string;
   comprobanteHash?: string;
-  
+
   // Período
   quincena: 1 | 2;
   mes: number; // 1-12
@@ -39,7 +39,7 @@ export interface ReciboNomina {
   sueldoQuincenalBase: number;
   diasLaborados: number; // por defecto 11
   diasDescanso: number; // por defecto 4
-  
+
   // Desglose
   conceptos: ConceptoNomina[];
   totalDevengado: number;
@@ -241,16 +241,16 @@ export function buildMensajeConsultaNominaChat(params: {
 export interface DocumentoPersonal {
   id: string;
   tipo:
-    | 'cedula'
-    | 'rif'
-    | 'residencia'
-    | 'contrato'
-    | 'cv'
-    | 'titulo'
-    | 'renuncia'
-    | 'finiquito'
-    | 'pago_firmado'
-    | 'otro';
+  | 'cedula'
+  | 'rif'
+  | 'residencia'
+  | 'contrato'
+  | 'cv'
+  | 'titulo'
+  | 'renuncia'
+  | 'finiquito'
+  | 'pago_firmado'
+  | 'otro';
   nombre: string;
   url?: string;
   base64?: string;
@@ -259,6 +259,50 @@ export interface DocumentoPersonal {
   fechaDocumento?: string;
   notas?: string;
   uploadedAt: string;
+}
+
+const SPECIFIC_PERSONAL_DOC_TYPES: ReadonlySet<DocumentoPersonal['tipo']> = new Set([
+  'cedula',
+  'rif',
+  'residencia',
+  'cv',
+  'titulo',
+  'contrato',
+  'renuncia',
+  'finiquito',
+]);
+
+export function inferDocumentoPersonalTipoFromFilename(fileName: string): DocumentoPersonal['tipo'] {
+  const n = String(fileName || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+  if (/renuncia|egreso|retiro/.test(n)) return 'renuncia';
+  if (/finiquito|liquidac|prestacion/.test(n)) return 'finiquito';
+  if (/cedula|\bci\b|c\.i|identidad|pasaporte/.test(n)) return 'cedula';
+  if (/\brif\b/.test(n)) return 'rif';
+  if (/residencia|domicilio/.test(n)) return 'residencia';
+  if (/\bcv\b|curriculum|curriculo|hoja de vida|resumen curricular/.test(n)) return 'cv';
+  if (/titulo|diploma|certificado|inpre/.test(n)) return 'titulo';
+  if (/contrato|convenio|adendum|adenda/.test(n)) return 'contrato';
+  if (/recibo|pago|nomina|quincena|utilidad|bono|firmad|transferencia|comprobante/.test(n)) return 'pago_firmado';
+  return 'otro';
+}
+
+export function reconcileDocumentoPersonalTipo(doc: DocumentoPersonal): {
+  doc: DocumentoPersonal;
+  changed: boolean;
+} {
+  if (!doc || doc.tipo !== 'pago_firmado') {
+    return { doc, changed: false };
+  }
+  const inferred = inferDocumentoPersonalTipoFromFilename(doc.nombre);
+  if (SPECIFIC_PERSONAL_DOC_TYPES.has(inferred)) {
+    return { doc: { ...doc, tipo: inferred }, changed: true };
+  }
+  return { doc, changed: false };
 }
 
 export interface NovedadPersonal {
@@ -349,94 +393,94 @@ export function isTechnicalDeletedAccount(delUser: { id?: string; username?: str
 
 // Plantilla oficial del Despacho Román & Delgado (Personal Empleado y Asociados)
 export const EMPLEADOS_NOMINA_DEFAULT: PlantillaEmpleadoNomina[] = [
-  { 
-    id: 'emp_oscar', 
-    nombre: 'Oscar Alejandro Pérez Calzadilla', 
-    cedula: 'V-26.946.187', 
-    cargo: 'Sistemas & Tecnología', 
+  {
+    id: 'emp_oscar',
+    nombre: 'Oscar Alejandro Pérez Calzadilla',
+    cedula: 'V-26.946.187',
+    cargo: 'Sistemas & Tecnología',
     departamento: 'Sistemas',
     tipoContratacion: 'Honorarios Profesionales',
-    sueldoMensual: 100, 
-    banco: 'Banesco', 
-    tipoPago: 'Pago Móvil', 
-    telefono: '0414-1234567', 
-    email: 'oscarpc20@romanydelgado.com' 
+    sueldoMensual: 100,
+    banco: 'Banesco',
+    tipoPago: 'Pago Móvil',
+    telefono: '0414-1234567',
+    email: 'oscarpc20@romanydelgado.com'
   },
-  { 
-    id: 'emp_carmen', 
-    nombre: 'Carmen Luisa Delgado', 
-    cedula: 'V-20.444.081', 
-    cargo: 'Abogada / Gestión de Despacho', 
+  {
+    id: 'emp_carmen',
+    nombre: 'Carmen Luisa Delgado',
+    cedula: 'V-20.444.081',
+    cargo: 'Abogada / Gestión de Despacho',
     departamento: 'Legal',
     tipoContratacion: 'Nomina Interna',
-    sueldoMensual: 440, 
-    banco: 'Venezuela', 
-    tipoPago: 'Pago Móvil', 
-    telefono: '0414-9876543', 
-    email: 'abgcarmendelgado.990@gmail.com' 
+    sueldoMensual: 440,
+    banco: 'Venezuela',
+    tipoPago: 'Pago Móvil',
+    telefono: '0414-9876543',
+    email: 'abgcarmendelgado.990@gmail.com'
   },
-  { 
-    id: 'emp_mariela', 
-    nombre: 'Mariela Isabel Cordero Zapata', 
-    cedula: 'V-15.421.890', 
-    cargo: 'Asistente', 
+  {
+    id: 'emp_mariela',
+    nombre: 'Mariela Isabel Cordero Zapata',
+    cedula: 'V-15.421.890',
+    cargo: 'Asistente',
     departamento: 'Legal',
     tipoContratacion: 'Nomina Interna',
-    sueldoMensual: 80, 
-    banco: 'Banesco', 
-    tipoPago: 'Pago Móvil', 
+    sueldoMensual: 80,
+    banco: 'Banesco',
+    tipoPago: 'Pago Móvil',
     telefono: '0412-5556677',
     email: 'marielaisabel2030@gmail.com'
   },
-  { 
-    id: 'emp_hector', 
-    nombre: 'Héctor Ramos', 
-    cedula: 'V-22.189.543', 
-    cargo: 'Asistente Legal / Procurador', 
+  {
+    id: 'emp_hector',
+    nombre: 'Héctor Ramos',
+    cedula: 'V-22.189.543',
+    cargo: 'Asistente Legal / Procurador',
     departamento: 'Legal',
     tipoContratacion: 'Nomina Interna',
-    sueldoMensual: 64, 
-    banco: 'Venezuela', 
-    tipoPago: 'Pago Móvil', 
+    sueldoMensual: 64,
+    banco: 'Venezuela',
+    tipoPago: 'Pago Móvil',
     telefono: '0416-1112233',
     email: 'hectorbann@gmail.com'
   },
-  { 
-    id: 'emp_doris', 
-    nombre: 'Doris Rangel', 
-    cedula: 'V-13.988.872', 
-    cargo: 'Coordinador de Servicio & Mantenimiento', 
+  {
+    id: 'emp_doris',
+    nombre: 'Doris Rangel',
+    cedula: 'V-13.988.872',
+    cargo: 'Coordinador de Servicio & Mantenimiento',
     departamento: 'Servicios Generales',
     tipoContratacion: 'Nomina Interna',
-    sueldoMensual: 350, 
-    banco: 'Tesoro', 
-    tipoPago: 'Pago Móvil', 
+    sueldoMensual: 350,
+    banco: 'Tesoro',
+    tipoPago: 'Pago Móvil',
     telefono: '0414-0000000',
     email: 'dorisrangel@romanydelgado.com'
   },
-  { 
-    id: 'emp_david', 
-    nombre: 'Anthony David Moya', 
-    cedula: 'V-27.123.456', 
-    cargo: 'Asesor de Marketing & Redes Sociales', 
+  {
+    id: 'emp_david',
+    nombre: 'Anthony David Moya',
+    cedula: 'V-27.123.456',
+    cargo: 'Asesor de Marketing & Redes Sociales',
     departamento: 'Marketing',
     tipoContratacion: 'Honorarios Profesionales',
-    sueldoMensual: 140, 
-    banco: 'Tesoro', 
-    tipoPago: 'Pago Móvil', 
+    sueldoMensual: 140,
+    banco: 'Tesoro',
+    tipoPago: 'Pago Móvil',
     telefono: '0412-5415895',
     email: 'davidmoya@romanydelgado.com'
   },
-  { 
-    id: 'emp_martin', 
-    nombre: 'Martín Delgado', 
-    cedula: 'V-10.555.777', 
-    cargo: 'Contador Público / Finanzas', 
+  {
+    id: 'emp_martin',
+    nombre: 'Martín Delgado',
+    cedula: 'V-10.555.777',
+    cargo: 'Contador Público / Finanzas',
     departamento: 'Contabilidad',
     tipoContratacion: 'Honorarios Profesionales',
-    sueldoMensual: 200, 
-    banco: 'Banesco', 
-    tipoPago: 'Transferencia', 
+    sueldoMensual: 200,
+    banco: 'Banesco',
+    tipoPago: 'Transferencia',
     telefono: '0414-7778899',
     email: 'martindelgado@romanydelgado.com'
   }

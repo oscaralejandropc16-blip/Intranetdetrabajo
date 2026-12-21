@@ -13,7 +13,9 @@ import {
   type TipoContratacion,
   isPagoEspecialRecibo,
   getReciboNominaTitulo,
-  getReciboPeriodoTexto
+  getReciboPeriodoTexto,
+  inferDocumentoPersonalTipoFromFilename,
+  reconcileDocumentoPersonalTipo
 } from '../../types/nomina';
 import { type CapturePreviewPayload } from './ReciboCaptureAction';
 import { supabaseUploadFile } from '../../lib/supabaseAdapter';
@@ -49,15 +51,7 @@ function getDocTipoMeta(tipo: DocumentoPersonal['tipo']) {
 
 function detectDocTipoFromFilename(fileName: string, preferred: DocumentoPersonal['tipo'] | 'auto'): DocumentoPersonal['tipo'] {
   if (preferred !== 'auto') return preferred;
-  const n = fileName.toLowerCase();
-  if (/renuncia|egreso|retiro/.test(n)) return 'renuncia';
-  if (/finiquito|liquidac|prestacion/.test(n)) return 'finiquito';
-  if (/recibo|pago|nomina|quincena|utilidad|bono|firmad/.test(n)) return 'pago_firmado';
-  if (/contrato|convenio/.test(n)) return 'contrato';
-  if (/cedula|c\.i/.test(n)) return 'cedula';
-  if (/\brif\b/.test(n)) return 'rif';
-  if (/cv|curriculum|hoja/.test(n)) return 'cv';
-  return 'pago_firmado';
+  return inferDocumentoPersonalTipoFromFilename(fileName);
 }
 
 export default function ModalExpedienteEmpleado({
@@ -87,7 +81,7 @@ export default function ModalExpedienteEmpleado({
     telefonoEmergencia: empleado.telefonoEmergencia || '',
     direccionHabitacion: empleado.direccionHabitacion || '',
     resumenPerfil: empleado.resumenPerfil || '',
-    documentos: empleado.documentos || [],
+    documentos: (empleado.documentos || []).map(d => reconcileDocumentoPersonalTipo(d).doc),
     novedades: empleado.novedades || []
   });
 
@@ -425,7 +419,7 @@ export default function ModalExpedienteEmpleado({
                         { id: 'todos' as const, label: 'Todos' },
                         { id: 'pagos' as const, label: 'Pagos Firmados' },
                         { id: 'egreso' as const, label: 'Renuncia / Finiquito' },
-                        { id: 'otros' as const, label: 'Contrato / Otros' }
+                        { id: 'otros' as const, label: 'Docs / Cédula / Otros' }
                       ].map(f => (
                         <button
                           key={f.id}
@@ -554,9 +548,11 @@ export default function ModalExpedienteEmpleado({
                   {[
                     { val: 'auto' as const, label: 'Detectar automático' },
                     { val: 'pago_firmado' as const, label: 'Pago Firmado' },
+                    { val: 'cedula' as const, label: 'Cédula / ID' },
                     { val: 'renuncia' as const, label: 'Carta de Renuncia' },
                     { val: 'finiquito' as const, label: 'Finiquito / Liq.' },
                     { val: 'contrato' as const, label: 'Contrato' },
+                    { val: 'cv' as const, label: 'Currículum' },
                     { val: 'otro' as const, label: 'Otro' }
                   ].map(opt => (
                     <button

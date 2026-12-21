@@ -1,6 +1,6 @@
 import { supabase, executeCustomDbAction, executeDbBatch, getAuthHeaders, bumpTableVersion, type DbBatchSubQuery } from './supabase';
 import { prepareFileForUpload } from './fileUploadUtils';
-import { type ReciboNomina, type PlantillaEmpleadoNomina, EMPLEADOS_NOMINA_DEFAULT, isPagoEspecialRecibo, getReciboNominaTitulo, getReciboPeriodoTexto } from '../types/nomina';
+import { type ReciboNomina, type PlantillaEmpleadoNomina, EMPLEADOS_NOMINA_DEFAULT, isPagoEspecialRecibo, getReciboNominaTitulo, getReciboPeriodoTexto, reconcileDocumentoPersonalTipo } from '../types/nomina';
 import type { ReciboCliente, RequisicionPago } from '../types/recibos';
 import type { ClienteFijo } from '../types/clientesFijos';
 import { computeNextCorrelativoConstancia, normalizeConstanciaTextData, type ConstanciaLaboral } from '../types/constancias';
@@ -3199,6 +3199,13 @@ export async function supabaseGetPlantillaNomina(): Promise<PlantillaEmpleadoNom
               w.nombre = 'Héctor Ramos';
               w.departamento = w.departamento || 'Legal';
             }
+            if (Array.isArray(w.documentos) && w.documentos.length > 0) {
+              w.documentos = w.documentos.map((doc: any) => {
+                const res = reconcileDocumentoPersonalTipo(doc);
+                if (res.changed) mutated = true;
+                return res.doc;
+              });
+            }
             const k = w.nombre.toLowerCase().trim();
             if (k && !seen.has(k)) {
               seen.add(k);
@@ -3236,6 +3243,9 @@ export async function supabaseGetPlantillaNomina(): Promise<PlantillaEmpleadoNom
                 w.nombre = 'Mariela Isabel Cordero Zapata';
               } else if (nNorm.includes('hector') || eNorm === 'hectorbann@gmail.com') {
                 w.nombre = 'Héctor Ramos';
+              }
+              if (Array.isArray(w.documentos) && w.documentos.length > 0) {
+                w.documentos = w.documentos.map((doc: any) => reconcileDocumentoPersonalTipo(doc).doc);
               }
               return w;
             });
