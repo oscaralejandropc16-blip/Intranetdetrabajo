@@ -1,6 +1,7 @@
 import type { SocioFirmanteId } from '../lib/pdfCorporateHeader';
 
 export type TipoConstancia = 'trabajo' | 'desempeno';
+export type FirmanteConstancia = SocioFirmanteId | 'ambos';
 
 export interface ConstanciaLaboral {
   id: string;
@@ -12,13 +13,14 @@ export interface ConstanciaLaboral {
   trabajadorCargo: string;
   trabajadorEmail?: string;
   estadoLaboral: 'activo' | 'retirado';
-  fechaIngreso: string;
+  periodoTexto?: string;
+  fechaIngreso?: string;
   fechaEgreso?: string;
   incluirSueldo: boolean;
   sueldoTexto?: string;
   dirigidoA: string;
   cuerpoTexto: string;
-  firmanteSocio: SocioFirmanteId;
+  firmanteSocio: FirmanteConstancia;
   ciudadEmision: string;
   fechaEmision: string;
   emitidoPor: string;
@@ -54,16 +56,21 @@ function parseIsoParts(isoDate?: string): { year: number; month: number; day: nu
 
 export function formatFechaConstanciaLarga(isoDate?: string): string {
   const p = parseIsoParts(isoDate);
-  if (!p) return isoDate?.trim() || 'fecha por definir';
+  if (!p) return isoDate?.trim() || '';
   return `${p.day} de ${MESES_LARGO[p.month - 1]} de ${p.year}`;
 }
 
 export function getTipoConstanciaTitulo(tipo: TipoConstancia): string {
-  return tipo === 'desempeno' ? 'CONSTANCIA DE DESEMPEÑO LABORAL' : 'CONSTANCIA DE TRABAJO';
+  return tipo === 'desempeno' ? 'CERTIFICADO DE DESEMPEÑO' : 'CONSTANCIA DE TRABAJO';
 }
 
 export function getTipoConstanciaEtiquetaCorta(tipo: TipoConstancia): string {
-  return tipo === 'desempeno' ? 'Constancia de Desempeño' : 'Carta / Constancia de Trabajo';
+  return tipo === 'desempeno' ? 'Certificado de Desempeño' : 'Carta / Constancia de Trabajo';
+}
+
+export function getFirmanteConstanciaEtiqueta(firmante: FirmanteConstancia): string {
+  if (firmante === 'ambos') return 'Dr. Víctor Román y Dr. Luis Delgado';
+  return firmante === 'luis' ? 'Dr. Luis M. Delgado N.' : 'Dr. Víctor A. Román A.';
 }
 
 export function formatSueldoMensualDefecto(sueldoMensual?: number): string {
@@ -81,38 +88,52 @@ export function buildCuerpoConstanciaDefecto(params: {
   trabajadorCedula: string;
   trabajadorCargo: string;
   estadoLaboral: 'activo' | 'retirado';
-  fechaIngreso: string;
+  periodoTexto?: string;
+  fechaIngreso?: string;
   fechaEgreso?: string;
   incluirSueldo?: boolean;
   sueldoTexto?: string;
+  firmanteSocio?: FirmanteConstancia;
 }): string {
   const nombre = (params.trabajadorNombre || '[Nombre completo]').trim().toUpperCase();
-  const cedula = (params.trabajadorCedula || '[Cédula de Identidad]').trim();
+  const cedulaClean = (params.trabajadorCedula || '').trim();
   const cargo = (params.trabajadorCargo || '[Cargo desempeñado]').trim();
-  const fechaDesde = formatFechaConstanciaLarga(params.fechaIngreso);
-  const hasFechaHasta = Boolean(params.fechaEgreso && params.fechaEgreso.trim());
-  const fechaHastaTxt = hasFechaHasta ? `el ${formatFechaConstanciaLarga(params.fechaEgreso)}` : 'la actualidad';
+  const periodo = (params.periodoTexto || 'Año 2026').trim();
 
+  if (params.tipo === 'desempeno') {
+    const periodoFrase = /^(año|gesti|per[ií])/i.test(periodo) ? periodo : `Año ${periodo}`;
+    return (
+      `Por su valioso desempeño y aporte como ${cargo} durante el ${periodoFrase} en nuestro Despacho Jurídico ROMÁN & DELGADO C.A., ` +
+      `demostrando en todo momento responsabilidad, excelencia profesional, honestidad y cabal cumplimiento de sus funciones en beneficio de nuestra firma y la Plataforma KANT.`
+    );
+  }
+
+  const esPlural = params.firmanteSocio === 'ambos';
+  const apertura = esPlural
+    ? 'Quienes suscriben, en representación del Despacho Jurídico ROMÁN & DELGADO C.A., hacen constar'
+    : 'Quien suscribe, en representación del Despacho Jurídico ROMÁN & DELGADO C.A., hace constar';
+  const cedulaFragment = cedulaClean ? `, titular de la Cédula de Identidad N° ${cedulaClean},` : ',';
   const sueldoLimpiar = (params.sueldoTexto || '').trim();
   const sueldoFragment =
     params.incluirSueldo && sueldoLimpiar ? `, devengando una remuneración mensual de ${sueldoLimpiar}` : '';
 
-  if (params.tipo === 'desempeno') {
-    const verboPeriodo = params.estadoLaboral === 'retirado' || hasFechaHasta ? 'laboró' : 'labora';
+  const fechaDesde = params.fechaIngreso?.trim() ? formatFechaConstanciaLarga(params.fechaIngreso) : '';
+  const fechaHasta = params.fechaEgreso?.trim() ? formatFechaConstanciaLarga(params.fechaEgreso) : '';
+
+  if (fechaDesde && fechaHasta) {
     return (
-      `Quien suscribe, en representación del Despacho Jurídico ROMÁN & DELGADO C.A., hace constar por medio de la presente que el(la) ciudadano(a) ${nombre}, titular de la Cédula de Identidad N° ${cedula}, ${verboPeriodo} en nuestra firma desde el ${fechaDesde} hasta ${fechaHastaTxt}, ejerciendo el cargo de ${cargo}.\n\n` +
-      `Durante todo el referido período, demostró un desempeño cabal, responsable, honesto y diligente en el ejercicio de sus funciones, cumpliendo a satisfacción con las responsabilidades asignadas y manteniendo en todo momento una conducta ética y trato respetuoso hacia socios, compañeros y clientes, por lo que recomendamos ampliamente sus servicios profesionales.`
+      `${apertura} por medio de la presente que el(la) ciudadano(a) ${nombre}${cedulaFragment} prestó sus servicios profesionales en nuestra firma desde el ${fechaDesde} hasta el ${fechaHasta}, desempeñando el cargo de ${cargo}${sueldoFragment}.`
     );
   }
 
-  if (hasFechaHasta) {
+  if (fechaDesde) {
     return (
-      `Quien suscribe, en representación del Despacho Jurídico ROMÁN & DELGADO C.A., hace constar por medio de la presente que el(la) ciudadano(a) ${nombre}, titular de la Cédula de Identidad N° ${cedula}, prestó sus servicios profesionales en nuestra firma desde el ${fechaDesde} hasta el ${formatFechaConstanciaLarga(params.fechaEgreso)}, desempeñando el cargo de ${cargo}${sueldoFragment}.`
+      `${apertura} por medio de la presente que el(la) ciudadano(a) ${nombre}${cedulaFragment} presta sus servicios profesionales en nuestra firma desde el ${fechaDesde} hasta la actualidad, desempeñando el cargo de ${cargo}${sueldoFragment}, cumpliendo sus funciones con total responsabilidad y ética profesional.`
     );
   }
 
   return (
-    `Quien suscribe, en representación del Despacho Jurídico ROMÁN & DELGADO C.A., hace constar por medio de la presente que el(la) ciudadano(a) ${nombre}, titular de la Cédula de Identidad N° ${cedula}, presta sus servicios profesionales en nuestra firma de forma ininterrumpida desde el ${fechaDesde} hasta la actualidad, desempeñando el cargo de ${cargo}${sueldoFragment}, cumpliendo sus funciones con total responsabilidad y ética profesional.`
+    `${apertura} por medio de la presente que el(la) ciudadano(a) ${nombre}${cedulaFragment} forma parte del equipo de nuestra firma jurídica desempeñando el cargo de ${cargo}${sueldoFragment}, cumpliendo sus funciones con total responsabilidad y ética profesional.`
   );
 }
 

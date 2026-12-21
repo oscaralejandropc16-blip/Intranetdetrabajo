@@ -792,9 +792,11 @@ export async function enviarConstanciaPorCorreo(params: {
     const tituloLargo = getTipoConstanciaTitulo(constancia.tipo);
     const fechaTxt = formatFechaConstanciaLarga(constancia.fechaEmision);
     const firmanteTxt =
-      constancia.firmanteSocio === 'luis'
-        ? 'Dr. Luis Martin Delgado Niño'
-        : 'Dr. Víctor Alfonso Román Acosta';
+      constancia.firmanteSocio === 'ambos'
+        ? 'los Dres. Víctor Alfonso Román Acosta y Luis Martin Delgado Niño'
+        : constancia.firmanteSocio === 'luis'
+          ? 'Dr. Luis Martin Delgado Niño'
+          : 'Dr. Víctor Alfonso Román Acosta';
 
     const subject = `${tituloCorto} (${constancia.numeroCorrelativo}) • Román & Delgado`;
     const text = [

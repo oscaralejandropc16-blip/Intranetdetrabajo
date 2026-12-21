@@ -26,23 +26,26 @@ import {
   computeNextCorrelativoConstancia,
   formatFechaConstanciaLarga,
   formatSueldoMensualDefecto,
+  getFirmanteConstanciaEtiqueta,
   getTipoConstanciaEtiquetaCorta,
   getTipoConstanciaTitulo,
   type ConstanciaLaboral,
+  type FirmanteConstancia,
   type TipoConstancia,
 } from '../../types/constancias';
 import { isSameNominaPerson, type PlantillaEmpleadoNomina } from '../../types/nomina';
 import {
-  detectSocioFirmante,
   EMPRESA_CORPORATE_INFO,
   getSocioStaticAssets,
-  type SocioFirmanteId,
 } from '../../lib/pdfCorporateHeader';
 import {
+  checkIsJefatura,
+  checkIsSistemas,
   supabaseAnularConstanciaLaboral,
   supabaseGetConstanciasLaborales,
   supabaseGetExcolaboradoresNomina,
   supabaseGetPlantillaNomina,
+  supabaseGetSystemUsers,
   supabaseSaveConstanciaLaboral,
 } from '../../lib/supabaseAdapter';
 import { exportarConstanciaLaboralPDF } from '../../lib/pdfExportConstancia';
@@ -66,18 +69,89 @@ function getTodayIso(): string {
   }
 }
 
+function SignaturePreviewFooter({
+  firmanteSocio,
+  victorStatic,
+  luisStatic,
+  showGreeting,
+}: {
+  firmanteSocio: FirmanteConstancia;
+  victorStatic: ReturnType<typeof getSocioStaticAssets>;
+  luisStatic: ReturnType<typeof getSocioStaticAssets>;
+  showGreeting: boolean;
+}) {
+  const single = firmanteSocio === 'luis' ? luisStatic : victorStatic;
+
+  return (
+    <div className="pt-3 text-center space-y-2">
+      {showGreeting && <div className="text-[11px] text-slate-700">Atentamente,</div>}
+      {firmanteSocio === 'ambos' ? (
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-end gap-3 pt-1">
+          <div className="text-center space-y-1">
+            <div className="h-14 flex items-end justify-center">
+              <img
+                src={victorStatic.firmaUrl}
+                alt={`Firma ${victorStatic.nombreCorto}`}
+                className="h-12 object-contain pointer-events-none select-none"
+              />
+            </div>
+            <div className="border-t border-slate-400 pt-1.5 space-y-0.5">
+              <div className="font-black text-[10px] text-slate-900 leading-tight">{victorStatic.nombreCompleto}</div>
+              <div className="text-[9px] text-slate-600">Abogado &bull; IPSA N° {victorStatic.ipsa}</div>
+              <div className="text-[8.5px] font-bold text-slate-700">Socio Director</div>
+            </div>
+          </div>
+
+          <div className="flex flex-col items-center justify-center pb-2">
+            <img
+              src={victorStatic.selloUrl}
+              alt="Sello Román & Delgado"
+              className="h-16 sm:h-20 object-contain opacity-90 pointer-events-none select-none"
+            />
+          </div>
+
+          <div className="text-center space-y-1">
+            <div className="h-14 flex items-end justify-center">
+              <img
+                src={luisStatic.firmaUrl}
+                alt={`Firma ${luisStatic.nombreCorto}`}
+                className="h-12 object-contain pointer-events-none select-none"
+              />
+            </div>
+            <div className="border-t border-slate-400 pt-1.5 space-y-0.5">
+              <div className="font-black text-[10px] text-slate-900 leading-tight">{luisStatic.nombreCompleto}</div>
+              <div className="text-[9px] text-slate-600">Abogado &bull; IPSA N° {luisStatic.ipsa}</div>
+              <div className="text-[8.5px] font-bold text-slate-700">Socio Director</div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="relative h-24 flex items-end justify-center">
+            <img
+              src={single.firmaUrl}
+              alt={`Firma ${single.nombreCorto}`}
+              className="h-16 object-contain -translate-x-3 pointer-events-none select-none"
+            />
+            <img
+              src={single.selloUrl}
+              alt="Sello Román & Delgado"
+              className="h-20 object-contain translate-x-2 opacity-90 pointer-events-none select-none"
+            />
+          </div>
+          <div className="w-60 mx-auto border-t border-slate-400 pt-1.5 space-y-0.5">
+            <div className="font-black text-[11px] text-slate-900">{single.nombreCompleto}</div>
+            <div className="text-[10px] text-slate-600">Abogado &bull; INPREABOGADO N° {single.ipsa}</div>
+            <div className="text-[9.5px] font-bold text-slate-800">{EMPRESA_CORPORATE_INFO.razonSocial}</div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function ModuloConstanciasLaborales({ currentUser }: ModuloConstanciasLaboralesProps) {
   const loggedUser = currentUser || localStorage.getItem('rd_user_name') || 'Jefatura';
-  const loggedEmail = (() => {
-    try {
-      return localStorage.getItem('rd_user_email') || '';
-    } catch {
-      return '';
-    }
-  })();
-
-  const defaultSocio: SocioFirmanteId =
-    detectSocioFirmante(loggedUser) || detectSocioFirmante(loggedEmail) || 'victor';
 
   const [subTab, setSubTab] = useState<'emitir' | 'historial'>('emitir');
   const [constancias, setConstancias] = useState<ConstanciaLaboral[]>([]);
@@ -87,15 +161,16 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
   const [sendingRowId, setSendingRowId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Estado del formulario en tiempo real
+  // Estado del formulario (Certificado de Desempeño 2026 con ambas firmas por defecto)
   const [selectedWorkerKey, setSelectedWorkerKey] = useState<string>('');
-  const [tipo, setTipo] = useState<TipoConstancia>('trabajo');
-  const [firmanteSocio, setFirmanteSocio] = useState<SocioFirmanteId>(defaultSocio);
+  const [tipo, setTipo] = useState<TipoConstancia>('desempeno');
+  const [firmanteSocio, setFirmanteSocio] = useState<FirmanteConstancia>('ambos');
   const [trabajadorNombre, setTrabajadorNombre] = useState('');
   const [trabajadorCedula, setTrabajadorCedula] = useState('');
   const [trabajadorCargo, setTrabajadorCargo] = useState('');
   const [trabajadorEmail, setTrabajadorEmail] = useState('');
   const [estadoLaboral, setEstadoLaboral] = useState<'activo' | 'retirado'>('activo');
+  const [periodoTexto, setPeriodoTexto] = useState('Año 2026');
   const [fechaIngreso, setFechaIngreso] = useState('');
   const [fechaEgreso, setFechaEgreso] = useState('');
   const [incluirSueldo, setIncluirSueldo] = useState(false);
@@ -124,10 +199,11 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
   const loadData = useCallback(async (forceRefresh = false) => {
     setLoading(true);
     try {
-      const [constList, activos, retirados] = await Promise.all([
+      const [constList, activos, retirados, sysUsers] = await Promise.all([
         supabaseGetConstanciasLaborales(forceRefresh),
         supabaseGetPlantillaNomina().catch(() => []),
         supabaseGetExcolaboradoresNomina().catch(() => []),
+        supabaseGetSystemUsers().catch(() => []),
       ]);
       setConstancias(constList);
 
@@ -138,6 +214,30 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
       };
       (activos || []).forEach(w => addUnique(w, 'activo'));
       (retirados || []).forEach(w => addUnique(w, 'retirado'));
+
+      // Asegurar usuarios activos como Luis Alejandro Castillo García si no figuran en nómina fija
+      (sysUsers || []).forEach(u => {
+        if (!u?.fullName) return;
+        if (checkIsJefatura(u.fullName) || checkIsSistemas(u.fullName) || u.role === 'jefatura' || u.role === 'sistemas') {
+          return;
+        }
+        addUnique(
+          {
+            id: `sys_${u.id}`,
+            nombre: u.fullName,
+            cedula: '',
+            cargo: u.department === 'Legal' ? 'Abogado' : u.department || 'Colaborador',
+            departamento: u.department,
+            estadoLaboral: 'activo',
+            sueldoMensual: 0,
+            banco: '',
+            tipoPago: 'Transferencia',
+            email: u.email,
+          },
+          'activo'
+        );
+      });
+
       setWorkers(mergedWorkers);
     } finally {
       setLoading(false);
@@ -158,10 +258,12 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
         trabajadorCedula,
         trabajadorCargo,
         estadoLaboral,
+        periodoTexto,
         fechaIngreso,
         fechaEgreso,
         incluirSueldo,
         sueldoTexto,
+        firmanteSocio,
       })
     );
   }, [
@@ -171,10 +273,12 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
     trabajadorCedula,
     trabajadorCargo,
     estadoLaboral,
+    periodoTexto,
     fechaIngreso,
     fechaEgreso,
     incluirSueldo,
     sueldoTexto,
+    firmanteSocio,
   ]);
 
   const handleSelectWorker = async (workerId: string) => {
@@ -233,12 +337,13 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
       numeroCorrelativo: nextCorrelativo,
       tipo,
       trabajadorNombre: trabajadorNombre.trim() || '[Nombre del Trabajador]',
-      trabajadorCedula: trabajadorCedula.trim() || '[V-00.000.000]',
+      trabajadorCedula: trabajadorCedula.trim(),
       trabajadorCargo: trabajadorCargo.trim() || '[Cargo desempeñado]',
       trabajadorEmail: trabajadorEmail.trim() || undefined,
       estadoLaboral,
-      fechaIngreso: fechaIngreso || getTodayIso(),
-      fechaEgreso: fechaEgreso || undefined,
+      periodoTexto: periodoTexto.trim() || 'Año 2026',
+      fechaIngreso: fechaIngreso.trim() || undefined,
+      fechaEgreso: fechaEgreso.trim() || undefined,
       incluirSueldo,
       sueldoTexto: sueldoTexto.trim() || undefined,
       dirigidoA: dirigidoA.trim() || 'A QUIEN PUEDA INTERESAR',
@@ -257,6 +362,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
       trabajadorCargo,
       trabajadorEmail,
       estadoLaboral,
+      periodoTexto,
       fechaIngreso,
       fechaEgreso,
       incluirSueldo,
@@ -270,7 +376,10 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
     ]
   );
 
-  const firmanteStatic = useMemo(() => getSocioStaticAssets(firmanteSocio), [firmanteSocio]);
+  const victorStatic = useMemo(() => getSocioStaticAssets('victor'), []);
+  const luisStatic = useMemo(() => getSocioStaticAssets('luis'), []);
+  const firmanteResumen = useMemo(() => getFirmanteConstanciaEtiqueta(firmanteSocio), [firmanteSocio]);
+
   const previewParagraphs = useMemo(
     () => (previewRecord.cuerpoTexto || '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean),
     [previewRecord.cuerpoTexto]
@@ -282,10 +391,11 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
 
   const validateBeforeEmit = (requireEmail: boolean): string | null => {
     if (!trabajadorNombre.trim()) return 'Indica el nombre completo del trabajador.';
-    if (!trabajadorCedula.trim()) return 'Indica la cédula de identidad del trabajador.';
-    if (!trabajadorCargo.trim()) return 'Indica el cargo ejercido por el trabajador.';
-    if (!fechaIngreso.trim()) return 'Indica la fecha de ingreso / inicio de labores.';
-    if (!cuerpoTexto.trim()) return 'El cuerpo de la carta no puede estar vacío.';
+    if (tipo === 'trabajo' && !trabajadorCedula.trim()) {
+      return 'Para una Constancia de Trabajo indica la cédula de identidad del trabajador.';
+    }
+    if (!trabajadorCargo.trim()) return 'Indica el cargo desempeñado por el trabajador.';
+    if (!cuerpoTexto.trim()) return 'El texto del documento no puede estar vacío.';
     if (requireEmail) {
       const cleanEmail = trabajadorEmail.trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
@@ -324,8 +434,8 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
         setAlert({
           isOpen: true,
           type: 'success',
-          title: 'Constancia Emitida y Descargada',
-          message: `Se generó el PDF oficial ${saved.numeroCorrelativo} para ${saved.trabajadorNombre} con firma y sello del ${firmanteStatic.nombreCorto}.`,
+          title: saved.tipo === 'desempeno' ? 'Certificado Guardado y Descargado' : 'Constancia Emitida y Descargada',
+          message: `Se generó el PDF oficial ${saved.numeroCorrelativo} para ${saved.trabajadorNombre} (${firmanteResumen}) y quedó guardado en KANT.`,
         });
       } else {
         const emailRes = await enviarConstanciaPorCorreo({
@@ -336,8 +446,8 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
           setAlert({
             isOpen: true,
             type: 'warning',
-            title: 'Constancia guardada, pero el correo falló',
-            message: `La constancia ${saved.numeroCorrelativo} quedó guardada en el Historial, pero no se pudo enviar a ${trabajadorEmail.trim()}: ${emailRes.errorMessage || 'Error del servidor de correo.'}`,
+            title: 'Documento guardado en Kant, pero el correo falló',
+            message: `Quedó guardado con referencia ${saved.numeroCorrelativo}, pero no se pudo enviar a ${trabajadorEmail.trim()}: ${emailRes.errorMessage || 'Error del servidor de correo.'}`,
           });
           return;
         }
@@ -352,7 +462,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
         setAlert({
           isOpen: true,
           type: 'success',
-          title: 'Constancia Enviada por Correo',
+          title: 'Enviado por Correo y Guardado en Kant',
           message: `Se emitió ${updatedWithEmail.numeroCorrelativo} y se envió el PDF firmado y sellado a ${updatedWithEmail.enviadoCorreoPara}.`,
         });
       }
@@ -360,8 +470,8 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
       setAlert({
         isOpen: true,
         type: 'error',
-        title: 'No se pudo emitir la constancia',
-        message: err?.message || 'Error guardando la constancia en la nube.',
+        title: 'No se pudo emitir el documento',
+        message: err?.message || 'Error guardando el documento en la nube.',
       });
     } finally {
       setIsEmitting(false);
@@ -425,7 +535,8 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
     setTrabajadorCargo(c.trabajadorCargo);
     setTrabajadorEmail(c.trabajadorEmail || c.enviadoCorreoPara || '');
     setEstadoLaboral(c.estadoLaboral);
-    setFechaIngreso(c.fechaIngreso);
+    setPeriodoTexto(c.periodoTexto || 'Año 2026');
+    setFechaIngreso(c.fechaIngreso || '');
     setFechaEgreso(c.fechaEgreso || '');
     setIncluirSueldo(c.incluirSueldo);
     setSueldoTexto(c.sueldoTexto || '');
@@ -442,8 +553,8 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
     setAlert({
       isOpen: true,
       type: 'error',
-      title: '¿Anular constancia emitida?',
-      message: `Se eliminará del historial la constancia ${c.numeroCorrelativo} de ${c.trabajadorNombre}.`,
+      title: '¿Anular documento emitido?',
+      message: `Se eliminará del historial y de Kant el documento ${c.numeroCorrelativo} de ${c.trabajadorNombre}.`,
       showCancel: true,
       confirmText: 'Sí, Anular',
       onConfirm: async () => {
@@ -454,7 +565,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
           setAlert({
             isOpen: true,
             type: 'error',
-            title: 'Error anulando constancia',
+            title: 'Error anulando documento',
             message: err?.message || 'No se pudo eliminar de la base de datos.',
           });
         }
@@ -466,7 +577,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
     const q = searchQuery.toLowerCase().trim();
     if (!q) return constancias;
     return constancias.filter(c =>
-      [c.numeroCorrelativo, c.trabajadorNombre, c.trabajadorCedula, c.trabajadorCargo, c.dirigidoA]
+      [c.numeroCorrelativo, c.trabajadorNombre, c.trabajadorCedula, c.trabajadorCargo, c.dirigidoA, c.periodoTexto]
         .filter(Boolean)
         .some(val => String(val).toLowerCase().includes(q))
     );
@@ -485,7 +596,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
               <span>Constancias &amp; Cartas</span>
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              Emite constancias de trabajo o desempeño con vista preliminar, firma, sello y envío por correo.
+              Genera Certificados de Desempeño 2026 (con logo Oficina + RIF y logo Kant) y Constancias de Trabajo firmadas y selladas.
             </p>
           </div>
 
@@ -513,7 +624,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
               }`}
             >
               <FileCheck2 className="w-4 h-4" />
-              <span>Emitir Constancia</span>
+              <span>Emitir Documento</span>
             </button>
             <button
               type="button"
@@ -525,14 +636,14 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
               }`}
             >
               <History className="w-4 h-4" />
-              <span>Historial ({constancias.length})</span>
+              <span>Guardados en Kant ({constancias.length})</span>
             </button>
           </div>
 
           <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>
-              Firma y Sello: <strong className="text-slate-800">{firmanteStatic.nombreCorto}</strong>
+              Firmas y Sello: <strong className="text-slate-800">{firmanteResumen}</strong>
             </span>
           </div>
         </div>
@@ -541,12 +652,12 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
       {subTab === 'emitir' ? (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           {/* COLUMNA IZQUIERDA: FORMULARIO DE 3 PASOS */}
-          <div className="xl:col-span-6 space-y-4">
+          <div className="xl:col-span-5 space-y-4">
             {/* Paso 1: Tipo y Firmante */}
             <div className="bg-white rounded-3xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-black text-slate-900 uppercase tracking-wider">
-                  1. ¿Qué carta vas a emitir?
+                  1. ¿Qué vas a emitir?
                 </span>
                 <span className="font-mono text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-lg">
                   {nextCorrelativo}
@@ -554,25 +665,6 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTipo('trabajo');
-                    setBodyManuallyEdited(false);
-                  }}
-                  className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-2.5 ${
-                    tipo === 'trabajo'
-                      ? 'bg-blue-50 border-blue-500 ring-2 ring-blue-500/15'
-                      : 'bg-slate-50/70 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  <FileCheck2 className={`w-5 h-5 shrink-0 mt-0.5 ${tipo === 'trabajo' ? 'text-blue-600' : 'text-slate-400'}`} />
-                  <div>
-                    <div className="text-xs font-black text-slate-900">Constancia de Trabajo</div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">Cargo, ingreso y sueldo opcional</div>
-                  </div>
-                </button>
-
                 <button
                   type="button"
                   onClick={() => {
@@ -588,50 +680,80 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                 >
                   <Award className={`w-5 h-5 shrink-0 mt-0.5 ${tipo === 'desempeno' ? 'text-emerald-600' : 'text-slate-400'}`} />
                   <div>
-                    <div className="text-xs font-black text-slate-900">Constancia de Desempeño</div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">Período desde/hasta y recomendación</div>
+                    <div className="text-xs font-black text-slate-900">Certificado Desempeño</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">Diploma 2026 • Logo Oficina + Kant</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTipo('trabajo');
+                    setBodyManuallyEdited(false);
+                  }}
+                  className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-2.5 ${
+                    tipo === 'trabajo'
+                      ? 'bg-blue-50 border-blue-500 ring-2 ring-blue-500/15'
+                      : 'bg-slate-50/70 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <FileCheck2 className={`w-5 h-5 shrink-0 mt-0.5 ${tipo === 'trabajo' ? 'text-blue-600' : 'text-slate-400'}`} />
+                  <div>
+                    <div className="text-xs font-black text-slate-900">Constancia de Trabajo</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">Carta formal • Cargo y sueldo opcional</div>
                   </div>
                 </button>
               </div>
 
               <div className="pt-1 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-slate-600">Firma y Sello a nombre de:</span>
-                <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+                <span className="text-[11px] font-bold text-slate-600">Firmas y Sello:</span>
+                <div className="inline-flex flex-wrap bg-slate-100 p-1 rounded-xl border border-slate-200 gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setFirmanteSocio('ambos')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                      firmanteSocio === 'ambos'
+                        ? 'bg-slate-900 text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Ambos Socios
+                  </button>
                   <button
                     type="button"
                     onClick={() => setFirmanteSocio('victor')}
-                    className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                       firmanteSocio === 'victor'
                         ? 'bg-slate-900 text-white shadow-2xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Dr. Víctor Román
+                    Solo Víctor
                   </button>
                   <button
                     type="button"
                     onClick={() => setFirmanteSocio('luis')}
-                    className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                       firmanteSocio === 'luis'
                         ? 'bg-slate-900 text-white shadow-2xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Dr. Luis Delgado
+                    Solo Luis
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* Paso 2: Selección de Trabajador y Fechas */}
+            {/* Paso 2: Selección de Trabajador */}
             <div className="bg-white rounded-3xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-3.5">
               <span className="text-xs font-black text-slate-900 uppercase tracking-wider block">
-                2. Datos del Trabajador y Período
+                2. Datos del Colaborador
               </span>
 
               <div>
                 <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                  Elegir de la Plantilla de Kant (Activos y Retirados)
+                  Elegir de Kant (Equipo Activo y Retirados)
                 </label>
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -640,7 +762,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                     onChange={(e) => void handleSelectWorker(e.target.value)}
                     className="w-full bg-blue-50/60 border border-blue-200 hover:border-blue-400 text-slate-900 rounded-xl pl-9 pr-3 py-2.5 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer"
                   >
-                    <option value="">Seleccionar trabajador para autocompletar...</option>
+                    <option value="">Seleccionar colaborador para autocompletar...</option>
                     {workers.map(w => (
                       <option key={w.id} value={w.id}>
                         {w.nombre} — {w.cargo}{w.estadoLaboral === 'retirado' ? ' (Retirado)' : ''}
@@ -658,17 +780,19 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                     type="text"
                     value={trabajadorNombre}
                     onChange={(e) => setTrabajadorNombre(e.target.value)}
-                    placeholder="Ej: Mariela Isabel Cordero"
+                    placeholder="Ej: Héctor Ramos"
                     className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-700 block mb-1">Cédula de Identidad *</label>
+                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                    Cédula {tipo === 'trabajo' ? '*' : '(opcional)'}
+                  </label>
                   <input
                     type="text"
                     value={trabajadorCedula}
                     onChange={(e) => setTrabajadorCedula(e.target.value)}
-                    placeholder="Ej: V-20.444.081"
+                    placeholder="Ej: V-22.189.543"
                     className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-900 outline-none focus:border-blue-500"
                   />
                 </div>
@@ -676,12 +800,12 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-bold text-slate-700 block mb-1">Cargo *</label>
+                  <label className="text-[11px] font-bold text-slate-700 block mb-1">Cargo / Rol *</label>
                   <input
                     type="text"
                     value={trabajadorCargo}
                     onChange={(e) => setTrabajadorCargo(e.target.value)}
-                    placeholder="Ej: Asistente Legal / Abogada"
+                    placeholder="Ej: Asistente / Abogado"
                     className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
                   />
                 </div>
@@ -691,86 +815,108 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                     type="email"
                     value={trabajadorEmail}
                     onChange={(e) => setTrabajadorEmail(e.target.value)}
-                    placeholder="Necesario para enviar por correo"
+                    placeholder="Opcional salvo envío por correo"
                     className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-700 block mb-1">Fecha Desde *</label>
-                  <input
-                    type="date"
-                    value={fechaIngreso}
-                    onChange={(e) => setFechaIngreso(e.target.value)}
-                    className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                    {tipo === 'desempeno' || estadoLaboral === 'retirado' ? 'Fecha Hasta (si egresó)' : 'Fecha Hasta (opcional)'}
-                  </label>
-                  <input
-                    type="date"
-                    value={fechaEgreso}
-                    onChange={(e) => setFechaEgreso(e.target.value)}
-                    className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-700 block mb-1">Fecha de Emisión</label>
-                  <input
-                    type="date"
-                    value={fechaEmision}
-                    onChange={(e) => setFechaEmision(e.target.value)}
-                    className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
-                  />
-                </div>
-              </div>
-
-              {tipo === 'trabajo' && (
-                <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3 space-y-2">
-                  <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={incluirSueldo}
-                      onChange={(e) => setIncluirSueldo(e.target.checked)}
-                      className="rounded border-slate-300 text-blue-600 cursor-pointer"
-                    />
-                    <span>Incluir sueldo mensual en la constancia</span>
-                  </label>
-                  {incluirSueldo && (
+              {tipo === 'desempeno' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Año / Período</label>
                     <input
                       type="text"
-                      value={sueldoTexto}
-                      onChange={(e) => setSueldoTexto(e.target.value)}
-                      placeholder="Ej: $ 240,00 USD mensuales (o equivalente en Bs.)"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
+                      value={periodoTexto}
+                      onChange={(e) => setPeriodoTexto(e.target.value)}
+                      placeholder="Ej: Año 2026"
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-blue-500"
                     />
-                  )}
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">Fecha de Emisión</label>
+                    <input
+                      type="date"
+                      value={fechaEmision}
+                      onChange={(e) => setFechaEmision(e.target.value)}
+                      className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
+                    />
+                  </div>
                 </div>
-              )}
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">Ingreso (opcional)</label>
+                      <input
+                        type="date"
+                        value={fechaIngreso}
+                        onChange={(e) => setFechaIngreso(e.target.value)}
+                        className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">Hasta (opcional)</label>
+                      <input
+                        type="date"
+                        value={fechaEgreso}
+                        onChange={(e) => setFechaEgreso(e.target.value)}
+                        className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">Fecha de Emisión</label>
+                      <input
+                        type="date"
+                        value={fechaEmision}
+                        onChange={(e) => setFechaEmision(e.target.value)}
+                        className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
 
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="text-[11px] font-bold text-slate-700">Dirigida a:</label>
-                  <button
-                    type="button"
-                    onClick={() => setDirigidoA('A QUIEN PUEDA INTERESAR')}
-                    className="text-[10px] font-bold text-blue-600 hover:underline cursor-pointer"
-                  >
-                    A quien pueda interesar
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={dirigidoA}
-                  onChange={(e) => setDirigidoA(e.target.value)}
-                  placeholder="Ej: A QUIEN PUEDA INTERESAR / BANESCO BANCO UNIVERSAL"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-blue-500"
-                />
-              </div>
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3 space-y-2">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={incluirSueldo}
+                        onChange={(e) => setIncluirSueldo(e.target.checked)}
+                        className="rounded border-slate-300 text-blue-600 cursor-pointer"
+                      />
+                      <span>Incluir sueldo mensual en la constancia</span>
+                    </label>
+                    {incluirSueldo && (
+                      <input
+                        type="text"
+                        value={sueldoTexto}
+                        onChange={(e) => setSueldoTexto(e.target.value)}
+                        placeholder="Ej: $ 240,00 USD mensuales (o equivalente en Bs.)"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
+                      />
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-[11px] font-bold text-slate-700">Dirigida a:</label>
+                      <button
+                        type="button"
+                        onClick={() => setDirigidoA('A QUIEN PUEDA INTERESAR')}
+                        className="text-[10px] font-bold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        A quien pueda interesar
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={dirigidoA}
+                      onChange={(e) => setDirigidoA(e.target.value)}
+                      placeholder="Ej: A QUIEN PUEDA INTERESAR / BANESCO BANCO UNIVERSAL"
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Paso 3: Redacción Editable */}
@@ -791,7 +937,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
               </div>
 
               <textarea
-                rows={6}
+                rows={5}
                 value={cuerpoTexto}
                 onChange={(e) => {
                   setCuerpoTexto(e.target.value);
@@ -803,16 +949,20 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
           </div>
 
           {/* COLUMNA DERECHA: VISTA PRELIMINAR EN VIVO + BOTONES DE ACCIÓN */}
-          <div className="xl:col-span-6 xl:sticky xl:top-4 space-y-3.5">
+          <div className="xl:col-span-7 xl:sticky xl:top-4 space-y-3.5">
             {/* Barra de Acción Principal */}
             <div className="bg-white rounded-3xl border border-blue-200 p-4 shadow-xs space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-black text-slate-900 flex items-center gap-1.5">
                   <Eye className="w-4 h-4 text-blue-600" />
-                  <span>Vista Preliminar antes de Emitir</span>
+                  <span>
+                    {tipo === 'desempeno'
+                      ? 'Vista Preliminar — Certificado de Desempeño (Imprimible)'
+                      : 'Vista Preliminar — Carta Membretada'}
+                  </span>
                 </span>
                 <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                  Firma y Sello listos
+                  Se guarda en KANT
                 </span>
               </div>
 
@@ -824,7 +974,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                   className="px-4 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-black text-xs inline-flex items-center justify-center gap-2 shadow-sm shadow-emerald-600/20 transition-all cursor-pointer disabled:opacity-60 active:scale-95"
                 >
                   {isEmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                  <span>Emitir y Descargar PDF</span>
+                  <span>{tipo === 'desempeno' ? 'Guardar y Descargar Certificado PDF' : 'Guardar y Descargar PDF'}</span>
                 </button>
 
                 <button
@@ -834,106 +984,179 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                   className="px-4 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-black text-xs inline-flex items-center justify-center gap-2 shadow-sm shadow-blue-600/20 transition-all cursor-pointer disabled:opacity-60 active:scale-95"
                 >
                   {isEmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  <span>Emitir y Enviar al Correo</span>
+                  <span>Guardar y Enviar al Correo</span>
                 </button>
               </div>
             </div>
 
-            {/* Hoja Carta en Vivo */}
+            {/* Preliminar: Diploma Horizontal 2026 vs Carta Vertical */}
             <div className="bg-slate-100/80 border border-slate-200 rounded-3xl p-3 sm:p-4 shadow-inner">
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-md overflow-hidden text-slate-900">
-                <div className="h-1.5 bg-[#0f172a]" />
-                <div className="h-0.5 bg-[#c59b27]" />
-
-                <div className="p-5 sm:p-7 space-y-5 text-[12px] leading-relaxed">
-                  {/* Membrete */}
-                  <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
-                    <img src="/logo.png" alt="Román & Delgado" className="w-11 h-11 object-contain shrink-0" />
-                    <div className="min-w-0">
-                      <div className="font-black text-sm text-slate-900 tracking-wide">
-                        {EMPRESA_CORPORATE_INFO.razonSocial}
+              {tipo === 'desempeno' ? (
+                <div className="bg-[#fdfdfb] rounded-2xl border-[3px] border-[#0f172a] p-1.5 shadow-md text-slate-900">
+                  <div className="border border-[#c59b27] rounded-xl p-4 sm:p-6 space-y-4">
+                    {/* Cabecera con AMBOS Logos (Oficina + RIF a la izquierda | KANT a la derecha) */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+                      <div className="flex items-center gap-2.5">
+                        <img src="/logo.png" alt="Román & Delgado" className="w-11 h-11 object-contain shrink-0" />
+                        <div className="min-w-0">
+                          <div className="font-black text-xs sm:text-sm text-slate-900 tracking-wide">
+                            {EMPRESA_CORPORATE_INFO.razonSocial}
+                          </div>
+                          <div className="text-[9px] font-bold text-[#947218] uppercase tracking-wider">
+                            Escritorio Jurídico &amp; Asesoría Corporativa
+                          </div>
+                          <div className="text-[10px] font-extrabold text-slate-700">
+                            R.I.F.: {EMPRESA_CORPORATE_INFO.rif}
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-[9.5px] font-bold text-[#947218] uppercase tracking-wider">
-                        Escritorio Jurídico &amp; Asesoría Corporativa
+
+                      <div className="flex items-center gap-2.5 sm:text-right">
+                        <div className="order-2 sm:order-1">
+                          <div className="font-black text-xs text-slate-900 tracking-wide">PLATAFORMA KANT</div>
+                          <div className="text-[9.5px] text-slate-500">Control de Gestión &amp; Talento</div>
+                          <div className="text-[9.5px] font-mono font-bold text-slate-400">
+                            Ref.: {previewRecord.numeroCorrelativo}
+                          </div>
+                        </div>
+                        <img
+                          src="/dog_logo.png"
+                          alt="Logo KANT"
+                          className="w-11 h-11 object-contain shrink-0 order-1 sm:order-2"
+                        />
                       </div>
-                      <div className="text-[9.5px] text-slate-500">
-                        R.I.F.: {EMPRESA_CORPORATE_INFO.rif} &bull; {EMPRESA_CORPORATE_INFO.contacto}
+                    </div>
+
+                    {/* Centro del Certificado */}
+                    <div className="text-center space-y-2.5 py-1">
+                      <span className="inline-block px-3.5 py-1 rounded-full bg-amber-50 border border-[#c59b27]/70 text-[#947218] font-black text-[10px] uppercase tracking-wider">
+                        Reconocimiento al Mérito Laboral &bull; {previewRecord.periodoTexto}
+                      </span>
+
+                      <div>
+                        <h4 className="inline-block font-black text-base sm:text-xl tracking-wide text-[#0f172a] border-b-2 border-[#c59b27] pb-1 uppercase">
+                          {getTipoConstanciaTitulo('desempeno')}
+                        </h4>
                       </div>
-                    </div>
-                  </div>
 
-                  {/* Referencia y Fecha */}
-                  <div className="text-right space-y-0.5">
-                    <div className="text-[10px] font-mono font-bold text-slate-500">
-                      Ref.: {previewRecord.numeroCorrelativo}
-                    </div>
-                    <div className="text-[11px] font-semibold text-slate-700">
-                      {(ciudadEmision || 'Valencia').split(',')[0].trim()}, {formatFechaConstanciaLarga(previewRecord.fechaEmision)}
-                    </div>
-                  </div>
+                      <p className="text-[11px] text-slate-500 pt-1">
+                        El Despacho Jurídico ROMÁN &amp; DELGADO C.A. otorga el presente reconocimiento a:
+                      </p>
 
-                  {/* Destinatario */}
-                  <div>
-                    <div className="font-black text-[11px] text-slate-900 uppercase">
-                      {previewRecord.dirigidoA}
-                    </div>
-                    <div className="text-[11px] text-slate-700">Presente.-</div>
-                  </div>
-
-                  {/* Título */}
-                  <div className="text-center py-1">
-                    <h4 className="inline-block font-black text-xs sm:text-sm tracking-wide text-slate-900 border-b-2 border-[#c59b27] pb-1 uppercase">
-                      {getTipoConstanciaTitulo(previewRecord.tipo)}
-                    </h4>
-                  </div>
-
-                  {/* Cuerpo */}
-                  <div className="space-y-3 text-justify text-slate-800 text-[11.5px] sm:text-[12px] leading-relaxed">
-                    {previewParagraphs.map((para, idx) => (
-                      <p key={idx}>{para}</p>
-                    ))}
-                    <p>{previewCierre}</p>
-                  </div>
-
-                  {/* Firma y Sello en Vivo */}
-                  <div className="pt-4 text-center space-y-2">
-                    <div className="text-[11px] text-slate-700">Atentamente,</div>
-                    <div className="relative h-24 flex items-end justify-center">
-                      <img
-                        src={firmanteStatic.firmaUrl}
-                        alt={`Firma ${firmanteStatic.nombreCorto}`}
-                        className="h-16 object-contain -translate-x-3 pointer-events-none select-none"
-                      />
-                      <img
-                        src={firmanteStatic.selloUrl}
-                        alt="Sello Román & Delgado"
-                        className="h-20 object-contain translate-x-2 opacity-90 pointer-events-none select-none"
-                      />
-                    </div>
-                    <div className="w-60 mx-auto border-t border-slate-400 pt-1.5 space-y-0.5">
-                      <div className="font-black text-[11px] text-slate-900">{firmanteStatic.nombreCompleto}</div>
-                      <div className="text-[10px] text-slate-600">
-                        Abogado &bull; INPREABOGADO N° {firmanteStatic.ipsa}
+                      <div className="space-y-1">
+                        <div className="font-black text-lg sm:text-2xl text-[#172554] uppercase tracking-tight break-words">
+                          {previewRecord.trabajadorNombre}
+                        </div>
+                        <div className="w-48 mx-auto border-b border-slate-300" />
+                        <div className="text-xs font-bold text-slate-700">
+                          {[
+                            previewRecord.trabajadorCedula ? `C.I. ${previewRecord.trabajadorCedula}` : '',
+                            previewRecord.trabajadorCargo,
+                          ]
+                            .filter(Boolean)
+                            .join('  •  ')}
+                        </div>
                       </div>
-                      <div className="text-[9.5px] font-bold text-slate-800">{EMPRESA_CORPORATE_INFO.razonSocial}</div>
-                    </div>
-                  </div>
 
-                  {/* Pie */}
-                  <div className="pt-2 border-t border-slate-200 text-center text-[9px] text-slate-400">
-                    {EMPRESA_CORPORATE_INFO.direccion}
+                      <p className="max-w-xl mx-auto text-slate-700 text-xs sm:text-[13px] leading-relaxed pt-1">
+                        {previewRecord.cuerpoTexto}
+                      </p>
+
+                      <p className="text-[10.5px] text-slate-500 pt-1">
+                        Expedido en {previewRecord.ciudadEmision}, el {formatFechaConstanciaLarga(previewRecord.fechaEmision)}.
+                      </p>
+                    </div>
+
+                    <SignaturePreviewFooter
+                      firmanteSocio={firmanteSocio}
+                      victorStatic={victorStatic}
+                      luisStatic={luisStatic}
+                      showGreeting={false}
+                    />
+
+                    <div className="pt-2 border-t border-slate-200 text-center text-[9px] text-slate-400">
+                      {EMPRESA_CORPORATE_INFO.direccion} &bull; {EMPRESA_CORPORATE_INFO.contacto}
+                    </div>
                   </div>
                 </div>
-              </div>
+              ) : (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-md overflow-hidden text-slate-900">
+                  <div className="h-1.5 bg-[#0f172a]" />
+                  <div className="h-0.5 bg-[#c59b27]" />
+
+                  <div className="p-5 sm:p-7 space-y-5 text-[12px] leading-relaxed">
+                    {/* Membrete */}
+                    <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
+                      <img src="/logo.png" alt="Román & Delgado" className="w-11 h-11 object-contain shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-black text-sm text-slate-900 tracking-wide">
+                          {EMPRESA_CORPORATE_INFO.razonSocial}
+                        </div>
+                        <div className="text-[9.5px] font-bold text-[#947218] uppercase tracking-wider">
+                          Escritorio Jurídico &amp; Asesoría Corporativa
+                        </div>
+                        <div className="text-[9.5px] text-slate-500">
+                          R.I.F.: {EMPRESA_CORPORATE_INFO.rif} &bull; {EMPRESA_CORPORATE_INFO.contacto}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Referencia y Fecha */}
+                    <div className="text-right space-y-0.5">
+                      <div className="text-[10px] font-mono font-bold text-slate-500">
+                        Ref.: {previewRecord.numeroCorrelativo}
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-700">
+                        {(ciudadEmision || 'Valencia').split(',')[0].trim()}, {formatFechaConstanciaLarga(previewRecord.fechaEmision)}
+                      </div>
+                    </div>
+
+                    {/* Destinatario */}
+                    <div>
+                      <div className="font-black text-[11px] text-slate-900 uppercase">
+                        {previewRecord.dirigidoA}
+                      </div>
+                      <div className="text-[11px] text-slate-700">Presente.-</div>
+                    </div>
+
+                    {/* Título */}
+                    <div className="text-center py-1">
+                      <h4 className="inline-block font-black text-xs sm:text-sm tracking-wide text-slate-900 border-b-2 border-[#c59b27] pb-1 uppercase">
+                        {getTipoConstanciaTitulo('trabajo')}
+                      </h4>
+                    </div>
+
+                    {/* Cuerpo */}
+                    <div className="space-y-3 text-justify text-slate-800 text-[11.5px] sm:text-[12px] leading-relaxed">
+                      {previewParagraphs.map((para, idx) => (
+                        <p key={idx}>{para}</p>
+                      ))}
+                      <p>{previewCierre}</p>
+                    </div>
+
+                    <SignaturePreviewFooter
+                      firmanteSocio={firmanteSocio}
+                      victorStatic={victorStatic}
+                      luisStatic={luisStatic}
+                      showGreeting={true}
+                    />
+
+                    {/* Pie */}
+                    <div className="pt-2 border-t border-slate-200 text-center text-[9px] text-slate-400">
+                      {EMPRESA_CORPORATE_INFO.direccion}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
       ) : (
-        /* PESTAÑA HISTORIAL */
+        /* PESTAÑA HISTORIAL GUARDADO EN KANT */
         <div className="bg-white rounded-3xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h3 className="text-base font-black text-slate-900">
-              Constancias Emitidas ({constancias.length})
+              Documentos Guardados en Kant ({constancias.length})
             </h3>
 
             <div className="relative w-full sm:w-80">
@@ -959,7 +1182,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
 
           {filteredHistorial.length === 0 ? (
             <div className="text-center py-12 bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-slate-500 text-xs font-semibold">
-              No hay constancias registradas todavía.
+              No hay constancias o certificados registrados todavía.
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -981,17 +1204,20 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                         }`}
                       >
                         {getTipoConstanciaEtiquetaCorta(c.tipo)}
+                        {c.tipo === 'desempeno' && c.periodoTexto ? ` • ${c.periodoTexto}` : ''}
                       </span>
                       {c.enviadoCorreoPara && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-bold">
-                          <CheckCircle2 className="w-3 h-3" /> Enviada a {c.enviadoCorreoPara}
+                          <CheckCircle2 className="w-3 h-3" /> Enviado a {c.enviadoCorreoPara}
                         </span>
                       )}
                     </div>
 
                     <div className="font-extrabold text-slate-900 text-sm">
                       {c.trabajadorNombre}{' '}
-                      <span className="font-mono text-xs font-semibold text-slate-500">({c.trabajadorCedula})</span>
+                      {c.trabajadorCedula && (
+                        <span className="font-mono text-xs font-semibold text-slate-500">({c.trabajadorCedula})</span>
+                      )}
                     </div>
                     <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span>{c.trabajadorCargo}</span>
@@ -1001,7 +1227,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                         {formatFechaConstanciaLarga(c.fechaEmision)}
                       </span>
                       <span>•</span>
-                      <span>Firmó: {c.firmanteSocio === 'luis' ? 'Dr. Luis Delgado' : 'Dr. Víctor Román'}</span>
+                      <span>Firmó: {getFirmanteConstanciaEtiqueta(c.firmanteSocio)}</span>
                     </div>
                   </div>
 
@@ -1027,7 +1253,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                     <button
                       type="button"
                       onClick={() => handleUseAsBase(c)}
-                      title="Cargar esta constancia en el editor como base"
+                      title="Cargar en el editor como base"
                       className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Copy className="w-3.5 h-3.5" /> Usar base
@@ -1036,7 +1262,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                     <button
                       type="button"
                       onClick={() => handleDeleteConstancia(c)}
-                      title="Anular constancia"
+                      title="Anular documento"
                       className="p-2 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-xl transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />

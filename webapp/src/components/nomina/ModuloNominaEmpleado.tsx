@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
-  Wallet, Download, CheckCircle2,
+  Wallet, Download, CheckCircle2, Award,
   FileText, Search, RefreshCw, Building2,
   Eye, Image as ImageIcon, X,
   MessageSquare, Send, Loader2, Info
@@ -8,6 +8,7 @@ import {
 import {
   type ReciboNomina,
   isPagoEspecialRecibo,
+  isSameNominaPerson,
   getReciboNominaTitulo,
   getReciboPeriodoTexto,
   NOTA_POLITICA_NOMINA_EXTRAS,
@@ -15,10 +16,16 @@ import {
   CONSULTA_NOMINA_MOTIVOS,
   buildMensajeConsultaNominaChat
 } from '../../types/nomina';
-import { supabaseGetRecibosNomina, checkIsSistemas } from '../../lib/supabaseAdapter';
+import {
+  formatFechaConstanciaLarga,
+  getTipoConstanciaEtiquetaCorta,
+  type ConstanciaLaboral
+} from '../../types/constancias';
+import { supabaseGetConstanciasLaborales, supabaseGetRecibosNomina, checkIsSistemas } from '../../lib/supabaseAdapter';
 import { enviarAlertaCorreoConsultaNomina } from '../../lib/emailClient';
 import { submitToServer } from '../../lib/api';
 import { exportarReciboNominaPDF } from '../../lib/pdfExportNomina';
+import { exportarConstanciaLaboralPDF } from '../../lib/pdfExportConstancia';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 import PaginationBar, { usePagination } from '../common/PaginationBar';
 
@@ -30,6 +37,7 @@ export default function ModuloNominaEmpleado({ onOpenChat }: ModuloNominaEmplead
   const currentUserName = localStorage.getItem('rd_user_name') || 'Carmen Luisa';
 
   const [recibos, setRecibos] = useState<ReciboNomina[]>([]);
+  const [misConstancias, setMisConstancias] = useState<ConstanciaLaboral[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -62,10 +70,24 @@ export default function ModuloNominaEmpleado({ onOpenChat }: ModuloNominaEmplead
     try {
       // Filtrar por el nombre del usuario conectado (si es Óscar/Sistemas, usar 'oscar' para match exacto con su ficha)
       const filterTarget = checkIsSistemas(currentUserName) ? 'oscar' : currentUserName;
-      const data = await supabaseGetRecibosNomina(filterTarget);
+      const myEmail = (() => {
+        try {
+          return localStorage.getItem('rd_user_email') || '';
+        } catch {
+          return '';
+        }
+      })();
+      const [data, constList] = await Promise.all([
+        supabaseGetRecibosNomina(filterTarget),
+        supabaseGetConstanciasLaborales().catch(() => []),
+      ]);
       // Solo mostrar aquellos en estado 'pagado'
       const pagados = data.filter(r => r.estado === 'pagado');
       setRecibos(pagados);
+      const propias = (constList || []).filter(c =>
+        isSameNominaPerson(c.trabajadorNombre, currentUserName, c.trabajadorEmail, myEmail)
+      );
+      setMisConstancias(propias);
     } catch (err) {
       console.error('Error cargando recibos del empleado:', err);
     } finally {
@@ -251,6 +273,57 @@ export default function ModuloNominaEmpleado({ onOpenChat }: ModuloNominaEmplead
           )}
         </div>
       </div>
+
+      {/* Reconocimientos y Constancias Emitidas para este Colaborador */}
+      {misConstancias.length > 0 && (
+        <div className="bg-gradient-to-r from-amber-50/80 via-white to-blue-50/40 border border-amber-300/80 rounded-3xl p-4 sm:p-5 shadow-sm space-y-3">
+          <div className="flex items-center gap-2.5">
+            <span className="w-9 h-9 rounded-2xl bg-amber-100 text-amber-800 border border-amber-200 flex items-center justify-center shrink-0">
+              <Award className="w-5 h-5" />
+            </span>
+            <div>
+              <h3 className="text-sm sm:text-base font-black text-slate-900">
+                Mis Certificados &amp; Constancias ({misConstancias.length})
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Reconocimientos y constancias oficiales emitidas por Jefatura y guardadas en KANT.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {misConstancias.map(c => (
+              <div
+                key={c.id}
+                className="bg-white rounded-2xl border border-amber-200/80 p-3.5 flex items-center justify-between gap-3 shadow-2xs"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                    <span className="font-mono text-[10px] font-bold bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
+                      {c.numeroCorrelativo}
+                    </span>
+                    <span className="text-[10px] font-black text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                      {getTipoConstanciaEtiquetaCorta(c.tipo)}{c.periodoTexto ? ` • ${c.periodoTexto}` : ''}
+                    </span>
+                  </div>
+                  <div className="text-xs font-extrabold text-slate-900 truncate">{c.trabajadorCargo}</div>
+                  <div className="text-[10px] text-slate-500">
+                    Emitido el {formatFechaConstanciaLarga(c.fechaEmision)}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void exportarConstanciaLaboralPDF(c)}
+                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
+                >
+                  <Download className="w-3.5 h-3.5" /> PDF
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 2. Tarjeta Destacada de Último Pago */}
       {ultimoRecibo && (
