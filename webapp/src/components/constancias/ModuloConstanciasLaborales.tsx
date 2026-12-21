@@ -961,7 +961,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                       : 'Vista Preliminar — Carta Membretada'}
                   </span>
                 </span>
-                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                <span className="text-[11px] font-bold text-emerald-700">
                   Se guarda en KANT
                 </span>
               </div>
@@ -997,7 +997,9 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                     {/* Cabecera con AMBOS Logos (Oficina + RIF a la izquierda | KANT a la derecha) */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
                       <div className="flex items-center gap-2.5">
-                        <img src="/logo.png" alt="Román & Delgado" className="w-11 h-11 object-contain shrink-0" />
+                        <div className="w-12 h-12 rounded-xl bg-[#0f172a] p-1 flex items-center justify-center shrink-0 shadow-xs">
+                          <img src="/logo.png" alt="Román & Delgado" className="w-full h-full object-contain" />
+                        </div>
                         <div className="min-w-0">
                           <div className="font-black text-xs sm:text-sm text-slate-900 tracking-wide">
                             {EMPRESA_CORPORATE_INFO.razonSocial}
@@ -1029,9 +1031,9 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
 
                     {/* Centro del Certificado */}
                     <div className="text-center space-y-2.5 py-1">
-                      <span className="inline-block px-3.5 py-1 rounded-full bg-amber-50 border border-[#c59b27]/70 text-[#947218] font-black text-[10px] uppercase tracking-wider">
-                        Reconocimiento al Mérito Laboral &bull; {previewRecord.periodoTexto}
-                      </span>
+                      <div className="text-[10.5px] font-extrabold tracking-[0.14em] text-[#947218] uppercase">
+                        Reconocimiento al Mérito Laboral &mdash; {previewRecord.periodoTexto}
+                      </div>
 
                       <div>
                         <h4 className="inline-block font-black text-base sm:text-xl tracking-wide text-[#0f172a] border-b-2 border-[#c59b27] pb-1 uppercase">
@@ -1087,7 +1089,9 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                   <div className="p-5 sm:p-7 space-y-5 text-[12px] leading-relaxed">
                     {/* Membrete */}
                     <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
-                      <img src="/logo.png" alt="Román & Delgado" className="w-11 h-11 object-contain shrink-0" />
+                      <div className="w-11 h-11 rounded-xl bg-[#0f172a] p-1 flex items-center justify-center shrink-0 shadow-xs">
+                        <img src="/logo.png" alt="Román & Delgado" className="w-full h-full object-contain" />
+                      </div>
                       <div className="min-w-0">
                         <div className="font-black text-sm text-slate-900 tracking-wide">
                           {EMPRESA_CORPORATE_INFO.razonSocial}

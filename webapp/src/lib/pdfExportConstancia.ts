@@ -13,6 +13,16 @@ import {
   type SocioFirmanteAssets,
 } from './pdfCorporateHeader';
 
+function drawEmpresaLogoBadge(doc: jsPDF, logoBase64: string | null, x: number, y: number, size: number) {
+  if (!logoBase64) return;
+  try {
+    doc.setFillColor(15, 23, 42);
+    doc.roundedRect(x, y, size, size, 2, 2, 'F');
+    const pad = size * 0.06;
+    doc.addImage(logoBase64, 'PNG', x + pad, y + pad, size - pad * 2, size - pad * 2);
+  } catch { }
+}
+
 function drawSocioSignatureBlock(
   doc: jsPDF,
   firmante: SocioFirmanteAssets | null,
@@ -168,11 +178,7 @@ function renderCertificadoDesempenoPdf(
   doc.rect(12.2, 12.2, pageWidth - 24.4, pageHeight - 24.4);
 
   // Encabezado dual: Logo de Oficina + RIF a la izquierda | Logo de KANT a la derecha
-  if (assets.logoEmpresa) {
-    try {
-      doc.addImage(assets.logoEmpresa, 'PNG', 19, 17, 19, 19);
-    } catch { }
-  }
+  drawEmpresaLogoBadge(doc, assets.logoEmpresa, 19, 17, 19);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
   doc.setTextColor(15, 23, 42);
@@ -207,26 +213,21 @@ function renderCertificadoDesempenoPdf(
   doc.setLineWidth(0.35);
   doc.line(19, 40.5, pageWidth - 19, 40.5);
 
-  // Badge del año / período
-  const periodoBadge = `RECONOCIMIENTO AL MÉRITO LABORAL • ${(constancia.periodoTexto || 'AÑO 2026').toUpperCase()}`;
-  const badgeW = Math.min(130, doc.getTextWidth(periodoBadge) + 22);
-  doc.setFillColor(254, 249, 235);
-  doc.setDrawColor(197, 155, 39);
-  doc.setLineWidth(0.4);
-  doc.roundedRect(centerX - badgeW / 2, 46, badgeW, 7.2, 3.5, 3.5, 'FD');
+  // Subtítulo formal del año / período (sin cápsula ni borde artificial)
+  const periodoTxt = `RECONOCIMIENTO AL MÉRITO LABORAL  —  ${(constancia.periodoTexto || 'AÑO 2026').toUpperCase()}`;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
+  doc.setFontSize(9);
   doc.setTextColor(148, 114, 24);
-  doc.text(periodoBadge, centerX, 50.8, { align: 'center' });
+  doc.text(periodoTxt, centerX, 51, { align: 'center' });
 
   // Título principal
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(22);
   doc.setTextColor(15, 23, 42);
-  doc.text(getTipoConstanciaTitulo('desempeno'), centerX, 64.5, { align: 'center' });
+  doc.text(getTipoConstanciaTitulo('desempeno'), centerX, 62.5, { align: 'center' });
   doc.setDrawColor(197, 155, 39);
   doc.setLineWidth(0.8);
-  doc.line(centerX - 48, 67.5, centerX + 48, 67.5);
+  doc.line(centerX - 48, 65.5, centerX + 48, 65.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10.5);
@@ -325,11 +326,7 @@ function renderCartaTrabajoPdf(
   doc.rect(0, 3.2, pageWidth, 0.9, 'F');
 
   const headerTopY = 14;
-  if (assets.logoEmpresa) {
-    try {
-      doc.addImage(assets.logoEmpresa, 'PNG', marginX, headerTopY, 17, 17);
-    } catch { }
-  }
+  drawEmpresaLogoBadge(doc, assets.logoEmpresa, marginX, headerTopY, 17);
   const textX = assets.logoEmpresa ? marginX + 21 : marginX;
 
   doc.setFont('helvetica', 'bold');
