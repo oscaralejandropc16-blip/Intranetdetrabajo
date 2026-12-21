@@ -3,6 +3,7 @@ import {
   buildCierreConstancia,
   formatFechaConstanciaLarga,
   getTipoConstanciaTitulo,
+  normalizeConstanciaTextData,
   type ConstanciaLaboral,
 } from '../types/constancias';
 import {
@@ -232,7 +233,7 @@ function renderCertificadoDesempenoPdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10.5);
   doc.setTextColor(71, 85, 105);
-  doc.text('El Despacho Jurídico ROMÁN & DELGADO C.A. otorga el presente reconocimiento a:', centerX, 77, { align: 'center' });
+  doc.text('El Despacho de Abogados ROMÁN & DELGADO C.A. otorga el presente reconocimiento a:', centerX, 77, { align: 'center' });
 
   // Nombre del colaborador destacado
   const workerUpper = (constancia.trabajadorNombre || 'COLABORADOR').trim().toUpperCase();
@@ -448,8 +449,9 @@ function renderCartaTrabajoPdf(
 }
 
 export async function generarConstanciaLaboralBlob(
-  constancia: ConstanciaLaboral
+  constanciaInput: ConstanciaLaboral
 ): Promise<{ blob: Blob; fileName: string }> {
+  const constancia = normalizeConstanciaTextData(constanciaInput).next;
   const [logoEmpresa, logoKant, victorAssets, luisAssets] = await Promise.all([
     getCorporateLogoBase64('empresa'),
     constancia.tipo === 'desempeno' ? getCorporateLogoBase64('kant') : Promise.resolve(null),

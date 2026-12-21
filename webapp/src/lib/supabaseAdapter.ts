@@ -3,7 +3,7 @@ import { prepareFileForUpload } from './fileUploadUtils';
 import { type ReciboNomina, type PlantillaEmpleadoNomina, EMPLEADOS_NOMINA_DEFAULT, isPagoEspecialRecibo, getReciboNominaTitulo, getReciboPeriodoTexto } from '../types/nomina';
 import type { ReciboCliente, RequisicionPago } from '../types/recibos';
 import type { ClienteFijo } from '../types/clientesFijos';
-import { computeNextCorrelativoConstancia, type ConstanciaLaboral } from '../types/constancias';
+import { computeNextCorrelativoConstancia, normalizeConstanciaTextData, type ConstanciaLaboral } from '../types/constancias';
 import { sortEventosAgendaAsc, type EventoAgenda } from '../types/agenda';
 
 export interface UserSession {
@@ -205,43 +205,49 @@ export const KNOWN_USERS_DIR: Record<string, { email: string; displayName: strin
   },
   'mariela': {
     email: 'marielaisabel2030@gmail.com',
-    displayName: 'Mariela Isabel',
+    displayName: 'Mariela Isabel Cordero Zapata',
     role: 'empleado',
     department: 'Legal'
   },
   'mariela isabel': {
     email: 'marielaisabel2030@gmail.com',
-    displayName: 'Mariela Isabel',
+    displayName: 'Mariela Isabel Cordero Zapata',
+    role: 'empleado',
+    department: 'Legal'
+  },
+  'mariela isabel cordero zapata': {
+    email: 'marielaisabel2030@gmail.com',
+    displayName: 'Mariela Isabel Cordero Zapata',
     role: 'empleado',
     department: 'Legal'
   },
   'marielaisabel2030@gmail.com': {
     email: 'marielaisabel2030@gmail.com',
-    displayName: 'Mariela Isabel',
+    displayName: 'Mariela Isabel Cordero Zapata',
     role: 'empleado',
     department: 'Legal'
   },
   'mariela@romanydelgado.com': {
     email: 'marielaisabel2030@gmail.com',
-    displayName: 'Mariela Isabel',
+    displayName: 'Mariela Isabel Cordero Zapata',
     role: 'empleado',
     department: 'Legal'
   },
   'hector': {
     email: 'hectorbann@gmail.com',
-    displayName: 'Hector',
+    displayName: 'Héctor Ramos',
     role: 'empleado',
     department: 'Legal'
   },
   'hectorbann@gmail.com': {
     email: 'hectorbann@gmail.com',
-    displayName: 'Hector',
+    displayName: 'Héctor Ramos',
     role: 'empleado',
     department: 'Legal'
   },
   'hector@romanydelgado.com': {
     email: 'hectorbann@gmail.com',
-    displayName: 'Hector',
+    displayName: 'Héctor Ramos',
     role: 'empleado',
     department: 'Legal'
   },
@@ -3180,6 +3186,18 @@ export async function supabaseGetPlantillaNomina(): Promise<PlantillaEmpleadoNom
               w.email = targetEmail;
               w.departamento = w.departamento || 'Legal';
               w.cargo = w.cargo || 'Abogado adjunto';
+            } else if (nNorm.includes('mariela') || eNorm === 'marielaisabel2030@gmail.com') {
+              if (w.nombre !== 'Mariela Isabel Cordero Zapata' || !w.departamento) {
+                mutated = true;
+              }
+              w.nombre = 'Mariela Isabel Cordero Zapata';
+              w.departamento = w.departamento || 'Legal';
+            } else if (nNorm.includes('hector') || eNorm === 'hectorbann@gmail.com') {
+              if (w.nombre !== 'Héctor Ramos' || !w.departamento) {
+                mutated = true;
+              }
+              w.nombre = 'Héctor Ramos';
+              w.departamento = w.departamento || 'Legal';
             }
             const k = w.nombre.toLowerCase().trim();
             if (k && !seen.has(k)) {
@@ -3208,7 +3226,19 @@ export async function supabaseGetPlantillaNomina(): Promise<PlantillaEmpleadoNom
       if (rawLocal) {
         const parsed = JSON.parse(rawLocal);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const cleaned = parsed.filter((w: any) => !(w.nombre || '').toLowerCase().includes('juan prueba'));
+          const cleaned = parsed
+            .filter((w: any) => !(w.nombre || '').toLowerCase().includes('juan prueba'))
+            .map((rawEmp: any) => {
+              const w = { ...rawEmp };
+              const nNorm = normalizeName(w.nombre);
+              const eNorm = String(w.email || '').toLowerCase().trim();
+              if (nNorm.includes('mariela') || eNorm === 'marielaisabel2030@gmail.com') {
+                w.nombre = 'Mariela Isabel Cordero Zapata';
+              } else if (nNorm.includes('hector') || eNorm === 'hectorbann@gmail.com') {
+                w.nombre = 'Héctor Ramos';
+              }
+              return w;
+            });
           localStorage.setItem('rd_nomina_plantilla_personal', JSON.stringify(cleaned));
           return setCachedValue('nomina_plantilla:all', cleaned);
         }
@@ -3437,7 +3467,7 @@ export const DEFAULT_SYSTEM_USERS: SystemUser[] = [
     id: 'usr_mariela',
     username: 'mariela',
     email: 'marielaisabel2030@gmail.com',
-    fullName: 'Mariela Isabel',
+    fullName: 'Mariela Isabel Cordero Zapata',
     role: 'empleado',
     department: 'Legal',
     passwordHash: '123456',
@@ -3585,7 +3615,19 @@ function reconcileSystemUsers(list: SystemUser[], deletedList: DeletedSystemUser
       cleaned.push(def);
     }
   }
-  return cleaned;
+
+  return cleaned.map(u => {
+    const uname = (u.username || '').toLowerCase().trim();
+    const uemail = (u.email || '').toLowerCase().trim();
+    const unorm = normalizeName(u.fullName || '');
+    if (uname === 'mariela' || uemail === 'marielaisabel2030@gmail.com' || unorm === 'mariela isabel') {
+      return { ...u, fullName: 'Mariela Isabel Cordero Zapata' };
+    }
+    if (uname === 'hector' || uemail === 'hectorbann@gmail.com' || /^hector\s+ramos$/i.test(unorm)) {
+      return { ...u, fullName: 'Héctor Ramos' };
+    }
+    return u;
+  });
 }
 
 function hasSystemUsersChanged(prev: SystemUser[], next: SystemUser[]): boolean {
@@ -5220,7 +5262,9 @@ function readLocalConstancias(): ConstanciaLaboral[] {
     const raw = localStorage.getItem(STORAGE_KEY_CONSTANCIAS);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? sortConstanciasDesc(parsed) : [];
+    return Array.isArray(parsed)
+      ? sortConstanciasDesc(parsed.map((item: ConstanciaLaboral) => normalizeConstanciaTextData(item).next))
+      : [];
   } catch {
     return [];
   }
@@ -5269,11 +5313,30 @@ export async function supabaseGetConstanciasLaborales(forceRefresh = false): Pro
       }
 
       const byId = new Map<string, ConstanciaLaboral>();
+      const rowsToNormalize: ConstanciaLaboral[] = [];
       for (const row of data || []) {
         const parsed = parseConstanciaRow(row);
         if (parsed && !byId.has(parsed.id)) {
-          byId.set(parsed.id, parsed);
+          const { next: normalized, changed } = normalizeConstanciaTextData(parsed);
+          byId.set(normalized.id, normalized);
+          if (changed && normalized.cloudId) {
+            rowsToNormalize.push(normalized);
+          }
         }
+      }
+
+      if (rowsToNormalize.length > 0) {
+        void Promise.allSettled(
+          rowsToNormalize.map(item =>
+            supabase
+              .from('investigaciones_kant')
+              .update({
+                titulo: `${item.numeroCorrelativo} - ${item.trabajadorNombre}`,
+                contenido: JSON.stringify(item),
+              })
+              .eq('id', item.cloudId!)
+          )
+        );
       }
 
       const sorted = sortConstanciasDesc(Array.from(byId.values()));

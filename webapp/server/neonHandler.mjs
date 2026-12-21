@@ -1513,7 +1513,7 @@ const DEFAULT_DIRECTORY_FALLBACK = [
   { id: 'usr_victor', username: 'victor', email: 'victor@romanydelgado.com', fullName: 'Víctor Román', role: 'jefatura', department: 'Administración', passwordHash: '123456', active: true },
   { id: 'usr_luis', username: 'luis', email: 'luisdelgado@romanydelgado.com', fullName: 'Luis Delgado', role: 'jefatura', department: 'Administración', passwordHash: '123456', active: true },
   { id: 'usr_oscar', username: 'oscarpc', email: 'oscaralejandropc16@gmail.com', fullName: 'Óscar (Sistemas TI)', role: 'sistemas', department: 'Sistemas', passwordHash: '123456', active: true },
-  { id: 'usr_mariela', username: 'mariela', email: 'marielaisabel2030@gmail.com', fullName: 'Mariela Isabel', role: 'empleado', department: 'Legal', passwordHash: '123456', active: true },
+  { id: 'usr_mariela', username: 'mariela', email: 'marielaisabel2030@gmail.com', fullName: 'Mariela Isabel Cordero Zapata', role: 'empleado', department: 'Legal', passwordHash: '123456', active: true },
   { id: 'usr_hector', username: 'hector', email: 'hectorbann@gmail.com', fullName: 'Héctor Ramos', role: 'empleado', department: 'Legal', passwordHash: '123456', active: true },
   { id: 'usr_david', username: 'davidmoya', email: 'davidmoya@romanydelgado.com', fullName: 'Anthony David Moya', role: 'empleado', department: 'Marketing', passwordHash: '123456', active: true },
   { id: 'usr_doris', username: 'dorisrangel', email: 'dorisrangel@romanydelgado.com', fullName: 'Doris Rangel', role: 'empleado', department: 'Servicios Generales', passwordHash: '123456', active: true },

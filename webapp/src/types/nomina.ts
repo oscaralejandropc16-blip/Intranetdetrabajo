@@ -377,7 +377,7 @@ export const EMPLEADOS_NOMINA_DEFAULT: PlantillaEmpleadoNomina[] = [
   },
   { 
     id: 'emp_mariela', 
-    nombre: 'Mariela Isabel', 
+    nombre: 'Mariela Isabel Cordero Zapata', 
     cedula: 'V-15.421.890', 
     cargo: 'Asistente', 
     departamento: 'Legal',

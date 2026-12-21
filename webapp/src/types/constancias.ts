@@ -103,15 +103,15 @@ export function buildCuerpoConstanciaDefecto(params: {
   if (params.tipo === 'desempeno') {
     const periodoFrase = /^(año|gesti|per[ií])/i.test(periodo) ? periodo : `Año ${periodo}`;
     return (
-      `Por su valioso desempeño y aporte como ${cargo} durante el ${periodoFrase} en nuestro Despacho Jurídico ROMÁN & DELGADO C.A., ` +
+      `Por su valioso desempeño y aporte como ${cargo} durante el ${periodoFrase} en nuestro Despacho de Abogados ROMÁN & DELGADO C.A., ` +
       `demostrando en todo momento responsabilidad, excelencia profesional, honestidad y cabal cumplimiento de sus funciones en beneficio de nuestra firma y la Plataforma KANT.`
     );
   }
 
   const esPlural = params.firmanteSocio === 'ambos';
   const apertura = esPlural
-    ? 'Quienes suscriben, en representación del Despacho Jurídico ROMÁN & DELGADO C.A., hacen constar'
-    : 'Quien suscribe, en representación del Despacho Jurídico ROMÁN & DELGADO C.A., hace constar';
+    ? 'Quienes suscriben, en representación del Despacho de Abogados ROMÁN & DELGADO C.A., hacen constar'
+    : 'Quien suscribe, en representación del Despacho de Abogados ROMÁN & DELGADO C.A., hace constar';
   const cedulaFragment = cedulaClean ? `, titular de la Cédula de Identidad N° ${cedulaClean},` : ',';
   const sueldoLimpiar = (params.sueldoTexto || '').trim();
   const sueldoFragment =
@@ -158,4 +158,56 @@ export function computeNextCorrelativoConstancia(list: Pick<ConstanciaLaboral, '
     if (Number.isFinite(seq) && seq > maxSeq) maxSeq = seq;
   }
   return `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
+}
+
+export function normalizeConstanciaTextData(constancia: ConstanciaLaboral): {
+  next: ConstanciaLaboral;
+  changed: boolean;
+} {
+  let changed = false;
+  let nombre = String(constancia.trabajadorNombre || '').trim();
+  const nombreNorm = nombre
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  if (nombreNorm === 'mariela isabel') {
+    nombre = 'Mariela Isabel Cordero Zapata';
+    changed = true;
+  } else if (/^h[eé]ctor\s+ram[oó]s$/i.test(nombre) && nombre !== 'Héctor Ramos') {
+    nombre = 'Héctor Ramos';
+    changed = true;
+  } else if (/ram[óÓ]s/i.test(nombre)) {
+    const fixedNombre = nombre.replace(/\bRamós\b/g, 'Ramos').replace(/\bRAMÓS\b/g, 'RAMOS');
+    if (fixedNombre !== nombre) {
+      nombre = fixedNombre;
+      changed = true;
+    }
+  }
+
+  let cuerpo = String(constancia.cuerpoTexto || '');
+  const updatedCuerpo = cuerpo
+    .replace(/Despacho Jurídico/g, 'Despacho de Abogados')
+    .replace(/DESPACHO JURÍDICO/g, 'DESPACHO DE ABOGADOS')
+    .replace(/\bMARIELA ISABEL\b(?!\s+CORDERO)/g, 'MARIELA ISABEL CORDERO ZAPATA')
+    .replace(/\bMariela Isabel\b(?!\s+Cordero)/g, 'Mariela Isabel Cordero Zapata')
+    .replace(/\bH[EÉ]CTOR\s+RAMÓS\b/g, 'HÉCTOR RAMOS')
+    .replace(/\bH[eé]ctor\s+Ramós\b/g, 'Héctor Ramos')
+    .replace(/\bRAMÓS\b/g, 'RAMOS')
+    .replace(/\bRamós\b/g, 'Ramos');
+
+  if (updatedCuerpo !== cuerpo) {
+    cuerpo = updatedCuerpo;
+    changed = true;
+  }
+
+  if (!changed) return { next: constancia, changed: false };
+  return {
+    next: {
+      ...constancia,
+      trabajadorNombre: nombre,
+      cuerpoTexto: cuerpo,
+    },
+    changed: true,
+  };
 }

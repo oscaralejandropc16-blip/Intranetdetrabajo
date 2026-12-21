@@ -83,7 +83,7 @@ const PLANTILLAS_CIRCULAR: Array<{
       label: 'Llamado de Atención (Oficina Piso 8 / KANT)',
       subject: 'LLAMADO DE ATENCIÓN OFICIAL: Uso Obligatorio de KANT, Manual Operativo y Seguridad Eléctrica (Piso 8)',
       body: [
-        'Estimado equipo (Héctor Ramos, Luis Alejandro Castillo García y Mariela Isabel):',
+        'Estimado equipo (Héctor Ramos, Luis Alejandro Castillo García y Mariela Isabel Cordero Zapata):',
         '',
         'Por instrucciones expresas de la Jefatura (Víctor Román y Luis Delgado), se emite el presente LLAMADO DE ATENCIÓN OFICIAL de estricto cumplimiento:',
         '',

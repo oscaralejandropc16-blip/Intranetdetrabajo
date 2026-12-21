@@ -1042,7 +1042,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                       </div>
 
                       <p className="text-[11px] text-slate-500 pt-1">
-                        El Despacho Jurídico ROMÁN &amp; DELGADO C.A. otorga el presente reconocimiento a:
+                        El Despacho de Abogados ROMÁN &amp; DELGADO C.A. otorga el presente reconocimiento a:
                       </p>
 
                       <div className="space-y-1">
