@@ -118,3 +118,38 @@ export function validateCedulaRif(value: string, required = false): {
     statusText: digits.length === 9 ? 'RIF válido (9 dígitos)' : `Cédula válida (${digits.length} dígitos)`,
   };
 }
+
+export function formatCedulaRifStandard(raw?: string | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const parts = parseCedulaRifParts(trimmed);
+  if (parts.prefix === 'P') {
+    const cleanPass = parts.rawBody.replace(/[^A-Z0-9]/gi, '');
+    return cleanPass ? formatCedulaRifBody('P', parts.rawBody).formattedFull : trimmed;
+  }
+  const digits = parts.rawBody.replace(/[^0-9]/g, '');
+  if (!digits) {
+    return /^[VEJG][-]?$/i.test(trimmed) ? `${parts.prefix}-` : trimmed;
+  }
+  return formatCedulaRifBody(parts.prefix, digits).formattedFull || trimmed;
+}
+
+export function getCedulaMatchKey(raw?: string | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const parts = parseCedulaRifParts(trimmed);
+  if (parts.prefix === 'P') {
+    const clean = parts.rawBody.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    return clean.length >= 6 ? `P:${clean}` : '';
+  }
+  const digits = parts.rawBody.replace(/[^0-9]/g, '').replace(/^0+/, '');
+  if (digits.length < 6) return '';
+  return `${parts.prefix}:${digits}`;
+}
+
+export function isSameCedula(a?: string | null, b?: string | null): boolean {
+  const ka = getCedulaMatchKey(a);
+  const kb = getCedulaMatchKey(b);
+  if (!ka || !kb) return false;
+  return ka === kb;
+}

@@ -12,6 +12,7 @@ import {
   getSocioFirmanteAssets,
   triggerPdfDownload
 } from './pdfCorporateHeader';
+import { formatCedulaRifStandard } from './cedulaRif';
 
 function formatMonto(monto?: number, moneda: string = 'USD'): string {
   if (monto === undefined || monto === null) return '—';
@@ -131,7 +132,7 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
   doc.text('C.I. / RIF:', c2X, currentY + 4);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(17, 17, 17);
-  doc.text(recibo.cedula || '—', c2X + 13.5, currentY + 4);
+  doc.text(formatCedulaRifStandard(recibo.cedula) || recibo.cedula || '—', c2X + 13.5, currentY + 4);
 
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(75, 75, 75);
@@ -334,7 +335,8 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
   doc.setTextColor(75, 75, 75);
-  const ciText = `C.I. / RIF: ${recibo.cedula}${recibo.codTrabajador ? `  •  Cod: ${recibo.codTrabajador}` : ''}`;
+  const cedulaFmtHeader = formatCedulaRifStandard(recibo.cedula) || recibo.cedula;
+  const ciText = `C.I. / RIF: ${cedulaFmtHeader}${recibo.codTrabajador ? `  •  Cod: ${recibo.codTrabajador}` : ''}`;
   doc.text(ciText, marginX + 3, netY + 8.1);
 
   doc.setFont('helvetica', 'bold');
@@ -461,7 +463,7 @@ export async function generarReciboNominaBlob(recibo: ReciboNomina): Promise<{ b
   doc.setFontSize(5.8);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(75, 75, 75);
-  doc.text(`${recibo.empleadoNombre.slice(0, 28)} • C.I. ${recibo.cedula}`, f2X + sigColW / 2, bottomAreaTop + 19.8, { align: 'center' });
+  doc.text(`${recibo.empleadoNombre.slice(0, 28)} • C.I. ${formatCedulaRifStandard(recibo.cedula) || recibo.cedula}`, f2X + sigColW / 2, bottomAreaTop + 19.8, { align: 'center' });
 
   const sanitizeSlug = (val: string) =>
     val

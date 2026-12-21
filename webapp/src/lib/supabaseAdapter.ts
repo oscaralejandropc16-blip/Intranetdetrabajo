@@ -5,6 +5,7 @@ import type { ReciboCliente, RequisicionPago } from '../types/recibos';
 import type { ClienteFijo } from '../types/clientesFijos';
 import { computeNextCorrelativoConstancia, normalizeConstanciaTextData, type ConstanciaLaboral } from '../types/constancias';
 import { sortEventosAgendaAsc, type EventoAgenda } from '../types/agenda';
+import { formatCedulaRifStandard } from './cedulaRif';
 
 export interface UserSession {
   token: string;
@@ -3206,6 +3207,20 @@ export async function supabaseGetPlantillaNomina(): Promise<PlantillaEmpleadoNom
                 return res.doc;
               });
             }
+            if (w.cedula && w.cedula !== 'V-') {
+              const fmtCed = formatCedulaRifStandard(w.cedula);
+              if (fmtCed && fmtCed !== w.cedula) {
+                w.cedula = fmtCed;
+                mutated = true;
+              }
+            }
+            if (w.rif) {
+              const fmtRif = formatCedulaRifStandard(w.rif);
+              if (fmtRif && fmtRif !== w.rif) {
+                w.rif = fmtRif;
+                mutated = true;
+              }
+            }
             const k = w.nombre.toLowerCase().trim();
             if (k && !seen.has(k)) {
               seen.add(k);
@@ -3246,6 +3261,12 @@ export async function supabaseGetPlantillaNomina(): Promise<PlantillaEmpleadoNom
               }
               if (Array.isArray(w.documentos) && w.documentos.length > 0) {
                 w.documentos = w.documentos.map((doc: any) => reconcileDocumentoPersonalTipo(doc).doc);
+              }
+              if (w.cedula && w.cedula !== 'V-') {
+                w.cedula = formatCedulaRifStandard(w.cedula) || w.cedula;
+              }
+              if (w.rif) {
+                w.rif = formatCedulaRifStandard(w.rif) || w.rif;
               }
               return w;
             });
@@ -3325,7 +3346,11 @@ export async function supabaseGetExcolaboradoresNomina(): Promise<PlantillaEmple
         if (Array.isArray(parsed)) {
           const cleaned = parsed
             .filter((w: any) => !(w?.nombre || '').toLowerCase().includes('juan prueba'))
-            .map((w: any) => ({ ...w, estadoLaboral: 'retirado' as const }));
+            .map((w: any) => ({
+              ...w,
+              cedula: w?.cedula && w.cedula !== 'V-' ? (formatCedulaRifStandard(w.cedula) || w.cedula) : w?.cedula,
+              estadoLaboral: 'retirado' as const,
+            }));
           try {
             localStorage.setItem('rd_nomina_excolaboradores', JSON.stringify(cleaned));
           } catch { }
@@ -3341,7 +3366,11 @@ export async function supabaseGetExcolaboradoresNomina(): Promise<PlantillaEmple
         if (Array.isArray(parsed)) {
           const cleaned = parsed
             .filter((w: any) => !(w?.nombre || '').toLowerCase().includes('juan prueba'))
-            .map((w: any) => ({ ...w, estadoLaboral: 'retirado' as const }));
+            .map((w: any) => ({
+              ...w,
+              cedula: w?.cedula && w.cedula !== 'V-' ? (formatCedulaRifStandard(w.cedula) || w.cedula) : w?.cedula,
+              estadoLaboral: 'retirado' as const,
+            }));
           return setCachedValue('nomina_excolaboradores:all', cleaned);
         }
       }

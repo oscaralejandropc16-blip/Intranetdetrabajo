@@ -32,6 +32,8 @@ type TipoPagoNomina = ReciboNomina['tipoPago'];
 import { supabaseGetDeletedUsers, type DeletedSystemUser } from '../../lib/supabaseAdapter';
 import { computeDataUrlSha256, prepareFileForUpload } from '../../lib/fileUploadUtils';
 import { fetchOfficialBcvByDate } from '../../lib/exchangeRates';
+import CedulaRifInput from '../recibos/CedulaRifInput';
+import { formatCedulaRifStandard } from '../../lib/cedulaRif';
 
 interface TabPagosEspecialesNominaProps {
   plantillaPersonal: PlantillaEmpleadoNomina[];
@@ -612,7 +614,7 @@ export default function TabPagosEspecialesNomina({
       id: `esp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       numeroRecibo: nextNumeroRecibo,
       empleadoNombre: empleadoNombre.trim(),
-      cedula: cedula.trim() || 'V-',
+      cedula: formatCedulaRifStandard(cedula) || 'V-',
       empleadoEmail: empleadoEmail.trim() || undefined,
       empleadoTelefono: empleadoTelefono.trim() || undefined,
       cargo: cargo.trim() || (excolaborador ? 'Excolaborador' : 'Personal'),
@@ -860,13 +862,10 @@ export default function TabPagosEspecialesNomina({
                         />
                       </div>
                       <div>
-                        <label className="text-[11px] font-bold text-slate-500 block mb-1">C.I. / R.I.F.</label>
-                        <input
-                          type="text"
+                        <CedulaRifInput
+                          label="C.I. / R.I.F."
                           value={cedula}
-                          onChange={(e) => setCedula(e.target.value)}
-                          placeholder="V-00.000.000"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold font-mono text-slate-900 focus:outline-none focus:border-blue-500"
+                          onChange={setCedula}
                         />
                       </div>
                       <div>

@@ -43,6 +43,8 @@ import {
 } from '../../lib/supabaseAdapter';
 import { exportarReciboNominaPDF, generarReciboNominaBlob } from '../../lib/pdfExportNomina';
 import { fetchOfficialBcvByDate } from '../../lib/exchangeRates';
+import CedulaRifInput from '../recibos/CedulaRifInput';
+import { formatCedulaRifStandard, isSameCedula } from '../../lib/cedulaRif';
 import ModalExpedienteEmpleado from './ModalExpedienteEmpleado';
 import SystemAlertModal, { type AlertType } from '../common/SystemAlertModal';
 
@@ -1493,7 +1495,7 @@ Jefatura — Román & Delgado`;
     setEditingWorker(emp);
     setWorkerForm({
       nombre: emp.nombre,
-      cedula: emp.cedula,
+      cedula: formatCedulaRifStandard(emp.cedula) || emp.cedula,
       cargo: emp.cargo,
       sueldoMensual: emp.sueldoMensual,
       banco: emp.banco || 'Banesco',
@@ -1514,7 +1516,7 @@ Jefatura — Román & Delgado`;
   const handleGuardarTrabajador = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanNombre = workerForm.nombre.trim();
-    const cleanCedula = workerForm.cedula.trim();
+    const cleanCedula = formatCedulaRifStandard(workerForm.cedula) || workerForm.cedula.trim();
 
     if (!cleanNombre || !cleanCedula) {
       setSystemAlert({
@@ -3098,8 +3100,11 @@ Jefatura — Román & Delgado`;
           if (deptFilter !== 'todos' && (emp.departamento || 'Legal') !== deptFilter) return false;
           if (expedienteSearch.trim()) {
             const q = expedienteSearch.toLowerCase().trim();
+            const qDigits = q.replace(/[^0-9]/g, '');
             const matchName = emp.nombre.toLowerCase().includes(q);
-            const matchCedula = (emp.cedula || '').toLowerCase().includes(q);
+            const matchCedula =
+              (emp.cedula || '').toLowerCase().includes(q) ||
+              (qDigits.length >= 3 && (emp.cedula || '').replace(/[^0-9]/g, '').includes(qDigits));
             const matchCargo = (emp.cargo || '').toLowerCase().includes(q);
             const matchRif = emp.rif ? emp.rif.toLowerCase().includes(q) : false;
             if (!matchName && !matchCedula && !matchCargo && !matchRif) return false;
@@ -3223,8 +3228,8 @@ Jefatura — Román & Delgado`;
                 const docsCount = emp.documentos?.length || 0;
                 const novedadesCount = emp.novedades?.length || 0;
                 const empRecibosCount = recibosHistorial.filter(r =>
-                  isSameNominaPerson(r.empleadoNombre, emp.nombre) ||
-                  (r.cedula && emp.cedula && emp.cedula !== 'V-' && r.cedula.trim() === emp.cedula.trim())
+                  isSameCedula(r.cedula, emp.cedula) ||
+                  isSameNominaPerson(r.empleadoNombre, emp.nombre)
                 ).length;
 
                 const deptColor =
@@ -3274,11 +3279,11 @@ Jefatura — Román & Delgado`;
                           </span>
                         )}
                         <span className="font-mono font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
-                          {emp.cedula}
+                          {formatCedulaRifStandard(emp.cedula) || emp.cedula}
                         </span>
                         {emp.rif && (
                           <span className="font-mono font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-                            RIF: {emp.rif}
+                            RIF: {formatCedulaRifStandard(emp.rif) || emp.rif}
                           </span>
                         )}
                         {!isRetirado && (
@@ -4340,16 +4345,11 @@ Jefatura — Román & Delgado`;
                 {/* Cédula y Cargo */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-slate-700 block mb-1">
-                      Cédula de Identidad *
-                    </label>
-                    <input
-                      type="text"
-                      required
+                    <CedulaRifInput
+                      label="Cédula de Identidad"
+                      required={true}
                       value={workerForm.cedula}
-                      onChange={(e) => setWorkerForm({ ...workerForm, cedula: e.target.value })}
-                      placeholder="Ej: V-12.338.408"
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-900 outline-none focus:border-blue-500 focus:bg-white transition-all"
+                      onChange={(val) => setWorkerForm({ ...workerForm, cedula: val })}
                     />
                   </div>
                   <div>
@@ -4560,16 +4560,11 @@ Jefatura — Román & Delgado`;
                         </select>
                       </div>
                       <div>
-                        <label className="text-[11px] font-bold uppercase text-slate-700 block mb-1">
-                          Cédula del Titular *
-                        </label>
-                        <input
-                          type="text"
-                          required
+                        <CedulaRifInput
+                          label="Cédula del Titular"
+                          required={true}
                           value={workerForm.cedula}
-                          onChange={(e) => setWorkerForm({ ...workerForm, cedula: e.target.value })}
-                          placeholder="Ej: V-12.338.408"
-                          className="w-full bg-white border border-blue-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-900 outline-none focus:border-blue-500"
+                          onChange={(val) => setWorkerForm({ ...workerForm, cedula: val })}
                         />
                       </div>
                     </div>

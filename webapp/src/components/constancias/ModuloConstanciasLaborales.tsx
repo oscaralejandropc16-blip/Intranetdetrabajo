@@ -33,6 +33,8 @@ import {
   type FirmanteConstancia,
   type TipoConstancia,
 } from '../../types/constancias';
+import CedulaRifInput from '../recibos/CedulaRifInput';
+import { formatCedulaRifStandard } from '../../lib/cedulaRif';
 import { isSameNominaPerson, type PlantillaEmpleadoNomina } from '../../types/nomina';
 import {
   EMPRESA_CORPORATE_INFO,
@@ -188,6 +190,8 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
     message: string;
     showCancel?: boolean;
     confirmText?: string;
+    isDestructive?: boolean;
+    badgeText?: string;
     onConfirm?: () => void;
   }>({
     isOpen: false,
@@ -305,7 +309,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
 
     const workerEstado: 'activo' | 'retirado' = found.estadoLaboral === 'retirado' ? 'retirado' : 'activo';
     setTrabajadorNombre(found.nombre || '');
-    setTrabajadorCedula(found.cedula || '');
+    setTrabajadorCedula(formatCedulaRifStandard(found.cedula) || '');
     setTrabajadorCargo(found.cargo || '');
     setEstadoLaboral(workerEstado);
     setFechaIngreso(found.fechaIngreso || '');
@@ -337,7 +341,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
       numeroCorrelativo: nextCorrelativo,
       tipo,
       trabajadorNombre: trabajadorNombre.trim() || '[Nombre del Trabajador]',
-      trabajadorCedula: trabajadorCedula.trim(),
+      trabajadorCedula: formatCedulaRifStandard(trabajadorCedula),
       trabajadorCargo: trabajadorCargo.trim() || '[Cargo desempeñado]',
       trabajadorEmail: trabajadorEmail.trim() || undefined,
       estadoLaboral,
@@ -531,7 +535,7 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
     setTipo(c.tipo);
     setFirmanteSocio(c.firmanteSocio);
     setTrabajadorNombre(c.trabajadorNombre);
-    setTrabajadorCedula(c.trabajadorCedula);
+    setTrabajadorCedula(formatCedulaRifStandard(c.trabajadorCedula));
     setTrabajadorCargo(c.trabajadorCargo);
     setTrabajadorEmail(c.trabajadorEmail || c.enviadoCorreoPara || '');
     setEstadoLaboral(c.estadoLaboral);
@@ -552,12 +556,15 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
   const handleDeleteConstancia = (c: ConstanciaLaboral) => {
     setAlert({
       isOpen: true,
-      type: 'error',
+      type: 'warning',
+      isDestructive: true,
+      badgeText: 'Confirmar Anulación',
       title: '¿Anular documento emitido?',
       message: `Se eliminará del historial y de Kant el documento ${c.numeroCorrelativo} de ${c.trabajadorNombre}.`,
       showCancel: true,
       confirmText: 'Sí, Anular',
       onConfirm: async () => {
+        setAlert(prev => ({ ...prev, isOpen: false, onConfirm: undefined }));
         try {
           await supabaseAnularConstanciaLaboral(c);
           setConstancias(prev => prev.filter(item => item.id !== c.id));
@@ -785,15 +792,11 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                    Cédula {tipo === 'trabajo' ? '*' : '(opcional)'}
-                  </label>
-                  <input
-                    type="text"
+                  <CedulaRifInput
+                    label={tipo === 'trabajo' ? 'Cédula' : 'Cédula (opcional)'}
+                    required={tipo === 'trabajo'}
                     value={trabajadorCedula}
-                    onChange={(e) => setTrabajadorCedula(e.target.value)}
-                    placeholder="Ej: V-22.189.543"
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-900 outline-none focus:border-blue-500"
+                    onChange={setTrabajadorCedula}
                   />
                 </div>
               </div>
@@ -1287,8 +1290,10 @@ export default function ModuloConstanciasLaborales({ currentUser }: ModuloConsta
         showCancel={alert.showCancel}
         confirmText={alert.confirmText || 'Entendido'}
         cancelText="Volver"
+        isDestructive={alert.isDestructive}
+        badgeText={alert.badgeText}
         onConfirm={alert.onConfirm}
-        onClose={() => setAlert(prev => ({ ...prev, isOpen: false }))}
+        onClose={() => setAlert(prev => ({ ...prev, isOpen: false, onConfirm: undefined }))}
       />
     </div>
   );

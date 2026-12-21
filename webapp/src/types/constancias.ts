@@ -1,4 +1,5 @@
 import type { SocioFirmanteId } from '../lib/pdfCorporateHeader';
+import { formatCedulaRifStandard } from '../lib/cedulaRif';
 
 export type TipoConstancia = 'trabajo' | 'desempeno';
 export type FirmanteConstancia = SocioFirmanteId | 'ambos';
@@ -96,7 +97,7 @@ export function buildCuerpoConstanciaDefecto(params: {
   firmanteSocio?: FirmanteConstancia;
 }): string {
   const nombre = (params.trabajadorNombre || '[Nombre completo]').trim().toUpperCase();
-  const cedulaClean = (params.trabajadorCedula || '').trim();
+  const cedulaClean = formatCedulaRifStandard(params.trabajadorCedula);
   const cargo = (params.trabajadorCargo || '[Cargo desempeñado]').trim();
   const periodo = (params.periodoTexto || 'Año 2026').trim();
 
@@ -201,11 +202,18 @@ export function normalizeConstanciaTextData(constancia: ConstanciaLaboral): {
     changed = true;
   }
 
+  const cedulaRaw = String(constancia.trabajadorCedula || '').trim();
+  const cedulaFmt = cedulaRaw ? formatCedulaRifStandard(cedulaRaw) : '';
+  if (cedulaFmt && cedulaFmt !== cedulaRaw) {
+    changed = true;
+  }
+
   if (!changed) return { next: constancia, changed: false };
   return {
     next: {
       ...constancia,
       trabajadorNombre: nombre,
+      trabajadorCedula: cedulaFmt || cedulaRaw,
       cuerpoTexto: cuerpo,
     },
     changed: true,

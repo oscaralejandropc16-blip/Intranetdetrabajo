@@ -22,6 +22,8 @@ import { supabaseUploadFile } from '../../lib/supabaseAdapter';
 import { prepareFileForUpload } from '../../lib/fileUploadUtils';
 import { exportarReciboNominaPDF } from '../../lib/pdfExportNomina';
 import PaginationBar, { usePagination } from '../common/PaginationBar';
+import CedulaRifInput from '../recibos/CedulaRifInput';
+import { formatCedulaRifStandard, isSameCedula } from '../../lib/cedulaRif';
 
 interface ModalExpedienteEmpleadoProps {
   empleado: PlantillaEmpleadoNomina;
@@ -71,7 +73,8 @@ export default function ModalExpedienteEmpleado({
 
   const [formData, setFormData] = useState<PlantillaEmpleadoNomina>({
     ...empleado,
-    rif: empleado.rif || '',
+    cedula: formatCedulaRifStandard(empleado.cedula) || empleado.cedula || 'V-',
+    rif: formatCedulaRifStandard(empleado.rif) || empleado.rif || '',
     departamento: empleado.departamento || 'Legal',
     tipoContratacion: empleado.tipoContratacion || 'Nomina Interna',
     fechaIngreso: empleado.fechaIngreso || '',
@@ -109,7 +112,7 @@ export default function ModalExpedienteEmpleado({
 
   const recibosEmpleado = recibosHistoricos.filter(r =>
     r.empleadoNombre.toLowerCase().trim() === empleado.nombre.toLowerCase().trim() ||
-    (r.cedula && empleado.cedula && empleado.cedula !== 'V-' && r.cedula.trim() === empleado.cedula.trim())
+    isSameCedula(r.cedula, empleado.cedula)
   );
   const novedadesPagination = usePagination(novedadesList, 5);
   const pagosPagination = usePagination(recibosEmpleado, 6);
@@ -126,7 +129,13 @@ export default function ModalExpedienteEmpleado({
     setIsSaving(true);
     setSaveSuccess(false);
     try {
-      await onSaveEmpleado(formData);
+      const normalizedProfile: PlantillaEmpleadoNomina = {
+        ...formData,
+        cedula: formatCedulaRifStandard(formData.cedula) || formData.cedula,
+        rif: formData.rif ? (formatCedulaRifStandard(formData.rif) || formData.rif) : '',
+      };
+      setFormData(normalizedProfile);
+      await onSaveEmpleado(normalizedProfile);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (err) {
@@ -714,13 +723,11 @@ export default function ModalExpedienteEmpleado({
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-700 block mb-1">Cédula *</label>
-                  <input
-                    type="text"
-                    required
+                  <CedulaRifInput
+                    label="Cédula"
+                    required={true}
                     value={formData.cedula}
-                    onChange={e => setFormData({ ...formData, cedula: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
+                    onChange={val => setFormData({ ...formData, cedula: val })}
                   />
                 </div>
                 <div>
@@ -815,13 +822,10 @@ export default function ModalExpedienteEmpleado({
               {showExtraFicha && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
                   <div>
-                    <label className="text-[11px] font-bold text-slate-700 block mb-1">RIF</label>
-                    <input
-                      type="text"
-                      placeholder="V-12345678-0"
+                    <CedulaRifInput
+                      label="RIF (Opcional)"
                       value={formData.rif || ''}
-                      onChange={e => setFormData({ ...formData, rif: e.target.value })}
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 outline-none"
+                      onChange={val => setFormData({ ...formData, rif: val })}
                     />
                   </div>
                   <div>
