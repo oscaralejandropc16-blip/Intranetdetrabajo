@@ -1896,7 +1896,7 @@ function formatExpedientesFromRaw(expRows: any[], bitList: any[]): { expedientes
             fecha: ing.fechaIngreso || b.fecha,
             hora: ing.horaIngreso || '09:00',
             actuacion: 'Ingreso en libro oficial: ' + (ing.resumen || ing.partes || 'Ingreso de expediente'),
-            estatusResultante: 'EN TRÁMITE',
+            estatusResultante: 'INGRESADO',
             registradoPor: b.user_name || e.abogado_responsable || 'Empleado'
           });
         }
@@ -1923,8 +1923,19 @@ function formatExpedientesFromRaw(expRows: any[], bitList: any[]): { expedientes
       }
     });
 
-    // Ordenar actuaciones por fecha descendente
-    acts.sort((a: any, b: any) => (b.fecha || '').localeCompare(a.fecha || ''));
+    // Normalizar etiqueta engañosa en ingresos históricos ya guardados en la base de datos
+    acts.forEach((a: any) => {
+      if (
+        typeof a.actuacion === 'string' &&
+        a.actuacion.startsWith('Ingreso en libro oficial:') &&
+        (!a.estatusResultante || String(a.estatusResultante).trim().toUpperCase() === 'EN TRÁMITE')
+      ) {
+        a.estatusResultante = 'INGRESADO';
+      }
+    });
+
+    // Ordenar actuaciones por fecha descendente (consistente con DetalleExpedienteModal)
+    acts.sort(sortHistoryDesc);
 
     // Eliminar actuaciones duplicadas
     const uniqueActs: any[] = [];
@@ -1942,7 +1953,7 @@ function formatExpedientesFromRaw(expRows: any[], bitList: any[]): { expedientes
         id: 'act-' + (e.id || Math.random().toString(36).substring(2, 7)),
         fecha: e.created_at ? e.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
         actuacion: `Registro en sistema: ${e.titulo || e.numero}`,
-        estatusResultante: (e.estado || 'EN TRÁMITE').toUpperCase(),
+        estatusResultante: e.estado ? String(e.estado).toUpperCase() : 'INGRESADO',
         registradoPor: e.abogado_responsable || 'Román & Delgado'
       });
     }
@@ -1992,7 +2003,8 @@ function formatExpedientesFromRaw(expRows: any[], bitList: any[]): { expedientes
   consolidated.sort((a: any, b: any) => {
     const dateA = a.actuaciones[0]?.fecha || a.ultimaActualizacion || a.fechaRegistro || '';
     const dateB = b.actuaciones[0]?.fecha || b.ultimaActualizacion || b.fechaRegistro || '';
-    return dateB.localeCompare(dateA);
+    const diff = parseDateSafe(dateB) - parseDateSafe(dateA);
+    return diff !== 0 ? diff : String(dateB).localeCompare(String(dateA));
   });
 
   return { expedientes: consolidated, data: consolidated };

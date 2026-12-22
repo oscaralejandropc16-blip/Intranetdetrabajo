@@ -15,6 +15,31 @@ interface DetalleExpedienteModalProps {
   onDeleteExpediente?: (expediente: ExpedienteJudicial) => void;
 }
 
+function getActuacionBadge(act: ActuacionHistorial): { label: string; className: string } | null {
+  const raw = String(act.estatusResultante || '').trim();
+  const upper = raw.toUpperCase();
+  const isIngresoLibro =
+    typeof act.actuacion === 'string' && act.actuacion.startsWith('Ingreso en libro oficial:');
+
+  if (isIngresoLibro && (!raw || upper === 'EN TRÁMITE' || upper === 'INGRESADO' || upper === 'REGISTRADO')) {
+    return { label: 'Ingreso registrado', className: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+  }
+  if (upper === 'INGRESADO' || upper === 'REGISTRADO') {
+    return { label: 'Ingreso registrado', className: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+  }
+  if (upper === 'COMPLETADA' || upper === 'COMPLETADO' || upper === 'FINALIZADA' || upper === 'FINALIZADO') {
+    return { label: '✓ Completada', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+  }
+  if (upper === 'EN PROCESO' || upper === 'PENDIENTE') {
+    return { label: raw, className: 'bg-amber-50 text-amber-700 border-amber-200' };
+  }
+  if (!raw) return null;
+  if (upper === 'ACTIVO') {
+    return { label: 'Estado del caso: ACTIVO', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+  }
+  return { label: `Estado del caso: ${raw}`, className: 'bg-slate-100 text-slate-700 border-slate-200' };
+}
+
 export default function DetalleExpedienteModal({
   expediente,
   initialTab = 'actuaciones',
@@ -297,7 +322,9 @@ export default function DetalleExpedienteModal({
                 ) : (
                   <>
                     <div className="relative border-l-2 border-slate-200 ml-2 sm:ml-4 pl-4 sm:pl-6 space-y-4 sm:space-y-5">
-                      {actuacionesPagination.paginatedItems.map((act) => (
+                      {actuacionesPagination.paginatedItems.map((act) => {
+                        const badge = getActuacionBadge(act);
+                        return (
                         <div key={act.id} className="relative group min-w-0">
                           {/* Punto del Timeline */}
                           <div className="absolute -left-[23px] sm:-left-[31px] top-2.5 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-white border-2 border-blue-600 group-hover:bg-blue-600 transition-colors shadow-2xs"></div>
@@ -318,9 +345,11 @@ export default function DetalleExpedienteModal({
                                 )}
                               </div>
 
-                              <span className="text-[11px] sm:text-xs font-semibold px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 max-w-full break-words">
-                                Resultante: {act.estatusResultante}
-                              </span>
+                              {badge && (
+                                <span className={`text-[11px] sm:text-xs font-semibold px-2.5 py-0.5 rounded-md border max-w-full break-words ${badge.className}`}>
+                                  {badge.label}
+                                </span>
+                              )}
                             </div>
 
                             <p className="text-xs sm:text-sm font-semibold text-slate-900 leading-relaxed break-words">
@@ -334,7 +363,8 @@ export default function DetalleExpedienteModal({
                             )}
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                     <PaginationBar
                       totalItems={actuacionesPagination.totalItems}
