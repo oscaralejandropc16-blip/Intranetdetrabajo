@@ -16,7 +16,6 @@ import api, { submitToServer } from '../../lib/api';
 import { syncGlobalModalScrollLock } from '../../lib/modalScrollLock';
 import DetalleExpedienteModal from './DetalleExpedienteModal';
 import BadgeLapsoProcesal from './BadgeLapsoProcesal';
-import { calcularComputoProcesal } from '../../lib/lapsosProcesales';
 import { checkIsJefatura } from '../../App';
 
 interface ModuloExpedientesProps {
@@ -133,9 +132,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
   });
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [juzgadoFilter, setJuzgadoFilter] = useState('Todos');
   const [estatusFilter, setEstatusFilter] = useState('Todos');
-  const [lapsoFilter, setLapsoFilter] = useState('Todos');
 
   // Estados de Paginación
   const [currentPage, setCurrentPage] = useState(1);
@@ -540,6 +537,15 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
     };
   }, [expedientes]);
 
+  const estatusOptions = useMemo(() => {
+    const set = new Set<string>();
+    expedientes.forEach(e => {
+      const st = String(e.estatusActual || '').trim().toUpperCase();
+      if (st) set.add(st);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [expedientes]);
+
   // Filtrado dinámico con búsqueda flexible inteligente (bidireccional)
   const filteredExpedientes = expedientes.filter((item) => {
     // Si el filtro de duplicados está activo (exclusivo jefatura)
@@ -552,22 +558,10 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
     }
 
     const rawSearch = searchTerm.trim().toLowerCase();
-    const matchJuzgado = juzgadoFilter === 'Todos' || item.juzgado === juzgadoFilter;
-    const matchEstatus = estatusFilter === 'Todos' || item.estatusActual === estatusFilter;
-
-    let matchLapso = true;
-    if (lapsoFilter !== 'Todos') {
-      const comp = calcularComputoProcesal(item.controlProcesal);
-      if (lapsoFilter === 'urgente') matchLapso = comp.estado === 'urgente';
-      else if (lapsoFilter === 'alerta') matchLapso = comp.estado === 'alerta' || comp.estado === 'urgente';
-      else if (lapsoFilter === 'sin_despacho') matchLapso = (item.controlProcesal?.diasSinDespacho || []).length > 0;
-      else if (lapsoFilter === 'vencido') matchLapso = comp.estado === 'vencido';
-      else if (lapsoFilter === 'con_etapa') matchLapso = !!item.controlProcesal?.etapaActualNombre;
-      else if (lapsoFilter === 'sin_etapa') matchLapso = !item.controlProcesal?.etapaActualNombre;
-    }
+    const matchEstatus = estatusFilter === 'Todos' || (item.estatusActual || '').toUpperCase() === estatusFilter;
 
     if (!rawSearch) {
-      return matchJuzgado && matchEstatus && matchLapso;
+      return matchEstatus;
     }
 
     const normalize = (str: string) => str.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -602,13 +596,13 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
 
     const matchSearch = directMatch || numericMatch;
 
-    return matchSearch && matchJuzgado && matchEstatus && matchLapso;
+    return matchSearch && matchEstatus;
   });
 
   // Resetear a la primera página si cambian los filtros o la búsqueda
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, juzgadoFilter, estatusFilter, lapsoFilter, showDuplicatesOnly]);
+  }, [searchTerm, estatusFilter, showDuplicatesOnly]);
 
   // Orden estricto del más nuevo al más viejo
   const sortedExpedientes = [...filteredExpedientes].sort((a, b) => {
@@ -782,13 +776,13 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
           </div>
         </div>
 
-        {/* Buscador inteligente */}
+        {/* Buscador simple y directo */}
         <div className="bg-[#eef4ff] border border-blue-200 p-3 sm:p-3.5 rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 min-w-0">
-            <div className="lg:col-span-4 sm:col-span-2 relative min-w-0">
+            <div className="lg:col-span-6 sm:col-span-2 relative min-w-0">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Buscar por N° expediente, partes, tribunal..."
+                placeholder="Buscar por cliente, partes, N° expediente o tribunal..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-10 pr-16 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all shadow-2xs"
@@ -803,58 +797,23 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
               )}
             </div>
 
-            <div className="lg:col-span-2 sm:col-span-1 min-w-0">
-              <select
-                value={juzgadoFilter}
-                onChange={(e) => setJuzgadoFilter(e.target.value)}
-                className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-700 text-xs font-semibold outline-none cursor-pointer hover:border-slate-300 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 shadow-2xs truncate"
-              >
-                <option value="Todos">Todos los Juzgados</option>
-                <option value="Tribunal 2do">Tribunal 2do</option>
-                <option value="Tribunal 4to">Tribunal 4to</option>
-                <option value="1 Juicio TP">1 Juicio TP</option>
-                <option value="Tribunal 7mo MSE">Tribunal 7mo MSE</option>
-                <option value="Tribunal 1ro MSE">Tribunal 1ro MSE</option>
-                <option value="Juicio 6">Juicio 6</option>
-              </select>
-            </div>
-
-            <div className="lg:col-span-2 sm:col-span-1 min-w-0">
+            <div className="lg:col-span-3 sm:col-span-1 min-w-0">
               <select
                 value={estatusFilter}
                 onChange={(e) => setEstatusFilter(e.target.value)}
                 className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-700 text-xs font-semibold outline-none cursor-pointer hover:border-slate-300 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 shadow-2xs truncate"
               >
                 <option value="Todos">Todos los Estatus</option>
-                <option value="SENTENCIADO">SENTENCIADO</option>
-                <option value="FIJADO EL CARTEL">FIJADO EL CARTEL</option>
-                <option value="EN ESPERA DE PRONUNCIAMIENTO">EN ESPERA DE PRONUNCIAMIENTO</option>
-                <option value="SENTENCIADO Y OFICIADO">SENTENCIADO Y OFICIADO</option>
-                <option value="TRIBUNAL ACÉFALO">TRIBUNAL ACÉFALO</option>
-                <option value="POR RETIRAR COPIAS">POR RETIRAR COPIAS</option>
+                {estatusOptions.map(st => (
+                  <option key={st} value={st}>{st}</option>
+                ))}
               </select>
             </div>
 
-            <div className="lg:col-span-2 sm:col-span-1 min-w-0">
-              <select
-                value={lapsoFilter}
-                onChange={(e) => setLapsoFilter(e.target.value)}
-                className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-700 text-xs font-bold outline-none cursor-pointer hover:border-slate-300 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 shadow-2xs truncate"
-              >
-                <option value="Todos">Todos los Lapsos</option>
-                <option value="urgente">Urgentes (≤ 2 días hábiles)</option>
-                <option value="alerta">Por Vencer (≤ 5 días)</option>
-                <option value="sin_despacho">Con Días Sin Despacho</option>
-                <option value="vencido">Lapsos Vencidos</option>
-                <option value="con_etapa">Con Etapa Asignada</option>
-                <option value="sin_etapa">Sin Etapa Asignada</option>
-              </select>
-            </div>
-
-            <div className="lg:col-span-2 sm:col-span-1 flex gap-2 min-w-0">
+            <div className="lg:col-span-3 sm:col-span-1 flex gap-2 min-w-0">
               <button
                 onClick={handleDownloadPdf}
-                title="Generar PDF Imprimible idéntico al reporte de Word"
+                title="Descargar listado en PDF"
                 className="flex-1 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5 text-slate-600 shrink-0" />
@@ -986,9 +945,11 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                         <span className="bg-blue-50 text-blue-700 font-extrabold text-[11px] sm:text-xs px-2.5 sm:px-3 py-1 rounded-lg border border-blue-200/80 tracking-wider shadow-2xs max-w-full break-all">
                           EXP #{exp.numeroExpediente}
                         </span>
-                        <span className="text-[11px] sm:text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-600 max-w-full truncate">
-                          Ref: {correlativoBadge}
-                        </span>
+                        {correlativoBadge !== exp.numeroExpediente && (
+                          <span className="text-[11px] sm:text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-600 max-w-full truncate">
+                            Ref: {correlativoBadge}
+                          </span>
+                        )}
                         <span className="text-[11px] sm:text-xs font-semibold px-2 sm:px-2.5 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-600 max-w-full break-words">
                           {exp.juzgado}
                         </span>
@@ -1018,8 +979,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                       </div>
 
                       <div className="flex items-center gap-2 flex-wrap max-w-full">
-                        {/* Nota: Se eliminó el BadgeLapsoProcesal duplicado de la cabecera */}
-                        <span className={`text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full border max-w-full break-words ${getStatusBadgeStyle(exp.estatusActual)}`}>
+                        <span className={`text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-md border max-w-full break-words ${getStatusBadgeStyle(exp.estatusActual)}`}>
                           {exp.estatusActual}
                         </span>
                       </div>
@@ -1045,8 +1005,8 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
 
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-stretch md:items-center min-w-0">
                       {/* Partes y Procedimiento */}
-                      <div className="md:col-span-4 space-y-0.5 min-w-0">
-                        <p className="text-[10px] text-slate-400 uppercase tracking-wider font-bold">Partes Procesales</p>
+                      <div className={`${exp.controlProcesal?.etapaActualNombre ? 'md:col-span-4' : 'md:col-span-5'} space-y-0.5 min-w-0`}>
+                        <p className="text-[10px] text-slate-400 uppercase tracking-wider font-bold">Partes / Caso</p>
                         <h3 className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition-colors leading-snug break-words">
                           {exp.partes}
                         </h3>
@@ -1056,19 +1016,21 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                         </p>
                       </div>
 
-                      {/* Control y Estado del Lapso Procesal */}
-                      <div className="md:col-span-2 flex flex-col justify-center min-w-0">
-                        <BadgeLapsoProcesal
-                          control={exp.controlProcesal}
-                          onOpenConfig={() => {
-                            setModalInitialTab('lapsos');
-                            setSelectedExpediente(exp);
-                          }}
-                        />
-                      </div>
+                      {/* Solo mostrar badge de Lapso si el expediente tiene un lapso activo configurado */}
+                      {exp.controlProcesal?.etapaActualNombre && (
+                        <div className="md:col-span-2 flex flex-col justify-center min-w-0">
+                          <BadgeLapsoProcesal
+                            control={exp.controlProcesal}
+                            onOpenConfig={() => {
+                              setModalInitialTab('lapsos');
+                              setSelectedExpediente(exp);
+                            }}
+                          />
+                        </div>
+                      )}
 
                       {/* Última Actuación Destacada */}
-                      <div className="md:col-span-3 space-y-1.5 bg-slate-50 p-3 rounded-xl border border-slate-200/80 min-w-0">
+                      <div className={`${exp.controlProcesal?.etapaActualNombre ? 'md:col-span-3' : 'md:col-span-4'} space-y-1.5 bg-slate-50 p-3 rounded-xl border border-slate-200/80 min-w-0`}>
                         <div className="flex items-center justify-between gap-2 text-[11px] flex-wrap">
                           <span className="text-slate-500 font-bold uppercase tracking-wider">Última Actuación</span>
                           <span className="text-blue-600 font-semibold">{ultimaAct?.fecha || exp.ultimaActualizacion}</span>
@@ -1138,7 +1100,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                           className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold px-3.5 py-2 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm shadow-blue-500/20 cursor-pointer whitespace-nowrap"
                         >
                           <Eye className="w-4 h-4 shrink-0" />
-                          <span>Ficha</span>
+                          <span>Abrir Ficha</span>
                           <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                         </button>
                       </div>

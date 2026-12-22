@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Edit3,
   X,
   CalendarX,
@@ -72,13 +73,14 @@ export default function CalendarioLapsosProcesales({
     return () => { syncGlobalModalScrollLock(); };
   }, [modalConfigAbierto, diaSeleccionadoModal]);
 
+  const hasConfiguredLapso = Boolean(expediente.controlProcesal?.etapaActualNombre);
+
   const control: ControlProcesalExpediente = useMemo(() => {
     if (expediente.controlProcesal && expediente.controlProcesal.etapaActualNombre) {
       return expediente.controlProcesal;
     }
-    // Plantilla por defecto sugerida según la causa
     const sugerida = sugerirPlantillaPorMateria(expediente.procedimiento || expediente.materia || '');
-    const etapaInicial = sugerida.etapas[3] || sugerida.etapas[0]; // ej: Pruebas o inicial
+    const etapaInicial = sugerida.etapas[3] || sugerida.etapas[0];
     return {
       materia: sugerida.nombre,
       etapaActualId: etapaInicial.id,
@@ -87,7 +89,7 @@ export default function CalendarioLapsosProcesales({
       diasHabilesTotales: etapaInicial.diasHabiles,
       diasSinDespacho: [],
       detallesSinDespacho: {},
-      notasProcesales: 'Iniciado automáticamente por el sistema.'
+      notasProcesales: ''
     };
   }, [expediente.controlProcesal, expediente.procedimiento, expediente.materia, hoyIso]);
 
@@ -256,6 +258,37 @@ export default function CalendarioLapsosProcesales({
         </div>
       )}
 
+      {/* Si no hay lapso configurado aún, mostrar vista sencilla en vez de cifras inventadas */}
+      {!hasConfiguredLapso ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-3">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center mx-auto">
+            <Clock className="w-5 h-5" />
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+              Este expediente no tiene un lapso activo
+            </h3>
+            <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
+              Si quieres contar días hábiles de despacho (por ejemplo: 15 días de pruebas o 5 días de apelación), inícialo aquí para ver la fecha límite exacta.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setEtapaNombreInput(control.etapaActualNombre || 'Promoción de Pruebas');
+              setDiasHabilesInput(control.diasHabilesTotales || 15);
+              setFechaInicioInput(hoyIso);
+              setNotasProcesalesInput('');
+              setModalConfigAbierto(true);
+            }}
+            className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+          >
+            <Edit3 className="w-3.5 h-3.5 text-amber-300" />
+            <span>Iniciar Cómputo de Lapso</span>
+          </button>
+        </div>
+      ) : (
+        <>
       {/* Cabecera del Panel Procesal */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-200/80">
         <div>
@@ -366,13 +399,13 @@ export default function CalendarioLapsosProcesales({
 
         {/* Vencimiento Estimado */}
         <div className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200/90 shadow-2xs">
-          <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Vencimiento Estimado</span>
+          <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Fecha Límite</span>
           <div className="mt-0.5">
             <span className="text-sm sm:text-base font-bold text-slate-900 block truncate">
               {formatearFechaCorta(computo.fechaEstimadaVencimiento || '')}
             </span>
           </div>
-          <span className="text-[10px] text-slate-500 mt-0.5 block font-medium">Ajustado por contingencias</span>
+          <span className="text-[10px] text-slate-500 mt-0.5 block font-medium">Según días de despacho</span>
         </div>
       </div>
 
@@ -583,6 +616,8 @@ export default function CalendarioLapsosProcesales({
             })}
           </div>
         </div>
+      )}
+      </>
       )}
 
       {/* Modal para configurar / cambiar etapa procesal */}

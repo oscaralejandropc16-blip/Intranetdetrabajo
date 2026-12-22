@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Calendar, Clock, User, Building, FileText, Plus, CheckCircle2, History, Send, BadgeCheck, Trash2 } from 'lucide-react';
+import { X, Calendar, Clock, Building, FileText, Plus, CheckCircle2, History, Send, Trash2 } from 'lucide-react';
 import type { ExpedienteJudicial, ActuacionHistorial } from '../../types/expedientes';
 import { sortHistoryDesc } from '../../lib/supabaseAdapter';
 import { syncGlobalModalScrollLock } from '../../lib/modalScrollLock';
@@ -23,6 +23,7 @@ export default function DetalleExpedienteModal({
   onDeleteExpediente
 }: DetalleExpedienteModalProps) {
   const [tabActiva, setTabActiva] = useState<'lapsos' | 'actuaciones'>(initialTab);
+  const [showAddForm, setShowAddForm] = useState(false);
   const [nuevaActuacion, setNuevaActuacion] = useState('');
   const [nuevoEstatus, setNuevoEstatus] = useState(expediente.estatusActual);
   const [observaciones, setObservaciones] = useState('');
@@ -72,11 +73,12 @@ export default function DetalleExpedienteModal({
     setTimeout(() => {
       onUpdateExpediente(updatedExpediente);
       setIsSubmitting(false);
-      setSuccessMsg('¡Nueva actuación registrada exitosamente!');
+      setSuccessMsg('Actuación guardada.');
       setNuevaActuacion('');
       setObservaciones('');
+      setShowAddForm(false);
       setTimeout(() => setSuccessMsg(''), 3000);
-    }, 400);
+    }, 250);
   };
 
   const getStatusBadgeStyle = (status: string) => {
@@ -113,13 +115,17 @@ export default function DetalleExpedienteModal({
             <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight break-words leading-snug">
               {expediente.partes}
             </h2>
-            <p className="text-xs text-blue-100/85 flex items-center gap-x-2 gap-y-1 flex-wrap">
+            <p className="text-xs text-blue-100/90 flex items-center gap-x-2 gap-y-1 flex-wrap">
               <span className="flex items-center gap-1 text-white font-medium break-words">
                 <Building className="w-3.5 h-3.5 text-sky-300 shrink-0" /> {expediente.juzgado}
               </span>
               <span className="text-white/40 hidden sm:inline">•</span>
               <span className="flex items-center gap-1 text-sky-200 font-medium break-words">
                 <FileText className="w-3.5 h-3.5 shrink-0" /> {expediente.procedimiento}
+              </span>
+              <span className="text-white/40 hidden sm:inline">•</span>
+              <span className="text-blue-100 font-medium">
+                Resp.: <strong className="text-white">{expediente.responsableAsignado || 'Sin asignar'}</strong> ({expediente.ultimaActualizacion})
               </span>
             </p>
           </div>
@@ -135,42 +141,9 @@ export default function DetalleExpedienteModal({
         </div>
 
         {/* Cuerpo con Scroll */}
-        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-6 space-y-4 sm:space-y-5 min-w-0">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5 space-y-4 min-w-0">
 
-          {/* Tarjeta de Resumen Rápido */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 min-w-0">
-            <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200/80 p-2.5 sm:p-3 rounded-xl shadow-2xs">
-              <div className="w-8 h-8 rounded-lg bg-blue-100 border border-blue-200/60 flex items-center justify-center text-blue-600 flex-shrink-0">
-                <User className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[9px] text-slate-400 uppercase tracking-wider font-bold">Responsable</p>
-                <p className="text-xs sm:text-sm font-semibold text-slate-800 truncate">{expediente.responsableAsignado || 'Sin asignar'}</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200/80 p-2.5 sm:p-3 rounded-xl shadow-2xs">
-              <div className="w-8 h-8 rounded-lg bg-sky-100 border border-sky-200/60 flex items-center justify-center text-sky-600 flex-shrink-0">
-                <Calendar className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[9px] text-slate-400 uppercase tracking-wider font-bold">Última Actualización</p>
-                <p className="text-xs sm:text-sm font-semibold text-slate-800 truncate">{expediente.ultimaActualizacion}</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200/80 p-2.5 sm:p-3 rounded-xl shadow-2xs">
-              <div className="w-8 h-8 rounded-lg bg-emerald-100 border border-emerald-200/60 flex items-center justify-center text-emerald-600 flex-shrink-0">
-                <BadgeCheck className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[9px] text-slate-400 uppercase tracking-wider font-bold">Estatus Legal</p>
-                <p className="text-xs sm:text-sm font-semibold text-emerald-700 truncate">{expediente.estatusActual}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Pestañas de Navegación del Modal con soporte responsive móvil/tablet */}
+          {/* Pestañas de Navegación del Modal */}
           <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/80 overflow-x-auto scrollbar-none">
             <button
               type="button"
@@ -181,7 +154,7 @@ export default function DetalleExpedienteModal({
                 }`}
             >
               <History className="w-3.5 h-3.5 shrink-0" />
-              <span><span className="hidden sm:inline">Historial de </span>Actuaciones</span>
+              <span>Historial de Actuaciones</span>
               <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold ${tabActiva === 'actuaciones' ? 'bg-blue-700/70 text-white' : 'bg-slate-200 text-slate-700'
                 }`}>
                 {expediente.actuaciones?.length || 0}
@@ -197,7 +170,7 @@ export default function DetalleExpedienteModal({
                 }`}
             >
               <Clock className="w-3.5 h-3.5 shrink-0" />
-              <span><span className="hidden sm:inline">Cómputo de </span>Lapsos<span className="hidden sm:inline"> Procesales</span></span>
+              <span>Lapsos (Días Hábiles)</span>
               {expediente.controlProcesal?.etapaActualNombre && (
                 <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold max-w-[120px] truncate ${tabActiva === 'lapsos' ? 'bg-blue-700/70 text-white' : 'bg-slate-200 text-slate-700'
                   }`}>
@@ -207,7 +180,7 @@ export default function DetalleExpedienteModal({
             </button>
           </div>
 
-          {/* Contenido Pestaña 1: Calendario & Lapsos Procesales */}
+          {/* Contenido Pestaña: Lapsos (Días Hábiles) */}
           {tabActiva === 'lapsos' && (
             <CalendarioLapsosProcesales
               expediente={expediente}
@@ -216,94 +189,106 @@ export default function DetalleExpedienteModal({
             />
           )}
 
-          {/* Contenido Pestaña 2: Formulario & Historial de Actuaciones */}
+          {/* Contenido Pestaña: Ver Historial + Botón Opcional Agregar Actuación */}
           {tabActiva === 'actuaciones' && (
-            <div className="space-y-6">
-              {/* Formulario: Registrar Nueva Actuación / Novedad */}
-              <div className="bg-slate-50 border border-slate-200/90 p-3.5 sm:p-5 rounded-2xl space-y-4 shadow-2xs">
+            <div className="space-y-4">
+              {/* Barra superior limpia: Ver historial arriba + botón para abrir formulario cuando se necesite */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2 border-b border-slate-100">
                 <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center">
-                    <Plus className="w-4 h-4" />
-                  </div>
-                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wider">
-                    Registrar Nueva Actuación / Novedad
+                  <History className="w-4 h-4 text-blue-600 shrink-0" />
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    Actuaciones del Caso ({expediente.actuaciones.length})
                   </h3>
                 </div>
-
-                {successMsg && (
-                  <div className="bg-emerald-50 border border-emerald-200 p-3.5 rounded-xl text-emerald-800 text-xs font-semibold flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                    <span>{successMsg}</span>
-                  </div>
-                )}
-
-                <form onSubmit={handleAddActuacion} className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-xs text-slate-600 font-bold uppercase tracking-wider block mb-1">
-                        Última Actuación Realizada *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Ej. Realizada Audiencia, Recibidos Oficios, No hubo despacho..."
-                        value={nuevaActuacion}
-                        onChange={(e) => setNuevaActuacion(e.target.value)}
-                        className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none shadow-2xs"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs text-slate-600 font-bold uppercase tracking-wider block mb-1">
-                        Nuevo Estatus Resultante del Expediente
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Ej. SENTENCIADO, FIJADO EL CARTEL, POR RETIRAR COPIAS..."
-                        value={nuevoEstatus}
-                        onChange={(e) => setNuevoEstatus(e.target.value)}
-                        className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none shadow-2xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs text-slate-600 font-bold uppercase tracking-wider block mb-1">
-                      Observaciones Adicionales / Instrucciones de Seguimiento
-                    </label>
-                    <textarea
-                      rows={2}
-                      placeholder="Detalles adicionales, números de oficio, notas para el equipo..."
-                      value={observaciones}
-                      onChange={(e) => setObservaciones(e.target.value)}
-                      className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none resize-none shadow-2xs"
-                    />
-                  </div>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={isSubmitting || !nuevaActuacion.trim()}
-                      className="w-full sm:w-auto justify-center bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 text-white font-bold px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm cursor-pointer"
-                    >
-                      <Send className="w-4 h-4 shrink-0" />
-                      {isSubmitting ? 'Guardando...' : 'Guardar Actuación'}
-                    </button>
-                  </div>
-                </form>
+                <button
+                  type="button"
+                  onClick={() => setShowAddForm(prev => !prev)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${showAddForm
+                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+                    : 'bg-slate-900 hover:bg-slate-800 text-white shadow-xs'
+                    }`}
+                >
+                  {showAddForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5 text-amber-300" />}
+                  <span>{showAddForm ? 'Cerrar Formulario' : 'Agregar Actuación'}</span>
+                </button>
               </div>
 
-              {/* Historial / Línea de Tiempo de Actuaciones */}
-              <div className="space-y-4 min-w-0">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div className="flex items-center gap-2">
-                    <History className="w-5 h-5 text-blue-600 shrink-0" />
-                    <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                      Historial de Actuaciones ({expediente.actuaciones.length})
-                    </h3>
-                  </div>
-                  <span className="text-xs text-slate-500 font-medium">Orden Cronológico Reversivo</span>
+              {successMsg && (
+                <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-xl text-emerald-800 text-xs font-semibold flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                  <span>{successMsg}</span>
                 </div>
+              )}
+
+              {/* Formulario oculto por defecto para priorizar la lectura */}
+              {showAddForm && (
+                <div className="bg-slate-50 border border-slate-200 p-3.5 sm:p-4 rounded-2xl space-y-3 shadow-2xs">
+                  <form onSubmit={handleAddActuacion} className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-xs text-slate-700 font-bold block mb-1">
+                          ¿Qué se realizó en este expediente? *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Ej. Consignado escrito, audiencia realizada, sin despacho..."
+                          value={nuevaActuacion}
+                          onChange={(e) => setNuevaActuacion(e.target.value)}
+                          className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-slate-900 placeholder:text-slate-400 text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs text-slate-700 font-bold block mb-1">
+                          Estatus Actual (opcional)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Ej. EN TRÁMITE, SENTENCIADO..."
+                          value={nuevoEstatus}
+                          onChange={(e) => setNuevoEstatus(e.target.value)}
+                          className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-slate-900 placeholder:text-slate-400 text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-xs text-slate-700 font-bold block mb-1">
+                        Nota / Comentario (opcional)
+                      </label>
+                      <textarea
+                        rows={2}
+                        placeholder="Detalles adicionales si hace falta..."
+                        value={observaciones}
+                        onChange={(e) => setObservaciones(e.target.value)}
+                        className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-slate-900 placeholder:text-slate-400 text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none resize-none"
+                      />
+                    </div>
+
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowAddForm(false)}
+                        className="px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isSubmitting || !nuevaActuacion.trim()}
+                        className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold px-4 py-2 rounded-xl text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5 shrink-0" />
+                        {isSubmitting ? 'Guardando...' : 'Guardar Actuación'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+
+              {/* Historial / Línea de Tiempo de Actuaciones directamente arriba */}
+              <div className="space-y-3 min-w-0">
 
                 {expediente.actuaciones.length === 0 ? (
                   <div className="bg-slate-50 border border-slate-200 p-6 rounded-2xl text-center text-slate-500 text-sm">
