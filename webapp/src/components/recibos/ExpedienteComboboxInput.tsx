@@ -6,6 +6,9 @@ interface ExpedienteComboboxInputProps {
   value: string;
   expedientesList: any[];
   placeholder?: string;
+  hideHint?: boolean;
+  labelClassName?: string;
+  inputClassName?: string;
   onChange: (nextValue: string, matchedExpediente?: any) => void;
 }
 
@@ -45,6 +48,9 @@ export default function ExpedienteComboboxInput({
   value,
   expedientesList,
   placeholder = 'Escribe asunto o busca expediente (ej: Vinagro, OX 1109, RD-AD-2026-046)...',
+  hideHint = false,
+  labelClassName,
+  inputClassName,
   onChange,
 }: ExpedienteComboboxInputProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -80,10 +86,12 @@ export default function ExpedienteComboboxInput({
   return (
     <div ref={containerRef} className="relative">
       <div className="flex items-center justify-between gap-2 mb-1">
-        <label className="text-[11px] font-bold text-slate-700 block">{label}</label>
-        <span className="text-[10px] font-semibold text-slate-400">
-          Escribe directo o elige ({normalizedEntries.length})
-        </span>
+        <label className={labelClassName || 'text-[11px] font-bold text-slate-700 block truncate'}>{label}</label>
+        {!hideHint && (
+          <span className="text-[10px] font-semibold text-slate-400 shrink-0 whitespace-nowrap">
+            Escribe directo o elige ({normalizedEntries.length})
+          </span>
+        )}
       </div>
 
       <div className="relative flex items-center">
@@ -105,7 +113,10 @@ export default function ExpedienteComboboxInput({
               setIsOpen(true);
             }
           }}
-          className="w-full pl-9 pr-14 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
+          className={
+            inputClassName ||
+            'w-full pl-9 pr-14 py-2.5 bg-white rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all'
+          }
         />
 
         <div className="absolute right-2 flex items-center gap-0.5">

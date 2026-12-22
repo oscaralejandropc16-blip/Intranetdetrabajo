@@ -46,6 +46,14 @@ import {
 import { enviarInvitacionAgendaPorCorreo } from '../../lib/emailClient';
 import ExpedienteComboboxInput from '../recibos/ExpedienteComboboxInput';
 import { getStoredExpedientes } from '../expedientes/mockExpedientesData';
+import { syncGlobalModalScrollLock } from '../../lib/modalScrollLock';
+
+const TITULO_PLACEHOLDERS: Record<TipoEventoAgenda, string> = {
+  audiencia: 'Ej: Audiencia Preliminar — Tribunal 2do',
+  actuacion: 'Ej: Consignar escrito o retirar oficios',
+  vencimiento: 'Ej: Último día para promover pruebas',
+  reunion: 'Ej: Reunión con cliente en el despacho',
+};
 
 interface ModuloAgendaAudienciasProps {
   currentUser: string;
@@ -207,6 +215,8 @@ export default function ModuloAgendaAudiencias({
   const [expedienteRelacionado, setExpedienteRelacionado] = useState('');
   const [descripcion, setDescripcion] = useState('');
   const [destinatariosMode, setDestinatariosMode] = useState<'todos' | 'seleccion'>('todos');
+  const [avisarAlEquipo, setAvisarAlEquipo] = useState(true);
+  const [showExtraCampos, setShowExtraCampos] = useState(false);
   const [selectedEmails, setSelectedEmails] = useState<string[]>([]);
   const [notificarEnKant, setNotificarEnKant] = useState(true);
   const [enviarCorreoIcs, setEnviarCorreoIcs] = useState(true);
@@ -255,6 +265,11 @@ export default function ModuloAgendaAudiencias({
     void loadAgendaData(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    syncGlobalModalScrollLock();
+    return () => { syncGlobalModalScrollLock(); };
+  }, [isModalOpen]);
 
   useEffect(() => {
     if (Array.isArray(expedientesProp) && expedientesProp.length > 0) {
@@ -380,6 +395,8 @@ export default function ModuloAgendaAudiencias({
     setLugar('');
     setExpedienteRelacionado('');
     setDescripcion('');
+    setShowExtraCampos(false);
+    setAvisarAlEquipo(true);
     setDestinatariosMode('todos');
     setSelectedEmails(teamDirectory.map(m => m.email));
     setNotificarEnKant(true);
@@ -398,14 +415,17 @@ export default function ModuloAgendaAudiencias({
     setLugar(ev.lugar || '');
     setExpedienteRelacionado(ev.expedienteRelacionado || '');
     setDescripcion(ev.descripcion || '');
+    setShowExtraCampos(Boolean(ev.horaFin || ev.descripcion));
+    const hasNotify = Boolean(ev.notificarEnKant || ev.enviarCorreoIcs);
+    setAvisarAlEquipo(hasNotify);
     setDestinatariosMode(ev.destinatariosMode || 'todos');
     setSelectedEmails(
       ev.destinatariosEmails?.length
         ? ev.destinatariosEmails.map(e => e.toLowerCase())
         : teamDirectory.map(m => m.email)
     );
-    setNotificarEnKant(ev.notificarEnKant ?? true);
-    setEnviarCorreoIcs(ev.enviarCorreoIcs ?? false);
+    setNotificarEnKant(hasNotify ? (ev.notificarEnKant ?? true) : false);
+    setEnviarCorreoIcs(hasNotify ? (ev.enviarCorreoIcs ?? false) : false);
     setFormError(null);
     setIsModalOpen(true);
   };
@@ -415,6 +435,14 @@ export default function ModuloAgendaAudiencias({
     setSelectedEmails(prev =>
       prev.includes(clean) ? prev.filter(e => e !== clean) : [...prev, clean]
     );
+  };
+
+  const activarAvisos = (mode: 'todos' | 'seleccion') => {
+    setAvisarAlEquipo(true);
+    setDestinatariosMode(mode);
+    if (!notificarEnKant && !enviarCorreoIcs) {
+      setNotificarEnKant(true);
+    }
   };
 
   const handleSaveEvento = async (e: React.FormEvent) => {
@@ -435,27 +463,34 @@ export default function ModuloAgendaAudiencias({
       return;
     }
 
-    const resolvedMembers =
-      destinatariosMode === 'todos'
+    const shouldNotifyKant = avisarAlEquipo && notificarEnKant;
+    const shouldSendEmail = avisarAlEquipo && enviarCorreoIcs;
+    const hasNotificationChannel = shouldNotifyKant || shouldSendEmail;
+
+    const resolvedMembers = !hasNotificationChannel
+      ? []
+      : destinatariosMode === 'todos'
         ? teamDirectory
         : teamDirectory.filter(m => selectedEmails.includes(m.email.toLowerCase()));
 
-    if (destinatariosMode === 'seleccion' && resolvedMembers.length === 0) {
-      setFormError('Selecciona al menos una persona del equipo o marca "Todos en KANT".');
+    if (hasNotificationChannel && destinatariosMode === 'seleccion' && resolvedMembers.length === 0) {
+      setFormError('Marca al menos una persona o elige "Todo el equipo".');
       return;
     }
 
     const destinatariosNombres = resolvedMembers.map(m => m.name);
-    const destinatariosEmails = Array.from(
-      new Set(
-        [
-          ...resolvedMembers.map(m => m.email),
-          ...(destinatariosMode === 'todos' && isValidEmail(currentUserEmail)
-            ? [String(currentUserEmail).trim().toLowerCase()]
-            : []),
-        ].filter(isValidEmail)
-      )
-    );
+    const destinatariosEmails = !hasNotificationChannel
+      ? []
+      : Array.from(
+          new Set(
+            [
+              ...resolvedMembers.map(m => m.email),
+              ...(destinatariosMode === 'todos' && isValidEmail(currentUserEmail)
+                ? [String(currentUserEmail).trim().toLowerCase()]
+                : []),
+            ].filter(isValidEmail)
+          )
+        );
 
     const computedEnd = horaFin.trim()
       ? computeEndTimeHHmm(horaInicio, horaFin.trim())
@@ -472,11 +507,11 @@ export default function ModuloAgendaAudiencias({
       lugar: lugar.trim() || undefined,
       expedienteRelacionado: expedienteRelacionado.trim() || undefined,
       descripcion: descripcion.trim() || undefined,
-      destinatariosMode,
+      destinatariosMode: avisarAlEquipo ? destinatariosMode : 'seleccion',
       destinatariosNombres,
       destinatariosEmails,
-      notificarEnKant,
-      enviarCorreoIcs,
+      notificarEnKant: shouldNotifyKant,
+      enviarCorreoIcs: shouldSendEmail,
       createdBy: editingEvento?.createdBy || currentUser || 'Equipo KANT',
       createdByEmail: editingEvento?.createdByEmail || currentUserEmail || undefined,
       createdAt: editingEvento?.createdAt || new Date().toISOString(),
@@ -490,7 +525,7 @@ export default function ModuloAgendaAudiencias({
       const googleUrl = buildGoogleCalendarTemplateUrl(saved);
 
       let kantNotifMsg = '';
-      if (notificarEnKant) {
+      if (shouldNotifyKant) {
         const resNotif = await supabaseNotifyAgendaEvento({
           evento: saved,
           googleCalendarUrl: googleUrl,
@@ -503,14 +538,14 @@ export default function ModuloAgendaAudiencias({
 
       let emailMsg = '';
       let emailWarn = '';
-      if (enviarCorreoIcs && destinatariosEmails.length > 0) {
+      if (shouldSendEmail && destinatariosEmails.length > 0) {
         const resMail = await enviarInvitacionAgendaPorCorreo({
           evento: saved,
           recipients: destinatariosEmails,
         });
         if (resMail.ok) {
           saved.correoEnviadoCount = resMail.sent.length;
-          emailMsg = `invitación de calendario (.ics) enviada a ${resMail.sent.length} correo(s)`;
+          emailMsg = `invitación enviada a ${resMail.sent.length} correo(s)`;
         } else {
           emailWarn = resMail.errorMessage || 'no se pudo enviar la invitación por correo';
         }
@@ -651,7 +686,7 @@ export default function ModuloAgendaAudiencias({
                 className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Descargar .ics</span>
+                <span>Descargar cita</span>
               </button>
             )}
             <button
@@ -1045,7 +1080,9 @@ export default function ModuloAgendaAudiencias({
                           <Users className="w-3.5 h-3.5" />
                           {ev.destinatariosMode === 'todos'
                             ? 'Para: Todos en KANT'
-                            : `Para: ${ev.destinatariosNombres.join(', ') || 'Seleccionados'}`}
+                            : ev.destinatariosNombres.length > 0
+                              ? `Para: ${ev.destinatariosNombres.join(', ')}`
+                              : 'Solo en agenda (sin avisos)'}
                         </span>
                         <span>• Agendado por: {ev.createdBy}</span>
                       </div>
@@ -1067,10 +1104,10 @@ export default function ModuloAgendaAudiencias({
                           type="button"
                           onClick={() => downloadEventoIcsFile(ev)}
                           className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                          title="Descargar archivo .ics compatible con Apple Calendar, Outlook y Google Calendar"
+                          title="Descargar cita para Apple Calendar, Outlook y Google Calendar"
                         >
                           <Download className="w-3.5 h-3.5" />
-                          <span>.ics</span>
+                          <span>Descargar cita</span>
                         </button>
                       </div>
 
@@ -1127,25 +1164,35 @@ export default function ModuloAgendaAudiencias({
 
       {/* Create / Edit Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl shadow-2xl overflow-hidden my-auto">
-            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+        >
+          <form
+            onSubmit={handleSaveEvento}
+            className="bg-white border border-slate-200 rounded-xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+          >
+            {/* Cabecera fija */}
+            <div className="px-4 sm:px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
-                <Calendar className="w-5 h-5 text-amber-300" />
-                <h3 className="text-base font-extrabold">
-                  {editingEvento ? 'Editar Evento de Agenda' : 'Nuevo Evento en Agenda'}
+                <Calendar className="w-5 h-5 text-amber-300 shrink-0" />
+                <h3 className="text-sm sm:text-base font-extrabold">
+                  {editingEvento ? 'Editar Evento' : 'Agendar Evento'}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
+                aria-label="Cerrar ventana"
                 className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEvento} className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+            {/* Cuerpo limpio con scroll solo si hace falta */}
+            <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
               {formError && (
                 <div className="p-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-xs font-semibold flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -1153,23 +1200,10 @@ export default function ModuloAgendaAudiencias({
                 </div>
               )}
 
+              {/* 1. Tipo */}
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Título del Evento *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={titulo}
-                  onChange={e => setTitulo(e.target.value)}
-                  placeholder="Ej: Audiencia Preliminar — Tribunal 2do de Primera Instancia"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                  Tipo de Evento *
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  ¿Qué tipo de evento es?
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {(['audiencia', 'actuacion', 'vencimiento', 'reunion'] as TipoEventoAgenda[]).map(
@@ -1181,13 +1215,13 @@ export default function ModuloAgendaAudiencias({
                           key={t}
                           type="button"
                           onClick={() => setTipo(t)}
-                          className={`px-3 py-2 rounded-lg border text-xs font-bold text-left transition-colors cursor-pointer ${
+                          className={`px-3 py-2 rounded-lg border text-xs font-bold text-center transition-colors cursor-pointer ${
                             active
                               ? 'border-slate-900 bg-slate-900 text-white'
                               : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
                           }`}
                         >
-                          {meta.label}
+                          {meta.shortLabel}
                         </button>
                       );
                     }
@@ -1195,9 +1229,25 @@ export default function ModuloAgendaAudiencias({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* 2. Título */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  ¿Qué actividad se realizará? *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={titulo}
+                  onChange={e => setTitulo(e.target.value)}
+                  placeholder={TITULO_PLACEHOLDERS[tipo]}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                />
+              </div>
+
+              {/* 3. Fecha y Hora */}
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
                     Fecha *
                   </label>
                   <input
@@ -1209,8 +1259,8 @@ export default function ModuloAgendaAudiencias({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                    Hora Inicio *
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Hora *
                   </label>
                   <input
                     type="time"
@@ -1220,199 +1270,236 @@ export default function ModuloAgendaAudiencias({
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                    Hora Fin (Opcional)
-                  </label>
-                  <input
-                    type="time"
-                    value={horaFin}
-                    onChange={e => setHoraFin(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
-                  />
-                </div>
               </div>
 
+              {/* 4. Lugar y Expediente perfectamente alineados */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                    Lugar / Tribunal / Sala
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Lugar / Tribunal (opcional)
                   </label>
                   <input
                     type="text"
                     value={lugar}
                     onChange={e => setLugar(e.target.value)}
-                    placeholder="Ej: Palacio de Justicia Valencia / Ofic. 86D"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                    placeholder="Ej: Palacio de Justicia / Despacho"
+                    className="w-full h-[38px] px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
                   />
                 </div>
                 <div>
                   <ExpedienteComboboxInput
-                    label="Expediente Relacionado (Opcional)"
+                    label="Expediente (opcional)"
+                    hideHint
+                    labelClassName="block text-xs font-bold text-slate-700 truncate"
+                    inputClassName="w-full h-[38px] pl-9 pr-14 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 outline-none focus:border-slate-900"
                     value={expedienteRelacionado}
                     expedientesList={expedientesList}
                     onChange={val => setExpedienteRelacionado(val)}
-                    placeholder="Escribe asunto o selecciona expediente..."
+                    placeholder="Buscar o escribir caso..."
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Observaciones / Indicaciones
-                </label>
-                <textarea
-                  rows={3}
-                  value={descripcion}
-                  onChange={e => setDescripcion(e.target.value)}
-                  placeholder="Documentos por consignar, recaudos, enlace de videollamada o comentarios para el equipo..."
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
-                />
-              </div>
-
-              {/* Notificación y Destinatarios */}
-              <div className="border border-slate-200 rounded-xl p-4 bg-slate-50 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 inline-flex items-center gap-1.5">
-                    <Users className="w-4 h-4 text-slate-600" />
-                    A quién notificar y enviar invitación
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setDestinatariosMode('todos')}
-                      className={`px-3 py-1 rounded-md text-xs font-bold border cursor-pointer ${
-                        destinatariosMode === 'todos'
-                          ? 'bg-slate-900 border-slate-900 text-white'
-                          : 'bg-white border-slate-300 text-slate-700'
-                      }`}
-                    >
-                      Todos en KANT ({teamDirectory.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDestinatariosMode('seleccion')}
-                      className={`px-3 py-1 rounded-md text-xs font-bold border cursor-pointer ${
-                        destinatariosMode === 'seleccion'
-                          ? 'bg-slate-900 border-slate-900 text-white'
-                          : 'bg-white border-slate-300 text-slate-700'
-                      }`}
-                    >
-                      Seleccionar personas
-                    </button>
-                  </div>
-                </div>
-
-                {destinatariosMode === 'seleccion' && (
-                  <div className="space-y-2 pt-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-600 font-medium">
-                        {selectedEmails.length} seleccionado(s)
-                      </span>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedEmails(teamDirectory.map(m => m.email))}
-                          className="text-blue-700 font-bold hover:underline cursor-pointer"
-                        >
-                          Todos
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedEmails([])}
-                          className="text-slate-600 font-bold hover:underline cursor-pointer"
-                        >
-                          Ninguno
-                        </button>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-1">
-                      {teamDirectory.map(member => {
-                        const checked = selectedEmails.includes(member.email.toLowerCase());
-                        return (
-                          <label
-                            key={member.email}
-                            className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer ${
-                              checked
-                                ? 'bg-white border-slate-900 text-slate-900 font-semibold'
-                                : 'bg-white/70 border-slate-200 text-slate-600'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleRecipientEmail(member.email)}
-                              className="rounded border-slate-300 text-slate-900"
-                            />
-                            <span className="truncate flex-1">{member.name}</span>
-                            <span className="text-[10px] text-slate-400 shrink-0">
-                              {member.roleLabel}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-200">
-                  <label className="flex items-start gap-2 text-xs text-slate-800 font-semibold cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={notificarEnKant}
-                      onChange={e => setNotificarEnKant(e.target.checked)}
-                      className="mt-0.5 rounded border-slate-300 text-slate-900"
-                    />
-                    <span className="inline-flex items-center gap-1.5">
-                      <Bell className="w-3.5 h-3.5 text-sky-700 shrink-0" />
-                      Notificar dentro de KANT (Buzón del equipo)
-                    </span>
-                  </label>
-
-                  <label className="flex items-start gap-2 text-xs text-slate-800 font-semibold cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={enviarCorreoIcs}
-                      onChange={e => setEnviarCorreoIcs(e.target.checked)}
-                      className="mt-0.5 rounded border-slate-300 text-slate-900"
-                    />
-                    <span className="inline-flex items-center gap-1.5">
-                      <Mail className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                      Enviar invitación por correo (.ics Google Calendar)
-                    </span>
-                  </label>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200">
+              {/* Extras opcionales ocultos por defecto para no recargar el formulario */}
+              {!showExtraCampos ? (
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  disabled={saving}
-                  className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer"
+                  onClick={() => setShowExtraCampos(true)}
+                  className="text-xs font-semibold text-blue-700 hover:text-blue-900 hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
-                  Cancelar
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Agregar nota o hora de finalización (opcional)</span>
                 </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
-                >
-                  {saving ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin text-amber-300" />
-                      <span>Guardando y enviando...</span>
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 className="w-4 h-4 text-amber-300" />
-                      <span>{editingEvento ? 'Guardar Cambios' : 'Guardar y Notificar'}</span>
-                    </>
-                  )}
-                </button>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Hora fin (opcional)
+                    </label>
+                    <input
+                      type="time"
+                      value={horaFin}
+                      onChange={e => setHoraFin(e.target.value)}
+                      className="w-full h-[38px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Nota breve (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      value={descripcion}
+                      onChange={e => setDescripcion(e.target.value)}
+                      placeholder="Recaudos, enlace o comentario corto..."
+                      className="w-full h-[38px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* 5. Avisos simplificados y sin tecnicismos */}
+              <div className="border border-slate-200 rounded-lg p-3 bg-slate-50 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-800 inline-flex items-center gap-1.5">
+                    <Users className="w-4 h-4 text-slate-600" />
+                    ¿A quién avisar?
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => activarAvisos('todos')}
+                      className={`px-2.5 py-1 rounded-md text-xs font-bold border cursor-pointer ${
+                        avisarAlEquipo && destinatariosMode === 'todos'
+                          ? 'bg-slate-900 border-slate-900 text-white'
+                          : 'bg-white border-slate-300 text-slate-700'
+                      }`}
+                    >
+                      Todo el equipo ({teamDirectory.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => activarAvisos('seleccion')}
+                      className={`px-2.5 py-1 rounded-md text-xs font-bold border cursor-pointer ${
+                        avisarAlEquipo && destinatariosMode === 'seleccion'
+                          ? 'bg-slate-900 border-slate-900 text-white'
+                          : 'bg-white border-slate-300 text-slate-700'
+                      }`}
+                    >
+                      Elegir personas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAvisarAlEquipo(false)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-bold border cursor-pointer ${
+                        !avisarAlEquipo
+                          ? 'bg-slate-900 border-slate-900 text-white'
+                          : 'bg-white border-slate-300 text-slate-700'
+                      }`}
+                    >
+                      No avisar
+                    </button>
+                  </div>
+                </div>
+
+                {!avisarAlEquipo ? (
+                  <p className="text-xs text-slate-600">
+                    Solo se guardará en el calendario sin enviar notificaciones ni correos.
+                  </p>
+                ) : (
+                  <>
+                    {destinatariosMode === 'seleccion' && (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-600 font-medium">
+                            {selectedEmails.length} seleccionado(s)
+                          </span>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedEmails(teamDirectory.map(m => m.email))}
+                              className="text-blue-700 font-bold hover:underline cursor-pointer"
+                            >
+                              Todos
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedEmails([])}
+                              className="text-slate-600 font-bold hover:underline cursor-pointer"
+                            >
+                              Ninguno
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-32 overflow-y-auto pr-1">
+                          {teamDirectory.map(member => {
+                            const checked = selectedEmails.includes(member.email.toLowerCase());
+                            return (
+                              <label
+                                key={member.email}
+                                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer ${
+                                  checked
+                                    ? 'bg-white border-slate-900 text-slate-900 font-semibold'
+                                    : 'bg-white/70 border-slate-200 text-slate-600'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleRecipientEmail(member.email)}
+                                  className="rounded border-slate-300 text-slate-900"
+                                />
+                                <span className="truncate flex-1">{member.name}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2 border-t border-slate-200">
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-800 font-semibold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={notificarEnKant}
+                          onChange={e => setNotificarEnKant(e.target.checked)}
+                          className="rounded border-slate-300 text-slate-900"
+                        />
+                        <Bell className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                        <span>Aviso en KANT</span>
+                      </label>
+
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-800 font-semibold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={enviarCorreoIcs}
+                          onChange={e => setEnviarCorreoIcs(e.target.checked)}
+                          className="rounded border-slate-300 text-slate-900"
+                        />
+                        <Mail className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span>Invitación por correo (Google Calendar)</span>
+                      </label>
+                    </div>
+                  </>
+                )}
               </div>
-            </form>
-          </div>
+            </div>
+
+            {/* Pie fijo: siempre visible en pantalla */}
+            <div className="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                disabled={saving}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-sm font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {saving ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin text-amber-300" />
+                    <span>Guardando...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 text-amber-300" />
+                    <span>
+                      {editingEvento
+                        ? 'Guardar Cambios'
+                        : avisarAlEquipo && (notificarEnKant || enviarCorreoIcs)
+                          ? 'Guardar y Avisar'
+                          : 'Guardar en Agenda'}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
