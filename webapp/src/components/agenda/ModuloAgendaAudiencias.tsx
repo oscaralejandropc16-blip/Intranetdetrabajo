@@ -34,15 +34,19 @@ import {
   downloadEventoIcsFile,
 } from '../../lib/googleCalendar';
 import {
-  KNOWN_USERS_DIR,
+  DEFAULT_SYSTEM_USERS,
   supabaseDeleteEventoAgenda,
+  supabaseGetDeletedUsers,
   supabaseGetEventosAgenda,
+  supabaseGetExcolaboradoresNomina,
   supabaseGetExpedientes,
   supabaseGetSystemUsers,
   supabaseNotifyAgendaEvento,
   supabaseSaveEventoAgenda,
+  type DeletedSystemUser,
   type SystemUser,
 } from '../../lib/supabaseAdapter';
+import type { PlantillaEmpleadoNomina } from '../../types/nomina';
 import { enviarInvitacionAgendaPorCorreo } from '../../lib/emailClient';
 import ExpedienteComboboxInput from '../recibos/ExpedienteComboboxInput';
 import { getStoredExpedientes } from '../expedientes/mockExpedientesData';
@@ -65,6 +69,7 @@ interface ModuloAgendaAudienciasProps {
 interface TeamMemberOption {
   name: string;
   email: string;
+  role: 'jefatura' | 'empleado' | 'sistemas';
   roleLabel: string;
 }
 
@@ -134,38 +139,70 @@ function formatFechaDisplay(ymd: string): string {
   return `${String(p.day).padStart(2, '0')}/${String(p.month).padStart(2, '0')}/${p.year}`;
 }
 
-function buildTeamDirectory(systemUsers: SystemUser[]): TeamMemberOption[] {
-  const byEmail = new Map<string, TeamMemberOption>();
-  const byName = new Map<string, TeamMemberOption>();
+function isRetiredOrDeletedPerson(
+  user: Partial<SystemUser>,
+  deletedUsers: DeletedSystemUser[],
+  retiredWorkers: PlantillaEmpleadoNomina[]
+): boolean {
+  const uname = normalizeText(user.username);
+  const uemail = String(user.email || '').trim().toLowerCase();
+  const ufull = normalizeText(user.fullName || user.username);
 
-  const register = (name: string, email: string, roleLabel: string) => {
-    const cleanName = String(name || '').trim();
-    const cleanEmail = String(email || '').trim().toLowerCase();
-    if (!cleanName || !isValidEmail(cleanEmail)) return;
-    const normName = normalizeText(cleanName);
-    if (byEmail.has(cleanEmail) || byName.has(normName)) return;
-    const item: TeamMemberOption = { name: cleanName, email: cleanEmail, roleLabel };
-    byEmail.set(cleanEmail, item);
-    byName.set(normName, item);
-  };
-
-  for (const u of systemUsers || []) {
-    if (u.active === false) continue;
-    register(
-      u.fullName || u.username,
-      u.email,
-      u.role === 'jefatura' ? 'Jefatura' : u.department || 'Equipo'
-    );
+  if (!uname || uname === 'contador' || uemail === 'info@romanydelgado.com' || uemail === 'contador@romanydelgado.com') {
+    return true;
+  }
+  if (uname === 'carmen' || ufull.includes('carmen luisa') || uemail.includes('abgcarmendelgado')) {
+    return true;
   }
 
-  for (const entry of Object.values(KNOWN_USERS_DIR)) {
-    if (!entry?.displayName || !entry?.email) continue;
-    if (entry.email.toLowerCase() === 'info@romanydelgado.com') continue;
-    register(
-      entry.displayName,
-      entry.email,
-      entry.role === 'jefatura' ? 'Jefatura' : entry.department || 'Equipo'
-    );
+  for (const d of deletedUsers || []) {
+    const dUser = normalizeText(d.username);
+    const dMail = String(d.email || '').trim().toLowerCase();
+    const dFull = normalizeText(d.fullName);
+    if ((dUser && dUser === uname) || (dMail && uemail && dMail === uemail) || (dFull && ufull && dFull === ufull)) {
+      return true;
+    }
+  }
+
+  for (const r of retiredWorkers || []) {
+    const rMail = String(r.email || '').trim().toLowerCase();
+    const rFull = normalizeText(r.nombre);
+    const sameFull =
+      Boolean(rFull && ufull) &&
+      (rFull === ufull || (rFull.length >= 8 && ufull.length >= 8 && (rFull.includes(ufull) || ufull.includes(rFull))));
+    if ((rMail && uemail && rMail === uemail) || sameFull) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function buildTeamDirectory(
+  systemUsers: SystemUser[],
+  deletedUsers: DeletedSystemUser[] = [],
+  retiredWorkers: PlantillaEmpleadoNomina[] = []
+): TeamMemberOption[] {
+  const byEmail = new Map<string, TeamMemberOption>();
+  const byName = new Map<string, TeamMemberOption>();
+  const source = Array.isArray(systemUsers) && systemUsers.length > 0 ? systemUsers : DEFAULT_SYSTEM_USERS;
+
+  for (const u of source) {
+    if (u.active === false) continue;
+    if (isRetiredOrDeletedPerson(u, deletedUsers, retiredWorkers)) continue;
+    const cleanName = String(u.fullName || u.username || '').trim();
+    const cleanEmail = String(u.email || '').trim().toLowerCase();
+    if (!cleanName || !isValidEmail(cleanEmail)) continue;
+    const normName = normalizeText(cleanName);
+    if (byEmail.has(cleanEmail) || byName.has(normName)) continue;
+    const item: TeamMemberOption = {
+      name: cleanName,
+      email: cleanEmail,
+      role: u.role || 'empleado',
+      roleLabel: u.role === 'jefatura' ? 'Jefatura' : u.department || 'Equipo',
+    };
+    byEmail.set(cleanEmail, item);
+    byName.set(normName, item);
   }
 
   return Array.from(byEmail.values()).sort((a, b) => a.name.localeCompare(b.name, 'es'));
@@ -192,7 +229,11 @@ export default function ModuloAgendaAudiencias({
       : getStoredExpedientes()
   );
   const [teamDirectory, setTeamDirectory] = useState<TeamMemberOption[]>(() =>
-    buildTeamDirectory([])
+    buildTeamDirectory([], [], [])
+  );
+  const jefaturaMembers = useMemo(
+    () => teamDirectory.filter(m => m.role === 'jefatura'),
+    [teamDirectory]
   );
 
   // Calendar month navigation & filters
@@ -236,9 +277,11 @@ export default function ModuloAgendaAudiencias({
   const loadAgendaData = async (forceRefresh = false) => {
     setLoading(true);
     try {
-      const [eventsRes, usersRes, expRes] = await Promise.allSettled([
+      const [eventsRes, usersRes, deletedRes, retiredRes, expRes] = await Promise.allSettled([
         supabaseGetEventosAgenda(forceRefresh),
         supabaseGetSystemUsers(false),
+        supabaseGetDeletedUsers(),
+        supabaseGetExcolaboradoresNomina(),
         Array.isArray(expedientesProp) && expedientesProp.length > 0
           ? Promise.resolve({ expedientes: expedientesProp })
           : supabaseGetExpedientes(),
@@ -247,9 +290,11 @@ export default function ModuloAgendaAudiencias({
       if (eventsRes.status === 'fulfilled') {
         setEventos(sortEventosAgendaAsc(eventsRes.value || []));
       }
-      if (usersRes.status === 'fulfilled') {
-        setTeamDirectory(buildTeamDirectory(usersRes.value || []));
-      }
+      const sysUsers = usersRes.status === 'fulfilled' ? usersRes.value || [] : [];
+      const deletedUsers = deletedRes.status === 'fulfilled' ? deletedRes.value || [] : [];
+      const retiredWorkers = retiredRes.status === 'fulfilled' ? retiredRes.value || [] : [];
+      setTeamDirectory(buildTeamDirectory(sysUsers, deletedUsers, retiredWorkers));
+
       if (expRes.status === 'fulfilled') {
         const list = (expRes.value as any)?.expedientes || (expRes.value as any)?.data;
         if (Array.isArray(list) && list.length > 0) {
@@ -396,11 +441,20 @@ export default function ModuloAgendaAudiencias({
     setExpedienteRelacionado('');
     setDescripcion('');
     setShowExtraCampos(false);
-    setAvisarAlEquipo(true);
-    setDestinatariosMode('todos');
-    setSelectedEmails(teamDirectory.map(m => m.email));
-    setNotificarEnKant(true);
-    setEnviarCorreoIcs(true);
+    if (isJefatura) {
+      setAvisarAlEquipo(true);
+      setDestinatariosMode('todos');
+      setSelectedEmails([]);
+      setNotificarEnKant(true);
+      setEnviarCorreoIcs(true);
+    } else {
+      // Empleados: por defecto solo agendar sin avisar a terceros; solo pueden avisar a Jefatura
+      setAvisarAlEquipo(false);
+      setDestinatariosMode('seleccion');
+      setSelectedEmails(jefaturaMembers.map(m => m.email));
+      setNotificarEnKant(true);
+      setEnviarCorreoIcs(false);
+    }
     setFormError(null);
     setIsModalOpen(true);
   };
@@ -417,13 +471,24 @@ export default function ModuloAgendaAudiencias({
     setDescripcion(ev.descripcion || '');
     setShowExtraCampos(Boolean(ev.horaFin || ev.descripcion));
     const hasNotify = Boolean(ev.notificarEnKant || ev.enviarCorreoIcs);
-    setAvisarAlEquipo(hasNotify);
-    setDestinatariosMode(ev.destinatariosMode || 'todos');
-    setSelectedEmails(
-      ev.destinatariosEmails?.length
-        ? ev.destinatariosEmails.map(e => e.toLowerCase())
-        : teamDirectory.map(m => m.email)
+    const activeEmailsSet = new Set(
+      (isJefatura ? teamDirectory : jefaturaMembers).map(m => m.email.toLowerCase())
     );
+    const filteredSavedEmails = (ev.destinatariosEmails || [])
+      .map(e => e.toLowerCase())
+      .filter(e => activeEmailsSet.has(e));
+
+    if (isJefatura) {
+      setAvisarAlEquipo(hasNotify);
+      setDestinatariosMode(ev.destinatariosMode || 'todos');
+      setSelectedEmails(filteredSavedEmails);
+    } else {
+      setAvisarAlEquipo(hasNotify && filteredSavedEmails.length > 0);
+      setDestinatariosMode('seleccion');
+      setSelectedEmails(
+        filteredSavedEmails.length > 0 ? filteredSavedEmails : jefaturaMembers.map(m => m.email)
+      );
+    }
     setNotificarEnKant(hasNotify ? (ev.notificarEnKant ?? true) : false);
     setEnviarCorreoIcs(hasNotify ? (ev.enviarCorreoIcs ?? false) : false);
     setFormError(null);
@@ -438,8 +503,12 @@ export default function ModuloAgendaAudiencias({
   };
 
   const activarAvisos = (mode: 'todos' | 'seleccion') => {
+    const nextMode = isJefatura ? mode : 'seleccion';
     setAvisarAlEquipo(true);
-    setDestinatariosMode(mode);
+    setDestinatariosMode(nextMode);
+    if (!isJefatura && selectedEmails.length === 0) {
+      setSelectedEmails(jefaturaMembers.map(m => m.email));
+    }
     if (!notificarEnKant && !enviarCorreoIcs) {
       setNotificarEnKant(true);
     }
@@ -466,15 +535,21 @@ export default function ModuloAgendaAudiencias({
     const shouldNotifyKant = avisarAlEquipo && notificarEnKant;
     const shouldSendEmail = avisarAlEquipo && enviarCorreoIcs;
     const hasNotificationChannel = shouldNotifyKant || shouldSendEmail;
+    const effectiveMode: 'todos' | 'seleccion' = isJefatura ? destinatariosMode : 'seleccion';
+    const allowedDirectory = isJefatura ? teamDirectory : jefaturaMembers;
 
     const resolvedMembers = !hasNotificationChannel
       ? []
-      : destinatariosMode === 'todos'
-        ? teamDirectory
-        : teamDirectory.filter(m => selectedEmails.includes(m.email.toLowerCase()));
+      : effectiveMode === 'todos'
+        ? allowedDirectory
+        : allowedDirectory.filter(m => selectedEmails.includes(m.email.toLowerCase()));
 
-    if (hasNotificationChannel && destinatariosMode === 'seleccion' && resolvedMembers.length === 0) {
-      setFormError('Marca al menos una persona o elige "Todo el equipo".');
+    if (hasNotificationChannel && effectiveMode === 'seleccion' && resolvedMembers.length === 0) {
+      setFormError(
+        isJefatura
+          ? 'Marca al menos una persona o elige "Todo el equipo".'
+          : 'Marca al menos un miembro de Jefatura o elige "No avisar".'
+      );
       return;
     }
 
@@ -485,7 +560,7 @@ export default function ModuloAgendaAudiencias({
           new Set(
             [
               ...resolvedMembers.map(m => m.email),
-              ...(destinatariosMode === 'todos' && isValidEmail(currentUserEmail)
+              ...(isJefatura && effectiveMode === 'todos' && isValidEmail(currentUserEmail)
                 ? [String(currentUserEmail).trim().toLowerCase()]
                 : []),
             ].filter(isValidEmail)
@@ -507,7 +582,7 @@ export default function ModuloAgendaAudiencias({
       lugar: lugar.trim() || undefined,
       expedienteRelacionado: expedienteRelacionado.trim() || undefined,
       descripcion: descripcion.trim() || undefined,
-      destinatariosMode: avisarAlEquipo ? destinatariosMode : 'seleccion',
+      destinatariosMode: hasNotificationChannel ? effectiveMode : 'seleccion',
       destinatariosNombres,
       destinatariosEmails,
       notificarEnKant: shouldNotifyKant,
@@ -1338,7 +1413,7 @@ export default function ModuloAgendaAudiencias({
                 </div>
               )}
 
-              {/* 5. Avisos simplificados y sin tecnicismos */}
+              {/* 5. Avisos simplificados: Jefatura puede avisar a equipo activo o personas; Empleados solo a Jefatura */}
               <div className="border border-slate-200 rounded-lg p-3 bg-slate-50 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-800 inline-flex items-center gap-1.5">
@@ -1346,39 +1421,68 @@ export default function ModuloAgendaAudiencias({
                     ¿A quién avisar?
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => activarAvisos('todos')}
-                      className={`px-2.5 py-1 rounded-md text-xs font-bold border cursor-pointer ${
-                        avisarAlEquipo && destinatariosMode === 'todos'
-                          ? 'bg-slate-900 border-slate-900 text-white'
-                          : 'bg-white border-slate-300 text-slate-700'
-                      }`}
-                    >
-                      Todo el equipo ({teamDirectory.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => activarAvisos('seleccion')}
-                      className={`px-2.5 py-1 rounded-md text-xs font-bold border cursor-pointer ${
-                        avisarAlEquipo && destinatariosMode === 'seleccion'
-                          ? 'bg-slate-900 border-slate-900 text-white'
-                          : 'bg-white border-slate-300 text-slate-700'
-                      }`}
-                    >
-                      Elegir personas
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAvisarAlEquipo(false)}
-                      className={`px-2.5 py-1 rounded-md text-xs font-bold border cursor-pointer ${
-                        !avisarAlEquipo
-                          ? 'bg-slate-900 border-slate-900 text-white'
-                          : 'bg-white border-slate-300 text-slate-700'
-                      }`}
-                    >
-                      No avisar
-                    </button>
+                    {isJefatura ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => activarAvisos('todos')}
+                          className={`px-2.5 py-1 rounded-md text-xs font-bold border cursor-pointer ${
+                            avisarAlEquipo && destinatariosMode === 'todos'
+                              ? 'bg-slate-900 border-slate-900 text-white'
+                              : 'bg-white border-slate-300 text-slate-700'
+                          }`}
+                        >
+                          Todo el equipo ({teamDirectory.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => activarAvisos('seleccion')}
+                          className={`px-2.5 py-1 rounded-md text-xs font-bold border cursor-pointer ${
+                            avisarAlEquipo && destinatariosMode === 'seleccion'
+                              ? 'bg-slate-900 border-slate-900 text-white'
+                              : 'bg-white border-slate-300 text-slate-700'
+                          }`}
+                        >
+                          Elegir personas
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAvisarAlEquipo(false)}
+                          className={`px-2.5 py-1 rounded-md text-xs font-bold border cursor-pointer ${
+                            !avisarAlEquipo
+                              ? 'bg-slate-900 border-slate-900 text-white'
+                              : 'bg-white border-slate-300 text-slate-700'
+                          }`}
+                        >
+                          No avisar
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setAvisarAlEquipo(false)}
+                          className={`px-2.5 py-1 rounded-md text-xs font-bold border cursor-pointer ${
+                            !avisarAlEquipo
+                              ? 'bg-slate-900 border-slate-900 text-white'
+                              : 'bg-white border-slate-300 text-slate-700'
+                          }`}
+                        >
+                          No avisar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => activarAvisos('seleccion')}
+                          className={`px-2.5 py-1 rounded-md text-xs font-bold border cursor-pointer ${
+                            avisarAlEquipo
+                              ? 'bg-slate-900 border-slate-900 text-white'
+                              : 'bg-white border-slate-300 text-slate-700'
+                          }`}
+                        >
+                          Avisar a Jefatura
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -1388,31 +1492,33 @@ export default function ModuloAgendaAudiencias({
                   </p>
                 ) : (
                   <>
-                    {destinatariosMode === 'seleccion' && (
+                    {(destinatariosMode === 'seleccion' || !isJefatura) && (
                       <div className="space-y-1.5 pt-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-slate-600 font-medium">
-                            {selectedEmails.length} seleccionado(s)
-                          </span>
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedEmails(teamDirectory.map(m => m.email))}
-                              className="text-blue-700 font-bold hover:underline cursor-pointer"
-                            >
-                              Todos
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedEmails([])}
-                              className="text-slate-600 font-bold hover:underline cursor-pointer"
-                            >
-                              Ninguno
-                            </button>
+                        {isJefatura && (
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="text-slate-600 font-medium">
+                              {selectedEmails.length} seleccionado(s)
+                            </span>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedEmails(teamDirectory.map(m => m.email))}
+                                className="text-blue-700 font-bold hover:underline cursor-pointer"
+                              >
+                                Todos
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedEmails([])}
+                                className="text-slate-600 font-bold hover:underline cursor-pointer"
+                              >
+                                Ninguno
+                              </button>
+                            </div>
                           </div>
-                        </div>
+                        )}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-32 overflow-y-auto pr-1">
-                          {teamDirectory.map(member => {
+                          {(isJefatura ? teamDirectory : jefaturaMembers).map(member => {
                             const checked = selectedEmails.includes(member.email.toLowerCase());
                             return (
                               <label

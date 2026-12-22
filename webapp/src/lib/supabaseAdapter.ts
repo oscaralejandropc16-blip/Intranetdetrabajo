@@ -5986,6 +5986,7 @@ export async function supabaseNotifyAgendaEvento(params: {
   isUpdate?: boolean;
 }): Promise<{ inserted: number }> {
   const { evento, googleCalendarUrl, isUpdate } = params;
+  if (evento.notificarEnKant === false) return { inserted: 0 };
   const nowIso = new Date().toISOString();
   const stamp = Date.now();
   const dateDisplay = new Intl.DateTimeFormat('es-VE', {
@@ -6011,17 +6012,20 @@ export async function supabaseNotifyAgendaEvento(params: {
     `Programado por: ${evento.createdBy || 'Equipo KANT'}`,
   ].filter(Boolean);
 
-  const targets: Array<{ targetUser: string; targetEmail: string }> =
-    evento.destinatariosMode === 'seleccion' &&
-      (evento.destinatariosNombres.length > 0 || evento.destinatariosEmails.length > 0)
-      ? Array.from(
-        { length: Math.max(evento.destinatariosNombres.length, evento.destinatariosEmails.length) },
-        (_, idx) => ({
-          targetUser: evento.destinatariosNombres[idx] || '',
-          targetEmail: evento.destinatariosEmails[idx] || '',
-        })
-      ).filter(t => t.targetUser || t.targetEmail)
-      : [{ targetUser: '', targetEmail: '' }];
+  let targets: Array<{ targetUser: string; targetEmail: string }> = [];
+  if (evento.destinatariosMode === 'todos') {
+    targets = [{ targetUser: '', targetEmail: '' }];
+  } else {
+    targets = Array.from(
+      { length: Math.max(evento.destinatariosNombres.length, evento.destinatariosEmails.length) },
+      (_, idx) => ({
+        targetUser: evento.destinatariosNombres[idx] || '',
+        targetEmail: evento.destinatariosEmails[idx] || '',
+      })
+    ).filter(t => t.targetUser || t.targetEmail);
+  }
+
+  if (targets.length === 0) return { inserted: 0 };
 
   const rowsToInsert = targets.map((t, idx) => {
     const notifId = `agenda_${evento.id}_${stamp}_${idx}`;
