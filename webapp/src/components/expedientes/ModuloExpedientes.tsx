@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, Plus, FileText, Calendar, AlertCircle, Eye, FolderSearch, ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Scale, Download, X, Trash2, AlertTriangle, CheckCircle2, GitMerge, Loader2 } from 'lucide-react';
+import { Search, Plus, FileText, AlertCircle, Eye, FolderSearch, ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Scale, Download, X, Trash2, AlertTriangle, CheckCircle2, GitMerge, Loader2 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import type { ExpedienteJudicial, AudienciaSemanal, AsuntoNuevo, SeguimientoPendiente } from '../../types/expedientes';
+import type { ExpedienteJudicial } from '../../types/expedientes';
 import {
   areTribunalesEquivalentOrCompatible,
   autoConsolidateExactDuplicates,
@@ -11,19 +11,10 @@ import {
   mergeExpedientesGroup,
   normalizeExpKey
 } from '../../lib/expedientesDedupe';
-import {
-  getStoredExpedientes,
-  getStoredAudiencias,
-  saveStoredAudiencias,
-  getStoredAsuntosNuevos,
-  saveStoredAsuntosNuevos,
-  getStoredSeguimientos,
-  saveStoredSeguimientos
-} from './mockExpedientesData';
+import { getStoredExpedientes } from './mockExpedientesData';
 import api, { submitToServer } from '../../lib/api';
 import { syncGlobalModalScrollLock } from '../../lib/modalScrollLock';
 import DetalleExpedienteModal from './DetalleExpedienteModal';
-import PlanificacionSemanal from './PlanificacionSemanal';
 import BadgeLapsoProcesal from './BadgeLapsoProcesal';
 import { calcularComputoProcesal } from '../../lib/lapsosProcesales';
 import { checkIsJefatura } from '../../App';
@@ -58,17 +49,17 @@ function sanitizeAccidental044CacheOnce() {
         touched = true;
         const acts = Array.isArray(item.actuaciones)
           ? item.actuaciones.filter((a: any) => {
-              if (!a) return false;
-              if (accidentalIds.has(a.id)) return false;
-              if (
-                a.fecha === '2026-11-25' &&
-                String(a.id || '').startsWith('act-despacho-') &&
-                String(a.registradoPor || '').toLowerCase().includes('scar')
-              ) {
-                return false;
-              }
-              return true;
-            })
+            if (!a) return false;
+            if (accidentalIds.has(a.id)) return false;
+            if (
+              a.fecha === '2026-11-25' &&
+              String(a.id || '').startsWith('act-despacho-') &&
+              String(a.registradoPor || '').toLowerCase().includes('scar')
+            ) {
+              return false;
+            }
+            return true;
+          })
           : item.actuaciones;
 
         const next: any = { ...item, actuaciones: acts };
@@ -132,9 +123,6 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
     });
     return initial;
   });
-  const [audiencias, setAudiencias] = useState<AudienciaSemanal[]>(() => getStoredAudiencias());
-  const [asuntosNuevos, setAsuntosNuevos] = useState<AsuntoNuevo[]>(() => getStoredAsuntosNuevos());
-  const [seguimientos, setSeguimientos] = useState<SeguimientoPendiente[]>(() => getStoredSeguimientos());
   const [isLoading, setIsLoading] = useState<boolean>(() => {
     try {
       const cached = localStorage.getItem('rd_cached_expedientes');
@@ -144,7 +132,6 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
     }
   });
 
-  const [activeTab, setActiveTab] = useState<'expedientes' | 'planificacion'>('expedientes');
   const [searchTerm, setSearchTerm] = useState('');
   const [juzgadoFilter, setJuzgadoFilter] = useState('Todos');
   const [estatusFilter, setEstatusFilter] = useState('Todos');
@@ -155,6 +142,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
   const [itemsPerPage, setItemsPerPage] = useState(10);
 
   const [selectedExpediente, setSelectedExpediente] = useState<ExpedienteJudicial | null>(null);
+  const [modalInitialTab, setModalInitialTab] = useState<'actuaciones' | 'lapsos'>('actuaciones');
   const [showNuevoExpedienteModal, setShowNuevoExpedienteModal] = useState(false);
 
   // Estados para detección, fusión y eliminación de duplicados (exclusivo para Jefatura)
@@ -281,20 +269,6 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
     window.addEventListener('rd_expedientes_updated', handleRemoteUpdate);
     return () => window.removeEventListener('rd_expedientes_updated', handleRemoteUpdate);
   }, []);
-
-  // Persistir audiencias y seguimientos locales (fase futura para conectarlos al servidor)
-
-  useEffect(() => {
-    saveStoredAudiencias(audiencias);
-  }, [audiencias]);
-
-  useEffect(() => {
-    saveStoredAsuntosNuevos(asuntosNuevos);
-  }, [asuntosNuevos]);
-
-  useEffect(() => {
-    saveStoredSeguimientos(seguimientos);
-  }, [seguimientos]);
 
   // Manejar actualización de expediente desde el modal
   const handleUpdateExpediente = async (updated: ExpedienteJudicial) => {
@@ -753,28 +727,27 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                 Gestión de Expedientes Judiciales
               </h2>
               <p className="text-[11px] sm:text-xs text-slate-500 leading-snug">
-                Control de causas, historial de actuaciones y agenda de audiencias
+                Control de causas, historial de actuaciones y lapsos procesales
               </p>
             </div>
           </div>
 
-          {/* Navegación por pestañas de alto nivel */}
-          <div className={`grid ${isJefe ? 'grid-cols-2' : 'grid-cols-2'} sm:flex sm:flex-wrap items-center bg-blue-100/90 p-1 rounded-xl border border-blue-200 w-full lg:w-auto flex-shrink-0 gap-1`}>
+          {/* Navegación por pestañas */}
+          <div className="flex flex-wrap items-center bg-blue-100/90 p-1 rounded-xl border border-blue-200 w-full lg:w-auto flex-shrink-0 gap-1">
             <button
               onClick={() => {
-                setActiveTab('expedientes');
                 setShowDuplicatesOnly(false);
               }}
-              className={`min-w-0 sm:flex-none px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'expedientes' && !showDuplicatesOnly
-                  ? 'bg-[#1e3a8a] text-white shadow-sm font-bold'
-                  : 'text-slate-700 hover:text-[#1e3a8a] hover:bg-white/75'
+              className={`min-w-0 sm:flex-none px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${!showDuplicatesOnly
+                ? 'bg-[#1e3a8a] text-white shadow-sm font-bold'
+                : 'text-slate-700 hover:text-[#1e3a8a] hover:bg-white/75'
                 }`}
             >
               <FolderSearch className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Expedientes</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold shrink-0 ${activeTab === 'expedientes' && !showDuplicatesOnly
-                  ? 'bg-blue-700/60 text-white'
-                  : 'bg-slate-200 text-slate-700'
+              <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold shrink-0 ${!showDuplicatesOnly
+                ? 'bg-blue-700/60 text-white'
+                : 'bg-slate-200 text-slate-700'
                 }`}>
                 {isLoading && expedientes.length === 0 ? '...' : expedientes.length}
               </span>
@@ -783,7 +756,6 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
             {isJefe && (
               <button
                 onClick={() => {
-                  setActiveTab('expedientes');
                   if (duplicatesAnalysis.totalDuplicates === 0) {
                     setActionFeedback('¡Excelente! No se detectaron expedientes repetidos ni duplicados.');
                     setTimeout(() => setActionFeedback(null), 3500);
@@ -792,10 +764,10 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                   }
                 }}
                 className={`min-w-0 sm:flex-none px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${showDuplicatesOnly
-                    ? 'bg-rose-600 text-white shadow-xs font-bold ring-1 ring-rose-500'
-                    : duplicatesAnalysis.totalDuplicates > 0
-                      ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  ? 'bg-rose-600 text-white shadow-xs font-bold ring-1 ring-rose-500'
+                  : duplicatesAnalysis.totalDuplicates > 0
+                    ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                   }`}
                 title="Detector de expedientes repetidos o duplicados (Exclusivo Jefatura)"
               >
@@ -807,26 +779,11 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                 </span>
               </button>
             )}
-
-            <button
-              onClick={() => {
-                setActiveTab('planificacion');
-                setShowDuplicatesOnly(false);
-              }}
-              className={`${isJefe ? 'col-span-2 sm:col-auto' : ''} min-w-0 sm:flex-none px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${activeTab === 'planificacion'
-                  ? 'bg-blue-600 text-white shadow-xs font-bold'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                }`}
-            >
-              <Calendar className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Agenda &amp; Audiencias</span>
-            </button>
           </div>
         </div>
 
-        {/* Buscador inteligente si estamos en vista de Expedientes */}
-        {activeTab === 'expedientes' && (
-          <div className="bg-[#eef4ff] border border-blue-200 p-3 sm:p-3.5 rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 min-w-0">
+        {/* Buscador inteligente */}
+        <div className="bg-[#eef4ff] border border-blue-200 p-3 sm:p-3.5 rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 min-w-0">
             <div className="lg:col-span-4 sm:col-span-2 relative min-w-0">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4 pointer-events-none" />
               <input
@@ -913,7 +870,6 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
               </button>
             </div>
           </div>
-        )}
 
         {/* Banner Informativo cuando el filtro de duplicados está activo */}
         {showDuplicatesOnly && (
@@ -961,8 +917,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
       </div>
 
       {/* VISTA 1: TABLA Y TARJETAS DE EXPEDIENTES */}
-      {activeTab === 'expedientes' && (
-        <div className="space-y-4">
+      <div className="space-y-4">
 
           <div className="flex justify-between items-center px-1">
             {isLoading && expedientes.length === 0 ? (
@@ -1017,10 +972,13 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                 return (
                   <div
                     key={exp.id}
-                    onClick={() => setSelectedExpediente(exp)}
+                    onClick={() => {
+                      setModalInitialTab('actuaciones');
+                      setSelectedExpediente(exp);
+                    }}
                     className={`bg-white p-3.5 sm:p-5 rounded-2xl transition-all duration-200 shadow-sm shadow-blue-950/5 hover:shadow-md group cursor-pointer space-y-3.5 sm:space-y-4 border min-w-0 overflow-hidden ${dupInfo
-                        ? 'border-rose-300 hover:border-rose-400 bg-rose-50/20'
-                        : 'border-blue-200 hover:border-blue-400'
+                      ? 'border-rose-300 hover:border-rose-400 bg-rose-50/20'
+                      : 'border-blue-200 hover:border-blue-400'
                       }`}
                   >
                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5 sm:gap-3 border-b border-slate-100 pb-3 min-w-0">
@@ -1049,8 +1007,8 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                         {dupInfo && (
                           <span
                             className={`text-[11px] sm:text-xs font-black px-2 sm:px-2.5 py-0.5 rounded-md border flex items-center gap-1 shadow-2xs ${dupInfo.kind === 'exact'
-                                ? 'bg-rose-50 text-rose-700 border-rose-200'
-                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
                               }`}
                           >
                             <AlertTriangle className={`w-3.5 h-3.5 shrink-0 ${dupInfo.kind === 'exact' ? 'text-rose-600' : 'text-amber-600'}`} />
@@ -1071,8 +1029,8 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                     {dupInfo && (
                       <div
                         className={`border rounded-xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs min-w-0 ${dupInfo.kind === 'exact'
-                            ? 'bg-rose-50 border-rose-200 text-rose-800'
-                            : 'bg-amber-50 border-amber-200 text-amber-900'
+                          ? 'bg-rose-50 border-rose-200 text-rose-800'
+                          : 'bg-amber-50 border-amber-200 text-amber-900'
                           }`}
                       >
                         <div className="flex items-start sm:items-center gap-2 font-bold min-w-0">
@@ -1102,7 +1060,10 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                       <div className="md:col-span-2 flex flex-col justify-center min-w-0">
                         <BadgeLapsoProcesal
                           control={exp.controlProcesal}
-                          onOpenConfig={() => setSelectedExpediente(exp)}
+                          onOpenConfig={() => {
+                            setModalInitialTab('lapsos');
+                            setSelectedExpediente(exp);
+                          }}
                         />
                       </div>
 
@@ -1171,6 +1132,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
+                            setModalInitialTab('actuaciones');
                             setSelectedExpediente(exp);
                           }}
                           className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold px-3.5 py-2 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm shadow-blue-500/20 cursor-pointer whitespace-nowrap"
@@ -1257,8 +1219,8 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                           <button
                             onClick={() => setCurrentPage(page)}
                             className={`w-8 h-8 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center ${safeCurrentPage === page
-                                ? 'bg-blue-600 text-white shadow-xs'
-                                : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 shadow-2xs'
+                              ? 'bg-blue-600 text-white shadow-xs'
+                              : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 shadow-2xs'
                               }`}
                           >
                             {page}
@@ -1289,31 +1251,12 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
             </div>
           )}
         </div>
-      )}
-
-      {/* VISTA 2: PLANIFICACIÓN SEMANAL */}
-      {activeTab === 'planificacion' && (
-        <PlanificacionSemanal
-          audiencias={audiencias}
-          asuntosNuevos={asuntosNuevos}
-          seguimientos={seguimientos}
-          onAddAudiencia={(aud) => setAudiencias([aud, ...audiencias])}
-          onAddAsuntoNuevo={(asn) => setAsuntosNuevos([asn, ...asuntosNuevos])}
-          onAddSeguimiento={(seg) => setSeguimientos([seg, ...seguimientos])}
-          onToggleSeguimientoEstatus={(id) => {
-            setSeguimientos(
-              seguimientos.map(s =>
-                s.id === id ? { ...s, estatus: s.estatus === 'Completado' ? 'Pendiente' : 'Completado' } : s
-              )
-            );
-          }}
-        />
-      )}
 
       {/* Modal Ficha Detallada de Expediente */}
       {selectedExpediente && (
         <DetalleExpedienteModal
           expediente={selectedExpediente}
+          initialTab={modalInitialTab}
           onClose={() => setSelectedExpediente(null)}
           onUpdateExpediente={handleUpdateExpediente}
           onDeleteExpediente={isJefe ? handleDeleteExpediente : undefined}
@@ -1480,8 +1423,8 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                   <label
                     key={item.id}
                     className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-colors ${selected
-                        ? 'bg-amber-50/70 border-amber-500 ring-1 ring-amber-500'
-                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
+                      ? 'bg-amber-50/70 border-amber-500 ring-1 ring-amber-500'
+                      : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
                       }`}
                   >
                     <input

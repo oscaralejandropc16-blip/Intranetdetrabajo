@@ -9,6 +9,7 @@ import CalendarioLapsosProcesales from './CalendarioLapsosProcesales';
 
 interface DetalleExpedienteModalProps {
   expediente: ExpedienteJudicial;
+  initialTab?: 'actuaciones' | 'lapsos';
   onClose: () => void;
   onUpdateExpediente: (updated: ExpedienteJudicial) => void;
   onDeleteExpediente?: (expediente: ExpedienteJudicial) => void;
@@ -16,11 +17,12 @@ interface DetalleExpedienteModalProps {
 
 export default function DetalleExpedienteModal({
   expediente,
+  initialTab = 'actuaciones',
   onClose,
   onUpdateExpediente,
   onDeleteExpediente
 }: DetalleExpedienteModalProps) {
-  const [tabActiva, setTabActiva] = useState<'lapsos' | 'actuaciones'>('lapsos');
+  const [tabActiva, setTabActiva] = useState<'lapsos' | 'actuaciones'>(initialTab);
   const [nuevaActuacion, setNuevaActuacion] = useState('');
   const [nuevoEstatus, setNuevoEstatus] = useState(expediente.estatusActual);
   const [observaciones, setObservaciones] = useState('');
@@ -172,24 +174,6 @@ export default function DetalleExpedienteModal({
           <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/80 overflow-x-auto scrollbar-none">
             <button
               type="button"
-              onClick={() => setTabActiva('lapsos')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${tabActiva === 'lapsos'
-                ? 'bg-blue-600 text-white shadow-xs font-bold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                }`}
-            >
-              <Calendar className="w-3.5 h-3.5 shrink-0" />
-              <span><span className="hidden sm:inline">Calendario & </span>Lapsos Procesales</span>
-              {expediente.controlProcesal?.etapaActualNombre && (
-                <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold max-w-[120px] truncate ${tabActiva === 'lapsos' ? 'bg-blue-700/70 text-white' : 'bg-slate-200 text-slate-700'
-                  }`}>
-                  {expediente.controlProcesal.etapaActualNombre}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
               onClick={() => setTabActiva('actuaciones')}
               className={`flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${tabActiva === 'actuaciones'
                 ? 'bg-blue-600 text-white shadow-xs font-bold'
@@ -202,6 +186,24 @@ export default function DetalleExpedienteModal({
                 }`}>
                 {expediente.actuaciones?.length || 0}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTabActiva('lapsos')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${tabActiva === 'lapsos'
+                ? 'bg-blue-600 text-white shadow-xs font-bold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+            >
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span><span className="hidden sm:inline">Cómputo de </span>Lapsos<span className="hidden sm:inline"> Procesales</span></span>
+              {expediente.controlProcesal?.etapaActualNombre && (
+                <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold max-w-[120px] truncate ${tabActiva === 'lapsos' ? 'bg-blue-700/70 text-white' : 'bg-slate-200 text-slate-700'
+                  }`}>
+                  {expediente.controlProcesal.etapaActualNombre}
+                </span>
+              )}
             </button>
           </div>
 
