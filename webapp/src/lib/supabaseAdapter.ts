@@ -6,6 +6,16 @@ import type { ClienteFijo } from '../types/clientesFijos';
 import { computeNextCorrelativoConstancia, normalizeConstanciaTextData, type ConstanciaLaboral } from '../types/constancias';
 import { sortEventosAgendaAsc, type EventoAgenda } from '../types/agenda';
 import { formatCedulaRifStandard } from './cedulaRif';
+import {
+  areTribunalesEquivalentOrCompatible,
+  autoConsolidateExactDuplicates,
+  dedupeActuacionesList,
+  isAutoInternalExpNumber,
+  isGenericPartes,
+  isGenericTribunal,
+  mergeExpedientesGroup,
+  normalizeExpKey,
+} from './expedientesDedupe';
 
 export interface UserSession {
   token: string;
@@ -1634,13 +1644,137 @@ export async function supabaseGetAllDrafts(): Promise<any[]> {
 }
 
 // -------------------------------------------------------------
-// 5. EXPEDIENTES
+// 5. EXPEDIENTES (CON AUTO-FUSIÓN Y PREVENCIÓN DE DUPLICADOS)
 // -------------------------------------------------------------
+const STORAGE_KEY_EXPEDIENTE_ALIASES = 'rd_expediente_aliases_v1';
+const CACHE_KEY_EXPEDIENTE_ALIASES = 'expediente_aliases:map';
+
+function readLocalExpedienteAliases(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_EXPEDIENTE_ALIASES);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalExpedienteAliases(map: Record<string, string>) {
+  try {
+    localStorage.setItem(STORAGE_KEY_EXPEDIENTE_ALIASES, JSON.stringify(map));
+  } catch { }
+  setCachedValue(CACHE_KEY_EXPEDIENTE_ALIASES, map);
+}
+
+function resolveExpedienteAliasTarget(
+  aliases: Record<string, string>,
+  rawNum?: string | null
+): { deleted: boolean; targetNum: string; targetKey: string } {
+  let cur = String(rawNum || '').trim();
+  let curKey = normalizeExpKey(cur);
+  if (!curKey) return { deleted: false, targetNum: cur, targetKey: '' };
+
+  const visited = new Set<string>();
+  for (let hop = 0; hop < 6; hop++) {
+    if (visited.has(curKey)) break;
+    visited.add(curKey);
+    const mapped = aliases[curKey];
+    if (!mapped) break;
+    if (mapped === '__DELETED__') {
+      return { deleted: true, targetNum: '', targetKey: '' };
+    }
+    cur = mapped;
+    curKey = normalizeExpKey(mapped);
+  }
+  return { deleted: false, targetNum: cur, targetKey: curKey };
+}
+
+async function supabaseSyncExpedienteAliases(forceRemote = false): Promise<Record<string, string>> {
+  const localMap = readLocalExpedienteAliases();
+  if (!forceRemote) {
+    const cached = getCachedValue<Record<string, string>>(CACHE_KEY_EXPEDIENTE_ALIASES, 60000);
+    if (cached) return { ...cached, ...localMap };
+  }
+
+  return runDeduplicated(CACHE_KEY_EXPEDIENTE_ALIASES, async () => {
+    try {
+      const { data, error } = await supabase
+        .from('investigaciones_kant')
+        .select('contenido')
+        .eq('categoria', 'expediente_alias_fusion')
+        .order('created_at', { ascending: false })
+        .limit(1);
+
+      if (!error && data && data.length > 0 && data[0]?.contenido) {
+        const parsed = typeof data[0].contenido === 'string'
+          ? JSON.parse(data[0].contenido)
+          : data[0].contenido;
+        if (parsed && typeof parsed === 'object') {
+          const merged = { ...parsed, ...localMap };
+          writeLocalExpedienteAliases(merged);
+          return merged;
+        }
+      }
+    } catch { }
+    return localMap;
+  });
+}
+
+async function supabaseRecordExpedienteAliases(entries: Record<string, string>): Promise<void> {
+  const cleanEntries: Record<string, string> = {};
+  for (const [k, v] of Object.entries(entries || {})) {
+    const nk = normalizeExpKey(k);
+    if (!nk || !v) continue;
+    cleanEntries[nk] = v;
+  }
+  if (Object.keys(cleanEntries).length === 0) return;
+
+  const existingMap = await supabaseSyncExpedienteAliases(false).catch(() => readLocalExpedienteAliases());
+  const nextMap = { ...existingMap, ...cleanEntries };
+  writeLocalExpedienteAliases(nextMap);
+
+  try {
+    const { data: rows } = await supabase
+      .from('investigaciones_kant')
+      .select('id')
+      .eq('categoria', 'expediente_alias_fusion')
+      .order('created_at', { ascending: false })
+      .limit(1);
+
+    if (rows && rows.length > 0) {
+      await supabase
+        .from('investigaciones_kant')
+        .update({
+          contenido: JSON.stringify(nextMap),
+          titulo: 'REGISTRO-ALIAS-FUSION-EXPEDIENTES',
+        })
+        .eq('id', rows[0].id);
+    } else {
+      await supabase.from('investigaciones_kant').insert({
+        titulo: 'REGISTRO-ALIAS-FUSION-EXPEDIENTES',
+        categoria: 'expediente_alias_fusion',
+        autor: localStorage.getItem('rd_user_name') || 'Jefatura',
+        contenido: JSON.stringify(nextMap),
+        tags: ['expediente_alias_fusion'],
+      });
+    }
+    invalidateMemCache(CACHE_KEY_EXPEDIENTE_ALIASES);
+  } catch (err) {
+    console.warn('Error sincronizando alias de expedientes:', err);
+  }
+}
+
 function formatExpedientesFromRaw(expRows: any[], bitList: any[]): { expedientes: any[]; data: any[] } {
-  const data = [...(expRows || [])];
+  const aliases = readLocalExpedienteAliases();
+  const data = (expRows || []).filter((row: any) => {
+    const res = resolveExpedienteAliasTarget(aliases, row?.numero);
+    return !res.deleted;
+  });
 
   // Salvaguarda proactiva: Si alguna bitácora contiene ingresos de expedientes que no estén en la tabla expedientes, incluirlos
-  const existingNums = new Set(data.map((e: any) => (e.numero || '').toLowerCase().replace(/[^a-z0-9]/g, '')));
+  // Evitar resucitar duplicados absorbidos/eliminados o ingresos cuyo expediente compatible ya existe
+  const existingNums = new Set(data.map((e: any) => normalizeExpKey(e.numero)));
   bitList.forEach((b: any) => {
     let bIngs: any[] = [];
     try {
@@ -1648,22 +1782,36 @@ function formatExpedientesFromRaw(expRows: any[], bitList: any[]): { expedientes
     } catch (err) { bIngs = []; }
 
     bIngs.forEach((ing: any) => {
-      const cleanNum = (ing.numeroExpediente || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (cleanNum && !existingNums.has(cleanNum)) {
-        existingNums.add(cleanNum);
-        data.push({
-          id: 'ing-synth-' + (ing.id || Math.random().toString(36).substring(2, 7)),
-          numero: (ing.numeroExpediente || '').trim(),
-          titulo: (ing.partes || ing.titulo || '').trim(),
-          cliente: ing.cliente || 'Román & Delgado',
-          tribunal: (ing.organismoTribunal || ing.tribunal || '').trim(),
-          materia: ing.materia || ing.tipo || 'Judicial',
-          abogado_responsable: b.user_name || 'Román & Delgado',
-          estado: 'activo',
-          created_at: ing.fechaIngreso ? `${ing.fechaIngreso}T08:00:00Z` : (b.fecha ? `${b.fecha}T08:00:00Z` : new Date().toISOString()),
-          actuaciones: []
-        });
-      }
+      const aliasRes = resolveExpedienteAliasTarget(aliases, ing.numeroExpediente);
+      if (aliasRes.deleted) return;
+      const targetNumDisplay = aliasRes.targetNum || (ing.numeroExpediente || '').trim();
+      const cleanNum = aliasRes.targetKey || normalizeExpKey(targetNumDisplay);
+      if (!cleanNum || existingNums.has(cleanNum)) return;
+
+      const ingPartes = (ing.partes || ing.titulo || '').trim();
+      const ingTrib = (ing.organismoTribunal || ing.tribunal || '').trim();
+      const alreadyHasCompatible =
+        !isGenericPartes(ingPartes) &&
+        data.some((existing: any) =>
+          !isGenericPartes(existing.titulo || existing.cliente) &&
+          normalizeExpKey(existing.titulo || existing.cliente) === normalizeExpKey(ingPartes) &&
+          areTribunalesEquivalentOrCompatible(existing.tribunal, ingTrib)
+        );
+      if (alreadyHasCompatible) return;
+
+      existingNums.add(cleanNum);
+      data.push({
+        id: 'ing-synth-' + (ing.id || Math.random().toString(36).substring(2, 7)),
+        numero: targetNumDisplay,
+        titulo: ingPartes,
+        cliente: ing.cliente || 'Román & Delgado',
+        tribunal: ingTrib,
+        materia: ing.materia || ing.tipo || 'Judicial',
+        abogado_responsable: b.user_name || 'Román & Delgado',
+        estado: 'activo',
+        created_at: ing.fechaIngreso ? `${ing.fechaIngreso}T08:00:00Z` : (b.fecha ? `${b.fecha}T08:00:00Z` : new Date().toISOString()),
+        actuaciones: []
+      });
     });
   });
 
@@ -1700,8 +1848,11 @@ function formatExpedientesFromRaw(expRows: any[], bitList: any[]): { expedientes
       } catch (err) { bActs = []; }
 
       bActs.forEach((a: any) => {
-        const aNum = normalize(a.numeroAsunto || a.numeroExpediente || '');
-        const aDigits = (a.numeroAsunto || a.numeroExpediente || '').replace(/\D/g, '');
+        const rawActNum = a.numeroAsunto || a.numeroExpediente || '';
+        const resolvedAct = resolveExpedienteAliasTarget(aliases, rawActNum);
+        if (resolvedAct.deleted) return;
+        const aNum = resolvedAct.targetKey || normalize(rawActNum);
+        const aDigits = (resolvedAct.targetNum || rawActNum).replace(/\D/g, '');
         const aPartes = normalize(a.partes || a.observaciones || '');
 
         const isMatch =
@@ -1727,8 +1878,11 @@ function formatExpedientesFromRaw(expRows: any[], bitList: any[]): { expedientes
       } catch (err) { bIngs = []; }
 
       bIngs.forEach((ing: any) => {
-        const iNum = normalize(ing.numeroExpediente || '');
-        const iDigits = (ing.numeroExpediente || '').replace(/\D/g, '');
+        const rawIngNum = ing.numeroExpediente || '';
+        const resolvedIng = resolveExpedienteAliasTarget(aliases, rawIngNum);
+        if (resolvedIng.deleted) return;
+        const iNum = resolvedIng.targetKey || normalize(rawIngNum);
+        const iDigits = (resolvedIng.targetNum || rawIngNum).replace(/\D/g, '');
         const iPartes = normalize(ing.partes || ing.resumen || '');
 
         const isMatch =
@@ -1832,14 +1986,16 @@ function formatExpedientesFromRaw(expRows: any[], bitList: any[]): { expedientes
     };
   });
 
+  const consolidated = autoConsolidateExactDuplicates(formatted);
+
   // Orden estricto del más nuevo al más viejo
-  formatted.sort((a: any, b: any) => {
+  consolidated.sort((a: any, b: any) => {
     const dateA = a.actuaciones[0]?.fecha || a.ultimaActualizacion || a.fechaRegistro || '';
     const dateB = b.actuaciones[0]?.fecha || b.ultimaActualizacion || b.fechaRegistro || '';
     return dateB.localeCompare(dateA);
   });
 
-  return { expedientes: formatted, data: formatted };
+  return { expedientes: consolidated, data: consolidated };
 }
 
 export async function supabaseGetExpedientes(): Promise<any> {
@@ -1856,7 +2012,8 @@ export async function supabaseGetExpedientes(): Promise<any> {
         .from('bitacoras')
         .select('id,fecha,user_name,actuaciones,ingresos')
         .order('fecha', { ascending: false })
-        .limit(120)
+        .limit(120),
+      supabaseSyncExpedienteAliases().catch(() => ({})),
     ]);
 
     if (expRes.error) {
@@ -1871,20 +2028,75 @@ export async function supabaseGetExpedientes(): Promise<any> {
 
 export async function supabaseSaveExpedientes(payload: any): Promise<any> {
   const list = payload.expedientes || (Array.isArray(payload) ? payload : [payload]);
+  const aliases = await supabaseSyncExpedienteAliases(false).catch(() => readLocalExpedienteAliases());
 
   for (const exp of list) {
     if (exp.numeroExpediente || exp.numero) {
-      const num = (exp.numeroExpediente || exp.numero || '').trim();
+      const rawNum = (exp.numeroExpediente || exp.numero || '').trim();
+      const aliasTarget = resolveExpedienteAliasTarget(aliases, rawNum);
+      let num = aliasTarget.deleted ? rawNum : (aliasTarget.targetNum || rawNum);
+
+      const titulo = (exp.partes || exp.titulo || '').trim();
+      const tribunal = (exp.organismoTribunal || exp.tribunal || exp.juzgado || '').trim();
+      const incomingActs = Array.isArray(exp.actuaciones)
+        ? exp.actuaciones
+        : (typeof exp.actuaciones === 'string' && exp.actuaciones.trim().startsWith('[')
+          ? (() => { try { return JSON.parse(exp.actuaciones); } catch { return []; } })()
+          : []);
+
+      let matchedExistingRow: any = null;
+      const { data: exactRows } = await supabase
+        .from('expedientes')
+        .select('id,numero,titulo,cliente,tribunal,materia,abogado_responsable,estado,actuaciones')
+        .eq('numero', num)
+        .limit(1);
+
+      if (Array.isArray(exactRows) && exactRows.length > 0) {
+        matchedExistingRow = exactRows[0];
+      } else if (isAutoInternalExpNumber(num) && !isGenericPartes(titulo)) {
+        // Evitar crear un nuevo código RD-... duplicado si ya existe un caso exacto para esas partes + tribunal
+        const { data: samePartesRows } = await supabase
+          .from('expedientes')
+          .select('id,numero,titulo,cliente,tribunal,materia,abogado_responsable,estado,actuaciones')
+          .ilike('titulo', `%${titulo.slice(0, 60)}%`)
+          .limit(15);
+
+        const targetPartesKey = normalizeExpKey(titulo);
+        const compatible = (samePartesRows || []).find((r: any) =>
+          normalizeExpKey(r.titulo) === targetPartesKey &&
+          areTribunalesEquivalentOrCompatible(r.tribunal, tribunal)
+        );
+        if (compatible?.numero) {
+          matchedExistingRow = compatible;
+          await supabaseRecordExpedienteAliases({ [normalizeExpKey(rawNum)]: compatible.numero });
+          num = compatible.numero;
+        }
+      }
+
+      const existingActs = Array.isArray(matchedExistingRow?.actuaciones)
+        ? matchedExistingRow.actuaciones
+        : (typeof matchedExistingRow?.actuaciones === 'string' && matchedExistingRow.actuaciones.trim().startsWith('[')
+          ? (() => { try { return JSON.parse(matchedExistingRow.actuaciones); } catch { return []; } })()
+          : []);
+
+      const mergedActs = dedupeActuacionesList([...existingActs, ...incomingActs]);
+      const resolvedTribunal =
+        !isGenericTribunal(matchedExistingRow?.tribunal) && isGenericTribunal(tribunal)
+          ? matchedExistingRow.tribunal
+          : (tribunal || matchedExistingRow?.tribunal || '');
+
       const insertData: any = {
         numero: num,
-        titulo: (exp.partes || exp.titulo || '').trim(),
-        cliente: exp.cliente || '',
-        tribunal: (exp.organismoTribunal || exp.tribunal || exp.juzgado || '').trim(),
-        materia: exp.materia || exp.procedimiento || exp.tipo || 'Judicial',
-        abogado_responsable: exp.usuario || exp.abogado_responsable || localStorage.getItem('rd_user_name') || '',
-        estado: exp.estado || 'activo'
+        titulo: titulo || matchedExistingRow?.titulo || '',
+        cliente: exp.cliente || matchedExistingRow?.cliente || '',
+        tribunal: resolvedTribunal,
+        materia: exp.materia || exp.procedimiento || exp.tipo || matchedExistingRow?.materia || 'Judicial',
+        abogado_responsable: exp.usuario || exp.abogado_responsable || matchedExistingRow?.abogado_responsable || localStorage.getItem('rd_user_name') || '',
+        estado: exp.estado || matchedExistingRow?.estado || 'activo'
       };
-      if (exp.actuaciones) {
+      if (mergedActs.length > 0) {
+        insertData.actuaciones = JSON.stringify(mergedActs);
+      } else if (exp.actuaciones) {
         insertData.actuaciones = typeof exp.actuaciones === 'string' ? exp.actuaciones : JSON.stringify(exp.actuaciones);
       }
       const { error } = await supabase.from('expedientes').upsert(insertData, { onConflict: 'numero' });
@@ -1896,6 +2108,68 @@ export async function supabaseSaveExpedientes(payload: any): Promise<any> {
 
   invalidateMemCache('expedientes:');
   return { success: true, message: 'Expedientes actualizados' };
+}
+
+export async function supabaseMergeExpedientes(params: {
+  canonical: any;
+  sources: any[];
+  preferredPrincipalKey?: string;
+}): Promise<{ success: boolean; merged?: any; error?: string }> {
+  const allGroup = [params.canonical, ...(params.sources || [])].filter(Boolean);
+  if (allGroup.length < 2) {
+    return { success: false, error: 'Se requieren al menos 2 expedientes para fusionar.' };
+  }
+
+  const { canonical, absorbedNumeros, absorbedIds } = mergeExpedientesGroup(
+    allGroup,
+    params.preferredPrincipalKey || params.canonical?.id || params.canonical?.numeroExpediente
+  );
+  const canonicalNum = String(canonical.numeroExpediente || canonical.numero || '').trim();
+  if (!canonicalNum) {
+    return { success: false, error: 'El expediente principal debe tener un número válido.' };
+  }
+
+  const insertData: any = {
+    numero: canonicalNum,
+    titulo: String(canonical.partes || canonical.titulo || '').trim(),
+    cliente: canonical.cliente || '',
+    tribunal: String(canonical.tribunal || canonical.juzgado || '').trim(),
+    materia: canonical.materia || canonical.procedimiento || 'Judicial',
+    abogado_responsable: canonical.responsableAsignado || canonical.usuario || localStorage.getItem('rd_user_name') || '',
+    estado: canonical.estado || 'activo',
+    actuaciones: JSON.stringify(Array.isArray(canonical.actuaciones) ? canonical.actuaciones : []),
+  };
+
+  const { error: upsertErr } = await supabase
+    .from('expedientes')
+    .upsert(insertData, { onConflict: 'numero' });
+  if (upsertErr) {
+    return { success: false, error: upsertErr.message || 'No se pudo guardar el expediente fusionado.' };
+  }
+
+  const aliasUpdates: Record<string, string> = {};
+  for (const numAlias of absorbedNumeros) {
+    const clean = String(numAlias || '').trim();
+    if (!clean || normalizeExpKey(clean) === normalizeExpKey(canonicalNum)) continue;
+    aliasUpdates[normalizeExpKey(clean)] = canonicalNum;
+    await supabase.from('expedientes').delete().eq('numero', clean);
+  }
+
+  for (const srcId of absorbedIds) {
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(srcId)) {
+      await supabase.from('expedientes').delete().eq('id', srcId);
+    }
+  }
+
+  await supabaseRecordExpedienteAliases(aliasUpdates);
+  invalidateMemCache('expedientes:');
+  return {
+    success: true,
+    merged: {
+      ...canonical,
+      mergedPendingSources: [],
+    },
+  };
 }
 
 export async function supabaseDeleteExpediente(targetOrData: any): Promise<any> {
@@ -1949,6 +2223,10 @@ export async function supabaseDeleteExpediente(targetOrData: any): Promise<any> 
   if (lastError && deletedCount === 0) {
     console.error('Error eliminando expediente en Supabase:', lastError);
     return { success: false, error: lastError };
+  }
+
+  if (numero) {
+    await supabaseRecordExpedienteAliases({ [normalizeExpKey(numero)]: '__DELETED__' });
   }
 
   invalidateMemCache('expedientes:');
@@ -2162,7 +2440,7 @@ export async function supabaseGetInvestigaciones(): Promise<any[]> {
     const { data, error } = await supabase
       .from('investigaciones_kant')
       .select('id, titulo, categoria, contenido, autor, tags, created_at, archivos_url')
-      .not('categoria', 'in', '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","requisicion_pago","correlativo_requisicion","system_users_directory","system_deleted_users_history","nomina_plantilla","cliente_fijo","constancia_laboral","evento_agenda")')
+      .not('categoria', 'in', '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","requisicion_pago","correlativo_requisicion","system_users_directory","system_deleted_users_history","nomina_plantilla","cliente_fijo","constancia_laboral","evento_agenda","expediente_alias_fusion")')
       .order('created_at', { ascending: false })
       .limit(30);
 
@@ -4782,10 +5060,18 @@ export async function supabaseBootstrapAdmin(isSistemas = false, includeStatic =
             type: 'not',
             col: 'categoria',
             op: 'in',
-            val: '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","requisicion_pago","correlativo_requisicion","system_users_directory","system_deleted_users_history","nomina_plantilla","cliente_fijo","constancia_laboral","evento_agenda")'
+            val: '("recibo_nomina","notificacion_empleado","recibo_honorario","correlativo_honorario","requisicion_pago","correlativo_requisicion","system_users_directory","system_deleted_users_history","nomina_plantilla","cliente_fijo","constancia_laboral","evento_agenda","expediente_alias_fusion")'
           }],
           order: [{ col: 'created_at', ascending: false }],
           limit: 30,
+        },
+        {
+          key: 'exp_aliases',
+          table: 'investigaciones_kant',
+          columns: 'contenido',
+          filters: [{ type: 'eq', col: 'categoria', val: 'expediente_alias_fusion' }],
+          order: [{ col: 'created_at', ascending: false }],
+          limit: 1,
         },
       ] as DbBatchSubQuery[])
       : []),
@@ -4830,6 +5116,15 @@ export async function supabaseBootstrapAdmin(isSistemas = false, includeStatic =
 
   let expedientes: any[] = [];
   if (includeStatic) {
+    const aliasRow = Array.isArray(res.exp_aliases?.data) ? res.exp_aliases.data[0] : null;
+    if (aliasRow?.contenido) {
+      try {
+        const parsedAliases = typeof aliasRow.contenido === 'string' ? JSON.parse(aliasRow.contenido) : aliasRow.contenido;
+        if (parsedAliases && typeof parsedAliases === 'object') {
+          writeLocalExpedienteAliases({ ...parsedAliases, ...readLocalExpedienteAliases() });
+        }
+      } catch { }
+    }
     const rawExp = Array.isArray(res.expedientes?.data) ? res.expedientes.data : [];
     const expFormatted = formatExpedientesFromRaw(rawExp, rawBitacoras.slice(0, 120));
     setCachedValue('expedientes:all', expFormatted);
@@ -4909,6 +5204,14 @@ export async function supabaseBootstrapEmployee(userName: string): Promise<{
       order: [{ col: 'created_at', ascending: false }],
       limit: 100,
     },
+    {
+      key: 'exp_aliases',
+      table: 'investigaciones_kant',
+      columns: 'contenido',
+      filters: [{ type: 'eq', col: 'categoria', val: 'expediente_alias_fusion' }],
+      order: [{ col: 'created_at', ascending: false }],
+      limit: 1,
+    },
   ];
 
   const batchRes = await executeDbBatch(queries);
@@ -4916,6 +5219,16 @@ export async function supabaseBootstrapEmployee(userName: string): Promise<{
 
   const myBitacoras = mapRawBitacoras(Array.isArray(res.my_bitacoras?.data) ? res.my_bitacoras.data : []);
   if (cleanUser) setCachedValue(`bitacoras:${cleanUser}`, myBitacoras);
+
+  const aliasRowEmp = Array.isArray(res.exp_aliases?.data) ? res.exp_aliases.data[0] : null;
+  if (aliasRowEmp?.contenido) {
+    try {
+      const parsedAliases = typeof aliasRowEmp.contenido === 'string' ? JSON.parse(aliasRowEmp.contenido) : aliasRowEmp.contenido;
+      if (parsedAliases && typeof parsedAliases === 'object') {
+        writeLocalExpedienteAliases({ ...parsedAliases, ...readLocalExpedienteAliases() });
+      }
+    } catch { }
+  }
 
   const rawExp = Array.isArray(res.expedientes?.data) ? res.expedientes.data : [];
   const rawAuxBits = Array.isArray(res.aux_bitacoras?.data) ? res.aux_bitacoras.data : [];
@@ -5688,14 +6001,14 @@ export async function supabaseNotifyAgendaEvento(params: {
 
   const targets: Array<{ targetUser: string; targetEmail: string }> =
     evento.destinatariosMode === 'seleccion' &&
-    (evento.destinatariosNombres.length > 0 || evento.destinatariosEmails.length > 0)
+      (evento.destinatariosNombres.length > 0 || evento.destinatariosEmails.length > 0)
       ? Array.from(
-          { length: Math.max(evento.destinatariosNombres.length, evento.destinatariosEmails.length) },
-          (_, idx) => ({
-            targetUser: evento.destinatariosNombres[idx] || '',
-            targetEmail: evento.destinatariosEmails[idx] || '',
-          })
-        ).filter(t => t.targetUser || t.targetEmail)
+        { length: Math.max(evento.destinatariosNombres.length, evento.destinatariosEmails.length) },
+        (_, idx) => ({
+          targetUser: evento.destinatariosNombres[idx] || '',
+          targetEmail: evento.destinatariosEmails[idx] || '',
+        })
+      ).filter(t => t.targetUser || t.targetEmail)
       : [{ targetUser: '', targetEmail: '' }];
 
   const rowsToInsert = targets.map((t, idx) => {

@@ -12,6 +12,7 @@ import {
   supabaseGetAllDrafts,
   supabaseGetExpedientes,
   supabaseSaveExpedientes,
+  supabaseMergeExpedientes,
   supabaseDeleteExpediente,
   supabaseGetGastos,
   supabaseSaveGasto,
@@ -197,6 +198,19 @@ export async function submitToServer(endpoint: string, data: Record<string, any>
     // 5. Expedientes
     if (cleanEndpoint.endsWith('/expedientes')) {
       return await supabaseSaveExpedientes(data);
+    }
+    if (cleanEndpoint.endsWith('/merge-expedientes')) {
+      const user = localStorage.getItem('rd_user_name');
+      const isAdmin = localStorage.getItem('rd_is_admin') === 'true';
+      if (!checkIsJefatura(user, isAdmin)) {
+        console.warn('Acceso denegado: intento de fusionar expedientes por usuario no jefatura:', user);
+        return { success: false, error: 'No autorizado: Solo el personal de jefatura tiene permisos para fusionar expedientes.' };
+      }
+      return await supabaseMergeExpedientes({
+        canonical: data?.canonical,
+        sources: Array.isArray(data?.sources) ? data.sources : [],
+        preferredPrincipalKey: data?.preferredPrincipalKey,
+      });
     }
     if (cleanEndpoint.endsWith('/delete-expediente')) {
       const user = localStorage.getItem('rd_user_name');

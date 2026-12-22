@@ -26,6 +26,8 @@ export interface ExpedienteJudicial {
   actuaciones: ActuacionHistorial[];
   observacionesGenerales?: string;
   controlProcesal?: ControlProcesalExpediente;
+  mergedFromRefs?: string[];
+  mergedPendingSources?: any[];
 }
 
 export interface EtapaProcesalItem {

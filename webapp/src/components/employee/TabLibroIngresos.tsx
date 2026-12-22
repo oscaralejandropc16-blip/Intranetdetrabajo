@@ -3,6 +3,12 @@ import type { Ingreso } from '../../types/libros';
 import { format } from 'date-fns';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import api, { submitToServer } from '../../lib/api';
+import {
+  areTribunalesEquivalentOrCompatible,
+  isAutoInternalExpNumber,
+  isGenericPartes,
+  normalizeExpKey
+} from '../../lib/expedientesDedupe';
 
 interface TabLibroIngresosProps {
   ingresos: Ingreso[];
@@ -105,9 +111,20 @@ export default function TabLibroIngresos({
 
       if (validIngresosToSync.length === 0) return;
 
+      const findCompatibleExistingNum = (ing: Ingreso): string | null => {
+        const rawNum = (ing.numeroExpediente || '').trim();
+        if (!isAutoInternalExpNumber(rawNum) || isGenericPartes(ing.partes)) return null;
+        const pKey = normalizeExpKey(ing.partes);
+        const match = globalExpedientesInfo.find(g =>
+          normalizeExpKey(g.partes || g.titulo) === pKey &&
+          areTribunalesEquivalentOrCompatible(g.juzgado || g.tribunal, ing.organismoTribunal)
+        );
+        return match?.numeroExpediente || match?.numero || null;
+      };
+
       const currentUserName = localStorage.getItem('rd_user_name') || 'Usuario';
       const payload = validIngresosToSync.map(ing => ({
-        numeroExpediente: ing.numeroExpediente.trim(),
+        numeroExpediente: findCompatibleExistingNum(ing) || ing.numeroExpediente.trim(),
         partes: ing.partes?.trim() || 'Nuevo ingreso',
         organismoTribunal: ing.organismoTribunal?.trim() || '',
         tribunal: ing.organismoTribunal?.trim() || '',
@@ -365,6 +382,21 @@ export default function TabLibroIngresos({
                       className="w-full p-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500/50 outline-none text-slate-700 resize-none bg-white"
                       placeholder="Ej: Juan Pérez vs. Banco X..."
                     />
+                    {(() => {
+                      if (isGenericPartes(ingreso.partes)) return null;
+                      const pKey = normalizeExpKey(ingreso.partes);
+                      const existingMatch = globalExpedientesInfo.find(g =>
+                        (g.numeroExpediente || g.numero) !== ingreso.numeroExpediente &&
+                        normalizeExpKey(g.partes || g.titulo) === pKey &&
+                        areTribunalesEquivalentOrCompatible(g.juzgado || g.tribunal, ingreso.organismoTribunal)
+                      );
+                      if (!existingMatch) return null;
+                      return (
+                        <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 mt-1 font-semibold">
+                          Ya existe en #{existingMatch.numeroExpediente || existingMatch.numero}: se vinculará sin duplicar.
+                        </p>
+                      );
+                    })()}
                   </td>
                   <td className="px-4 py-3 align-top">
                     <textarea

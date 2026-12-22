@@ -1,9 +1,16 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, Plus, FileText, Calendar, AlertCircle, Eye, FolderSearch, ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Scale, Download, X, Trash2, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Search, Plus, FileText, Calendar, AlertCircle, Eye, FolderSearch, ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Scale, Download, X, Trash2, AlertTriangle, CheckCircle2, GitMerge, Loader2 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { ExpedienteJudicial, AudienciaSemanal, AsuntoNuevo, SeguimientoPendiente } from '../../types/expedientes';
+import {
+  areTribunalesEquivalentOrCompatible,
+  autoConsolidateExactDuplicates,
+  isGenericPartes,
+  mergeExpedientesGroup,
+  normalizeExpKey
+} from '../../lib/expedientesDedupe';
 import {
   getStoredExpedientes,
   getStoredAudiencias,
@@ -150,15 +157,20 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
   const [selectedExpediente, setSelectedExpediente] = useState<ExpedienteJudicial | null>(null);
   const [showNuevoExpedienteModal, setShowNuevoExpedienteModal] = useState(false);
 
-  // Estados para detección y eliminación de duplicados (exclusivo para Jefatura)
+  // Estados para detección, fusión y eliminación de duplicados (exclusivo para Jefatura)
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState<boolean>(false);
   const [confirmDeleteExp, setConfirmDeleteExp] = useState<ExpedienteJudicial | null>(null);
+  const [mergeGroupCandidate, setMergeGroupCandidate] = useState<{
+    items: ExpedienteJudicial[];
+    selectedPrincipalId: string;
+  } | null>(null);
+  const [isMerging, setIsMerging] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     syncGlobalModalScrollLock();
     return () => { syncGlobalModalScrollLock(); };
-  }, [showNuevoExpedienteModal, confirmDeleteExp]);
+  }, [showNuevoExpedienteModal, confirmDeleteExp, mergeGroupCandidate]);
 
   // Campos para Nuevo Expediente
   const [numExp, setNumExp] = useState('');
@@ -242,16 +254,18 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
             };
           }) as ExpedienteJudicial[];
 
+          const consolidated = autoConsolidateExactDuplicates(formatted) as ExpedienteJudicial[];
+
           // Ordenar del más nuevo al más viejo
-          formatted.sort((a, b) => {
+          consolidated.sort((a, b) => {
             const dateA = a.actuaciones[0]?.fecha || a.ultimaActualizacion || a.fechaRegistro || '';
             const dateB = b.actuaciones[0]?.fecha || b.ultimaActualizacion || b.fechaRegistro || '';
             return dateB.localeCompare(dateA);
           });
 
-          setExpedientes(formatted);
+          setExpedientes(consolidated);
           try {
-            localStorage.setItem('rd_cached_expedientes', JSON.stringify(formatted));
+            localStorage.setItem('rd_cached_expedientes', JSON.stringify(consolidated));
           } catch (err) {
             console.warn('Error al guardar expedientes en caché:', err);
           }
@@ -336,6 +350,97 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
     window.dispatchEvent(new CustomEvent('rd_expedientes_updated'));
   };
 
+  // Fusionar expedientes duplicados en uno solo conservando actuaciones y metadatos (exclusivo Jefatura)
+  const handleMergeExpedientes = async (items: ExpedienteJudicial[], preferredPrincipalId: string) => {
+    if (!isJefe) {
+      setActionFeedback('Acción restringida: Solo el personal de jefatura puede fusionar expedientes.');
+      setTimeout(() => setActionFeedback(null), 4000);
+      return;
+    }
+    const chosen = items.find(i => i.id === preferredPrincipalId) || items[0];
+    if (!chosen) return;
+    const others = items.filter(i => i !== chosen);
+    const nestedSources = items.flatMap(i =>
+      Array.isArray(i.mergedPendingSources) ? i.mergedPendingSources : []
+    );
+
+    setIsMerging(true);
+    try {
+      const res: any = await submitToServer('/rd-intranet/v1/merge-expedientes', {
+        canonical: chosen,
+        sources: [...others, ...nestedSources],
+        preferredPrincipalKey: chosen.id || chosen.numeroExpediente,
+      });
+
+      const mergedExp: ExpedienteJudicial = res?.merged || mergeExpedientesGroup(items, chosen.id).canonical;
+      const absorbedKeys = new Set(
+        others.flatMap(o => [normalizeExpKey(o.id), normalizeExpKey(o.numeroExpediente)]).filter(Boolean)
+      );
+
+      const nextList = expedientes
+        .filter(e => !absorbedKeys.has(normalizeExpKey(e.id)) && !absorbedKeys.has(normalizeExpKey(e.numeroExpediente)))
+        .map(e => (e.id === chosen.id || e.numeroExpediente === chosen.numeroExpediente ? mergedExp : e));
+
+      if (!nextList.some(e => e.id === mergedExp.id || e.numeroExpediente === mergedExp.numeroExpediente)) {
+        nextList.unshift(mergedExp);
+      }
+
+      setExpedientes(nextList);
+      try {
+        localStorage.setItem('rd_cached_expedientes', JSON.stringify(nextList));
+      } catch { }
+
+      setMergeGroupCandidate(null);
+      window.dispatchEvent(new CustomEvent('rd_expedientes_updated'));
+      setActionFeedback(`Expedientes fusionados en #${mergedExp.numeroExpediente} conservando todas sus actuaciones.`);
+      setTimeout(() => setActionFeedback(null), 4000);
+    } catch (e: any) {
+      console.error('Error fusionando expedientes:', e);
+      setActionFeedback(e?.message || 'No se pudo completar la fusión en Supabase.');
+      setTimeout(() => setActionFeedback(null), 4000);
+    } finally {
+      setIsMerging(false);
+    }
+  };
+
+  // Consolidar permanentemente en Supabase todos los duplicados exactos ya unificados visualmente
+  const handleConsolidatePendingExactInDb = async () => {
+    const pendingCards = expedientes.filter(
+      e => Array.isArray(e.mergedPendingSources) && e.mergedPendingSources.length > 0
+    );
+    if (!isJefe || pendingCards.length === 0) return;
+
+    setIsMerging(true);
+    try {
+      let mergedCount = 0;
+      const updatedCards = new Map<string, ExpedienteJudicial>();
+      for (const card of pendingCards) {
+        const sources = card.mergedPendingSources || [];
+        const res: any = await submitToServer('/rd-intranet/v1/merge-expedientes', {
+          canonical: card,
+          sources,
+          preferredPrincipalKey: card.id || card.numeroExpediente,
+        });
+        if (res?.success) {
+          mergedCount++;
+          updatedCards.set(card.id, res.merged || { ...card, mergedPendingSources: [] });
+        }
+      }
+      if (mergedCount > 0) {
+        const nextList = expedientes.map(e => updatedCards.get(e.id) || e);
+        setExpedientes(nextList);
+        try {
+          localStorage.setItem('rd_cached_expedientes', JSON.stringify(nextList));
+        } catch { }
+        window.dispatchEvent(new CustomEvent('rd_expedientes_updated'));
+        setActionFeedback(`Se consolidaron ${mergedCount} grupo(s) de duplicados exactos en Supabase.`);
+        setTimeout(() => setActionFeedback(null), 4000);
+      }
+    } finally {
+      setIsMerging(false);
+    }
+  };
+
   // Agregar nuevo expediente
   const handleCreateExpediente = (e: React.FormEvent) => {
     e.preventDefault();
@@ -386,33 +491,24 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
     setProcedimiento('');
   };
 
-  // Detección inteligente de duplicados / casos repetidos
+  // Detección inteligente de duplicados exactos o posibles casos repetidos en distinto tribunal
   const duplicatesAnalysis = useMemo(() => {
-    const normalize = (str?: string) => {
-      if (!str) return '';
-      return str
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-z0-9]/g, '')
-        .trim();
-    };
-
-    const map = new Map<string, { matches: ExpedienteJudicial[]; reason: string }>();
+    const map = new Map<string, { matches: ExpedienteJudicial[]; reason: string; kind: 'exact' | 'other_tribunal' }>();
 
     for (let i = 0; i < expedientes.length; i++) {
       const a = expedientes[i];
-      const normPartesA = normalize(a.partes);
-      const normNumA = normalize(a.numeroExpediente);
+      const normPartesA = normalizeExpKey(a.partes);
+      const normNumA = normalizeExpKey(a.numeroExpediente);
 
       const conflictingMatches: ExpedienteJudicial[] = [];
       let detectedReason = '';
+      let kind: 'exact' | 'other_tribunal' = 'other_tribunal';
 
       for (let j = 0; j < expedientes.length; j++) {
         if (i === j) continue;
         const b = expedientes[j];
-        const normPartesB = normalize(b.partes);
-        const normNumB = normalize(b.numeroExpediente);
+        const normPartesB = normalizeExpKey(b.partes);
+        const normNumB = normalizeExpKey(b.numeroExpediente);
 
         let isMatch = false;
         let reason = '';
@@ -420,12 +516,18 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
         // 1. Mismo número exacto de expediente o correlativo
         if (normNumA.length >= 3 && normNumA === normNumB) {
           isMatch = true;
+          kind = 'exact';
           reason = `Número de expediente idéntico (#${b.numeroExpediente})`;
         }
-        // 2. Mismas partes procesales exactas (mínimo 4 caracteres normalizados)
-        else if (normPartesA.length >= 4 && normPartesA === normPartesB) {
+        // 2. Mismas partes procesales concretas
+        else if (!isGenericPartes(a.partes) && normPartesA === normPartesB) {
           isMatch = true;
-          reason = `Mismas partes procesales exactas ("${b.partes}")`;
+          if (areTribunalesEquivalentOrCompatible(a.juzgado, b.juzgado)) {
+            kind = 'exact';
+            reason = `Duplicado exacto en el mismo tribunal ("${b.partes}")`;
+          } else {
+            reason = `Mismas partes en distinto tribunal ("${b.partes}")`;
+          }
         }
 
         if (isMatch) {
@@ -435,9 +537,9 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
       }
 
       if (conflictingMatches.length > 0) {
-        map.set(a.id, { matches: conflictingMatches, reason: detectedReason });
+        map.set(a.id, { matches: conflictingMatches, reason: detectedReason, kind });
         if (a.numeroExpediente) {
-          map.set(a.numeroExpediente, { matches: conflictingMatches, reason: detectedReason });
+          map.set(a.numeroExpediente, { matches: conflictingMatches, reason: detectedReason, kind });
         }
       }
     }
@@ -445,11 +547,22 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
     const duplicatesList = expedientes.filter(exp =>
       map.has(exp.id) || (exp.numeroExpediente ? map.has(exp.numeroExpediente) : false)
     );
+    const pendingExactDbCount = expedientes.filter(
+      exp => Array.isArray(exp.mergedPendingSources) && exp.mergedPendingSources.length > 0
+    ).length;
+
+    const totalItemsNeedingReview = expedientes.filter(
+      exp =>
+        map.has(exp.id) ||
+        (exp.numeroExpediente ? map.has(exp.numeroExpediente) : false) ||
+        (Array.isArray(exp.mergedPendingSources) && exp.mergedPendingSources.length > 0)
+    ).length;
 
     return {
       duplicatesMap: map,
       duplicatesList,
-      totalDuplicates: duplicatesList.length
+      totalDuplicates: totalItemsNeedingReview,
+      pendingExactDbCount
     };
   }, [expedientes]);
 
@@ -457,8 +570,10 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
   const filteredExpedientes = expedientes.filter((item) => {
     // Si el filtro de duplicados está activo (exclusivo jefatura)
     if (showDuplicatesOnly) {
-      const isDup = duplicatesAnalysis.duplicatesMap.has(item.id) ||
-        (item.numeroExpediente ? duplicatesAnalysis.duplicatesMap.has(item.numeroExpediente) : false);
+      const isDup =
+        duplicatesAnalysis.duplicatesMap.has(item.id) ||
+        (item.numeroExpediente ? duplicatesAnalysis.duplicatesMap.has(item.numeroExpediente) : false) ||
+        (Array.isArray(item.mergedPendingSources) && item.mergedPendingSources.length > 0);
       if (!isDup) return false;
     }
 
@@ -496,6 +611,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
     const directMatch =
       item.numeroExpediente.toLowerCase().includes(rawSearch) ||
       itemCorrelativo.toLowerCase().includes(rawSearch) ||
+      (item.mergedFromRefs || []).some(ref => ref.toLowerCase().includes(rawSearch)) ||
       item.partes.toLowerCase().includes(rawSearch) ||
       item.juzgado.toLowerCase().includes(rawSearch) ||
       item.procedimiento.toLowerCase().includes(rawSearch) ||
@@ -816,17 +932,30 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                   </span>
                 </div>
                 <p className="text-xs text-rose-800 max-w-2xl">
-                  Se muestran únicamente los expedientes que tienen partes procesales, clientes o números correlativos repetidos. Revisa cuál es el expediente oficial y presiona <strong>"Eliminar Duplicado"</strong> para descartar la copia sobrante permanentemente de Supabase.
+                  Los duplicados exactos se unifican automáticamente en pantalla. Aquí ves los expedientes que comparten partes en distinto tribunal o aún tienen copias por consolidar en Supabase: usa <strong>"Fusionar"</strong> para unir todas sus actuaciones en un solo expediente sin perder historial.
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowDuplicatesOnly(false)}
-              className="px-3.5 py-2 rounded-xl bg-white border border-rose-200 hover:bg-rose-100 text-rose-800 text-xs font-bold transition-all whitespace-nowrap cursor-pointer shadow-2xs"
-            >
-              Ver todos los expedientes
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {isJefe && duplicatesAnalysis.pendingExactDbCount > 0 && (
+                <button
+                  type="button"
+                  disabled={isMerging}
+                  onClick={() => void handleConsolidatePendingExactInDb()}
+                  className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer shadow-2xs disabled:opacity-60"
+                >
+                  {isMerging ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <GitMerge className="w-3.5 h-3.5" />}
+                  <span>Consolidar exactos ({duplicatesAnalysis.pendingExactDbCount})</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowDuplicatesOnly(false)}
+                className="px-3.5 py-2 rounded-xl bg-white border border-rose-200 hover:bg-rose-100 text-rose-800 text-xs font-bold transition-all whitespace-nowrap cursor-pointer shadow-2xs"
+              >
+                Ver todos los expedientes
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -908,10 +1037,24 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                         <span className="text-[11px] sm:text-xs font-medium text-slate-500">
                           Sede: {exp.sede}
                         </span>
+                        {exp.mergedFromRefs && exp.mergedFromRefs.length > 0 && (
+                          <span
+                            className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1"
+                            title={`Unificado automáticamente con: ${exp.mergedFromRefs.join(', ')}`}
+                          >
+                            <GitMerge className="w-3 h-3 text-emerald-600 shrink-0" />
+                            Unificado (+{exp.mergedFromRefs.length})
+                          </span>
+                        )}
                         {dupInfo && (
-                          <span className="text-[11px] sm:text-xs font-black px-2 sm:px-2.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1 shadow-2xs">
-                            <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                            DUPLICADO
+                          <span
+                            className={`text-[11px] sm:text-xs font-black px-2 sm:px-2.5 py-0.5 rounded-md border flex items-center gap-1 shadow-2xs ${dupInfo.kind === 'exact'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                              }`}
+                          >
+                            <AlertTriangle className={`w-3.5 h-3.5 shrink-0 ${dupInfo.kind === 'exact' ? 'text-rose-600' : 'text-amber-600'}`} />
+                            {dupInfo.kind === 'exact' ? 'DUPLICADO' : 'OTRO TRIBUNAL'}
                           </span>
                         )}
                       </div>
@@ -924,14 +1067,19 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                       </div>
                     </div>
 
-                    {/* Alerta visible en la tarjeta si tiene duplicado */}
+                    {/* Alerta visible en la tarjeta si tiene duplicado o coincidencia */}
                     {dupInfo && (
-                      <div className="bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-rose-800 min-w-0">
+                      <div
+                        className={`border rounded-xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs min-w-0 ${dupInfo.kind === 'exact'
+                            ? 'bg-rose-50 border-rose-200 text-rose-800'
+                            : 'bg-amber-50 border-amber-200 text-amber-900'
+                          }`}
+                      >
                         <div className="flex items-start sm:items-center gap-2 font-bold min-w-0">
-                          <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5 sm:mt-0" />
-                          <span className="break-words">Expediente Repetido / Duplicado: {dupInfo.reason}</span>
+                          <AlertTriangle className={`w-4 h-4 flex-shrink-0 mt-0.5 sm:mt-0 ${dupInfo.kind === 'exact' ? 'text-rose-600' : 'text-amber-600'}`} />
+                          <span className="break-words">{dupInfo.reason}</span>
                         </div>
-                        <span className="text-[11px] text-rose-700 font-mono font-semibold break-all">
+                        <span className="text-[11px] font-mono font-semibold break-all">
                           Coincide con #{dupInfo.matches.map(m => m.numeroExpediente).join(', ')}
                         </span>
                       </div>
@@ -951,7 +1099,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                       </div>
 
                       {/* Control y Estado del Lapso Procesal */}
-                      <div className="md:col-span-3 flex flex-col justify-center min-w-0">
+                      <div className="md:col-span-2 flex flex-col justify-center min-w-0">
                         <BadgeLapsoProcesal
                           control={exp.controlProcesal}
                           onOpenConfig={() => setSelectedExpediente(exp)}
@@ -973,8 +1121,40 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                         </div>
                       </div>
 
-                      {/* Botón Ver Ficha y Eliminar (Solo Jefatura) */}
-                      <div className="md:col-span-2 flex items-center justify-end gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100 min-w-0">
+                      {/* Botón Fusionar / Eliminar (Solo Jefatura) y Ver Ficha sin solaparse */}
+                      <div className="md:col-span-3 flex flex-wrap items-center justify-end gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100 min-w-0">
+                        {isJefe && dupInfo && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMergeGroupCandidate({
+                                items: [exp, ...dupInfo.matches],
+                                selectedPrincipalId: exp.id,
+                              });
+                            }}
+                            className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-3 py-2 rounded-xl text-xs inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap"
+                            title="Unificar estos expedientes en uno solo conservando todas sus actuaciones (Solo Jefatura)"
+                          >
+                            <GitMerge className="w-3.5 h-3.5 shrink-0" />
+                            <span>Fusionar</span>
+                          </button>
+                        )}
+                        {isJefe && exp.mergedPendingSources && exp.mergedPendingSources.length > 0 && !dupInfo && (
+                          <button
+                            type="button"
+                            disabled={isMerging}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleMergeExpedientes([exp, ...(exp.mergedPendingSources || [])], exp.id);
+                            }}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-2 rounded-xl text-xs inline-flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs whitespace-nowrap disabled:opacity-60"
+                            title="Consolidar copias exactas en la base de datos de Supabase"
+                          >
+                            <GitMerge className="w-3.5 h-3.5 shrink-0" />
+                            <span>Consolidar</span>
+                          </button>
+                        )}
                         {isJefe && (
                           <button
                             type="button"
@@ -982,14 +1162,10 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                               e.stopPropagation();
                               setConfirmDeleteExp(exp);
                             }}
-                            className={`font-bold px-3 py-2.5 md:py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0 ${dupInfo
-                                ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs'
-                                : 'p-2.5 md:p-2 text-slate-400 hover:text-rose-600 bg-slate-50 md:bg-transparent hover:bg-rose-50 border border-slate-200 md:border-transparent hover:border-rose-200'
-                              }`}
-                            title={dupInfo ? 'Eliminar este expediente duplicado definitivamente (Solo Jefatura)' : 'Eliminar este expediente del sistema (Solo Jefatura)'}
+                            className="p-2 text-slate-400 hover:text-rose-600 bg-slate-50 md:bg-transparent hover:bg-rose-50 border border-slate-200 md:border-transparent hover:border-rose-200 rounded-xl transition-all cursor-pointer shrink-0"
+                            title="Eliminar este expediente del sistema (Solo Jefatura)"
                           >
                             <Trash2 className="w-4 h-4 shrink-0" />
-                            {dupInfo && <span>Eliminar Duplicado</span>}
                           </button>
                         )}
                         <button
@@ -997,7 +1173,7 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                             e.stopPropagation();
                             setSelectedExpediente(exp);
                           }}
-                          className="flex-1 md:flex-none bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold px-3.5 py-2.5 md:py-2 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm shadow-blue-500/20 cursor-pointer whitespace-nowrap"
+                          className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold px-3.5 py-2 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm shadow-blue-500/20 cursor-pointer whitespace-nowrap"
                         >
                           <Eye className="w-4 h-4 shrink-0" />
                           <span>Ficha</span>
@@ -1265,6 +1441,99 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
                 </button>
               </div>
             </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Modal de Fusión de Expedientes (Jefatura) */}
+      {mergeGroupCandidate && createPortal(
+        <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="bg-white border-t sm:border border-amber-200 w-full max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 rounded-t-3xl sm:rounded-3xl shadow-2xl space-y-4 text-slate-900 safe-area-pb">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
+                  <GitMerge className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-black text-slate-900">
+                    Fusionar Expedientes en Uno
+                  </h3>
+                  <p className="text-xs text-slate-600">
+                    Elige qué número quedará como principal. Todas las actuaciones se unirán sin borrar historial.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMergeGroupCandidate(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {mergeGroupCandidate.items.map(item => {
+                const selected = item.id === mergeGroupCandidate.selectedPrincipalId;
+                return (
+                  <label
+                    key={item.id}
+                    className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-colors ${selected
+                        ? 'bg-amber-50/70 border-amber-500 ring-1 ring-amber-500'
+                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
+                      }`}
+                  >
+                    <input
+                      type="radio"
+                      name="mergePrincipal"
+                      checked={selected}
+                      onChange={() =>
+                        setMergeGroupCandidate(prev =>
+                          prev ? { ...prev, selectedPrincipalId: item.id } : null
+                        )
+                      }
+                      className="mt-1 text-amber-600"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-black text-blue-800">#{item.numeroExpediente}</span>
+                        <span className="text-[11px] font-bold text-slate-500">
+                          {item.actuaciones?.length || 0} actuación(es)
+                        </span>
+                      </div>
+                      <div className="font-bold text-slate-900">{item.partes}</div>
+                      <div className="text-[11px] text-slate-600">{item.juzgado} • {item.sede}</div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={isMerging}
+                onClick={() => setMergeGroupCandidate(null)}
+                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isMerging}
+                onClick={() =>
+                  void handleMergeExpedientes(
+                    mergeGroupCandidate.items,
+                    mergeGroupCandidate.selectedPrincipalId
+                  )
+                }
+                className="flex-1 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-black rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60"
+              >
+                {isMerging ? <Loader2 className="w-4 h-4 animate-spin" /> : <GitMerge className="w-4 h-4" />}
+                <span>{isMerging ? 'Fusionando...' : 'Fusionar Expedientes'}</span>
+              </button>
+            </div>
           </div>
         </div>,
         document.body
