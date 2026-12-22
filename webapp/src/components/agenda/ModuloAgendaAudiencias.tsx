@@ -1003,14 +1003,24 @@ export default function ModuloAgendaAudiencias({
 
             {/* Search */}
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-slate-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Buscar título, tribunal o expediente..."
-                className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                className="w-full pl-9 pr-9 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-500 placeholder:font-normal bg-slate-50 focus:bg-white border border-slate-300 hover:border-slate-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 transition-colors"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Limpiar búsqueda"
+                  className="p-1 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             {/* Rectangular Type Segmented Filter (no rounded pills) */}
@@ -1319,9 +1329,9 @@ export default function ModuloAgendaAudiencias({
                 />
               </div>
 
-              {/* 3. Fecha y Hora */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              {/* 3. Fecha, Hora y Lugar en una fila limpia */}
+              <div className="grid grid-cols-2 sm:grid-cols-12 gap-3">
+                <div className="col-span-1 sm:col-span-4">
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Fecha *
                   </label>
@@ -1330,10 +1340,10 @@ export default function ModuloAgendaAudiencias({
                     required
                     value={fecha}
                     onChange={e => setFecha(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                    className="w-full h-[38px] px-2.5 py-2 text-sm text-slate-900 border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
                   />
                 </div>
-                <div>
+                <div className="col-span-1 sm:col-span-3">
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Hora *
                   </label>
@@ -1342,14 +1352,10 @@ export default function ModuloAgendaAudiencias({
                     required
                     value={horaInicio}
                     onChange={e => setHoraInicio(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                    className="w-full h-[38px] px-2.5 py-2 text-sm text-slate-900 border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
                   />
                 </div>
-              </div>
-
-              {/* 4. Lugar y Expediente perfectamente alineados */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
+                <div className="col-span-2 sm:col-span-5">
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Lugar / Tribunal (opcional)
                   </label>
@@ -1357,22 +1363,24 @@ export default function ModuloAgendaAudiencias({
                     type="text"
                     value={lugar}
                     onChange={e => setLugar(e.target.value)}
-                    placeholder="Ej: Palacio de Justicia / Despacho"
-                    className="w-full h-[38px] px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                    placeholder="Ej: Palacio de Justicia"
+                    className="w-full h-[38px] px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
                   />
                 </div>
-                <div>
-                  <ExpedienteComboboxInput
-                    label="Expediente (opcional)"
-                    hideHint
-                    labelClassName="block text-xs font-bold text-slate-700 truncate"
-                    inputClassName="w-full h-[38px] pl-9 pr-14 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 outline-none focus:border-slate-900"
-                    value={expedienteRelacionado}
-                    expedientesList={expedientesList}
-                    onChange={val => setExpedienteRelacionado(val)}
-                    placeholder="Buscar o escribir caso..."
-                  />
-                </div>
+              </div>
+
+              {/* 4. Buscador de Expediente a todo lo ancho para mejor lectura */}
+              <div>
+                <ExpedienteComboboxInput
+                  label="Expediente relacionado (opcional)"
+                  hideHint
+                  labelClassName="block text-xs font-bold text-slate-700 truncate"
+                  inputClassName="w-full h-[40px] pl-9 pr-14 py-2 text-sm font-semibold bg-slate-50 focus:bg-white border border-slate-300 hover:border-slate-400 rounded-lg text-slate-900 placeholder:text-slate-500 placeholder:font-normal outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 transition-colors"
+                  value={expedienteRelacionado}
+                  expedientesList={expedientesList}
+                  onChange={val => setExpedienteRelacionado(val)}
+                  placeholder="Buscar por número, cliente o asunto (o escribir directo)..."
+                />
               </div>
 
               {/* Extras opcionales ocultos por defecto para no recargar el formulario */}

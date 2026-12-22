@@ -110,7 +110,13 @@ export function installGlobalModalScrollLock(): () => void {
     lastTouchY = currentY;
 
     const overlay = findEnclosingOverlay(e.target);
-    if (!overlay || !canScrollInDirection(e.target, overlay, deltaX, deltaY)) {
+    const allowScrollEl =
+      e.target instanceof Element
+        ? e.target.closest('[data-modal-allow-scroll="true"]')
+        : null;
+    const scrollRoot =
+      overlay || (allowScrollEl instanceof HTMLElement ? allowScrollEl : null);
+    if (!scrollRoot || !canScrollInDirection(e.target, scrollRoot, deltaX, deltaY)) {
       if (e.cancelable) e.preventDefault();
     }
   };

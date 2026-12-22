@@ -779,13 +779,13 @@ export default function ModuloExpedientes({ isAdmin: propIsAdmin }: ModuloExpedi
         {/* Buscador simple y directo */}
         <div className="bg-[#eef4ff] border border-blue-200 p-3 sm:p-3.5 rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 min-w-0">
             <div className="lg:col-span-6 sm:col-span-2 relative min-w-0">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4 pointer-events-none" />
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-blue-600 w-4 h-4 pointer-events-none" />
               <input
                 type="text"
                 placeholder="Buscar por cliente, partes, N° expediente o tribunal..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-10 pr-16 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all shadow-2xs"
+                className="w-full pl-10 pr-16 py-2.5 bg-white border border-blue-300 rounded-xl text-slate-900 font-medium placeholder:text-slate-500 placeholder:font-normal text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all shadow-2xs"
               />
               {searchTerm && (
                 <button
