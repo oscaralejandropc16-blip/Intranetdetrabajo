@@ -51,16 +51,6 @@ function normalizeStr(raw?: string | null): string {
     .trim();
 }
 
-function getYesterdayYmd(todayYmd: string): string {
-  try {
-    const dt = new Date(`${todayYmd}T12:00:00Z`);
-    dt.setUTCDate(dt.getUTCDate() - 1);
-    return dt.toISOString().slice(0, 10);
-  } catch {
-    return todayYmd;
-  }
-}
-
 function toInputHHmm(rawTime?: string | null, fallback = '08:30'): string {
   if (!rawTime) return fallback;
   const s = String(rawTime).trim();
@@ -143,7 +133,7 @@ export default function RegularizarBitacoraModal({
   const todayStr = getLocalTodayString();
   const [employees, setEmployees] = useState<SystemUser[]>([]);
   const [selectedUser, setSelectedUser] = useState('');
-  const [fecha, setFecha] = useState(() => getYesterdayYmd(todayStr));
+  const [fecha, setFecha] = useState('');
   const [horaEntrada, setHoraEntrada] = useState('08:30');
   const [horaSalida, setHoraSalida] = useState('17:00');
   const [actRows, setActRows] = useState<SimpleActRow[]>([]);
@@ -165,6 +155,19 @@ export default function RegularizarBitacoraModal({
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
+
+    if (initialDraft?.user) {
+      setSelectedUser(String(initialDraft.user));
+      setFecha(String(initialDraft.date || initialDraft.fecha || '').slice(0, 10));
+    } else {
+      // Abrir siempre en blanco para evitar regularizar por error al empleado equivocado
+      setSelectedUser('');
+      setFecha('');
+    }
+    setComentarioAdmin('Cierre regularizado por Jefatura (olvido de cierre del día).');
+    setAprobarDeInmediato(true);
+    setErrorMsg(null);
+
     Promise.allSettled([
       supabaseGetSystemUsers(false),
       supabaseGetDeletedUsers(),
@@ -180,24 +183,14 @@ export default function RegularizarBitacoraModal({
       if (initialDraft?.user) {
         const initKey = getCanonicalBitacoraUserKey(initialDraft.user);
         const found = list.find(u => getCanonicalBitacoraUserKey(u.fullName || u.username) === initKey);
-        setSelectedUser(found ? (found.fullName || found.username) : String(initialDraft.user));
-      } else if (list.length > 0) {
-        const firstEmp = list.find(u => u.role === 'empleado') || list[0];
-        setSelectedUser(prev => prev || (firstEmp.fullName || firstEmp.username));
+        if (found) {
+          setSelectedUser(found.fullName || found.username);
+        }
       }
     });
 
-    if (initialDraft) {
-      setFecha(String(initialDraft.date || initialDraft.fecha || getYesterdayYmd(todayStr)).slice(0, 10));
-    } else {
-      setFecha(getYesterdayYmd(todayStr));
-    }
-    setComentarioAdmin('Cierre regularizado por Jefatura (olvido de cierre del día).');
-    setAprobarDeInmediato(true);
-    setErrorMsg(null);
-
     return () => { active = false; };
-  }, [isOpen, initialDraft, todayStr]);
+  }, [isOpen, initialDraft]);
 
   const matchingDraft = useMemo(() => {
     if (!selectedUser || !fecha) return null;
@@ -414,10 +407,12 @@ export default function RegularizarBitacoraModal({
               <div className="relative">
                 <UserCheck className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <select
+                  required
                   value={selectedUser}
                   onChange={e => setSelectedUser(e.target.value)}
                   className="w-full h-[38px] pl-9 pr-3 text-sm font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
                 >
+                  <option value="">-- Selecciona colaborador --</option>
                   {employees.map(u => {
                     const label = u.fullName || u.username;
                     return (
@@ -449,7 +444,11 @@ export default function RegularizarBitacoraModal({
           </div>
 
           {/* Estado detectado para esa fecha */}
-          {matchingDraft ? (
+          {!selectedUser || !fecha ? (
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 text-xs">
+              Elige arriba el <strong>colaborador</strong> y la <strong>fecha</strong> para revisar si dejó un borrador guardado o registrar su cierre manualmente.
+            </div>
+          ) : matchingDraft ? (
             <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs font-medium flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
               <span>
