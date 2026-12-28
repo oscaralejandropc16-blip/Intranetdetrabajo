@@ -23,7 +23,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import SystemAlertModal, { type AlertType } from './common/SystemAlertModal';
 import LiveChatModule, { playNotificationSound } from './chat/LiveChatModule';
-import { normalizeSupervisorName, getServerDate, formatTime12h, parseDateAndTime, getUserDepartment, checkIsHectorUser, supabaseBootstrapEmployee, supabaseUploadFile, doesKantNotificationMatchUser, supabaseConfirmNotifRead } from '../lib/supabaseAdapter';
+import { normalizeSupervisorName, getServerDate, formatTime12h, parseDateAndTime, getUserDepartment, checkIsHectorUser, supabaseBootstrapEmployee, supabaseUploadFile, doesKantNotificationMatchUser, supabaseConfirmNotifRead, supabaseDiscardBitacoraDraft } from '../lib/supabaseAdapter';
 import { ensureAttachedFilesUploaded } from '../lib/fileUploadUtils';
 import { cleanLocationForPdf } from '../lib/locationUtils';
 import { AppShell, type NavGroup } from './ui/AppShell';
@@ -176,6 +176,8 @@ export default function EmployeeDashboard() {
     const [clockOut, setClockOut] = useState<Date | null>(null);
     const [closingDay, setClosingDay] = useState(false);
     const endDayInFlightRef = useRef(false);
+    const [pendingPastDraft, setPendingPastDraft] = useState<any | null>(null);
+    const [closingPastDraft, setClosingPastDraft] = useState(false);
     const [reportSubmitted, setReportSubmitted] = useState(false);
     const [loadingLocation, setLoadingLocation] = useState(false);
     const [loadingDraft, setLoadingDraft] = useState(true);
@@ -809,6 +811,15 @@ export default function EmployeeDashboard() {
             const localDraft = localIsStale ? null : rawLocalDraft;
 
             if (response.data && typeof response.data === 'object') {
+                const pastDraft = response.data.pendingPreviousDraft;
+                if (pastDraft && pastDraft.fecha && !knownSubmittedDates.includes(pastDraft.fecha)) {
+                    const dismissedKey = `rd_dismissed_past_draft_${userNameKey}_${pastDraft.fecha}`;
+                    const isDismissed = localStorage.getItem(dismissedKey) === 'true';
+                    setPendingPastDraft(isDismissed ? null : pastDraft);
+                } else {
+                    setPendingPastDraft(null);
+                }
+
                 if (response.data.dayClosed) {
                     cacheSubmittedDates([todayStr, ...knownSubmittedDates]);
                     setReportSubmitted(true);
@@ -1495,6 +1506,102 @@ export default function EmployeeDashboard() {
         } finally {
             endDayInFlightRef.current = false;
         }
+    };
+
+    const handleClosePendingPastDraft = async () => {
+        if (!pendingPastDraft || closingPastDraft) return;
+        setClosingPastDraft(true);
+        try {
+            const pastDate = String(pendingPastDraft.fecha || '').slice(0, 10);
+            const pastActs: Actuacion[] = Array.isArray(pendingPastDraft.actuaciones) ? pendingPastDraft.actuaciones : [];
+            const pastIngs: Ingreso[] = Array.isArray(pendingPastDraft.ingresos) ? pendingPastDraft.ingresos : [];
+            const pastProgs: Programacion[] = Array.isArray(pendingPastDraft.programaciones) ? pendingPastDraft.programaciones : [];
+            const pastFiles: any[] = Array.isArray(pendingPastDraft.attachedFiles)
+                ? pendingPastDraft.attachedFiles.filter((f: any) => f && f.url && !String(f.url).includes('supabase.co/storage'))
+                : [];
+
+            const finalPastActs =
+                pastActs.length > 0 || pastIngs.length > 0 || pastProgs.length > 0
+                    ? pastActs
+                    : [{
+                        id: 'act-late-' + Date.now(),
+                        hora: safeFormatTime(pendingPastDraft.clockIn, '08:30 AM'),
+                        numeroAsunto: 'Cierre de Jornada Pendiente',
+                        partes: currentUserName || 'Colaborador',
+                        actuacion: 'Cierre posterior de jornada abierta sin cierre en el día correspondiente.',
+                        observaciones: 'Cerrado posteriormente desde recuperación de borrador.',
+                        estado: 'Completada' as const
+                    }];
+
+            const reportText = finalPastActs.length > 0
+                ? finalPastActs.map(a => `[${a.hora}] ${a.actuacion} (${a.numeroAsunto})`).join('\n')
+                : 'Jornada recuperada de borrador anterior.';
+
+            const progText = pastProgs.length > 0
+                ? pastProgs.map(p => `[${p.fecha} ${p.hora}] ${p.organismoTribunal} - ${p.tipoActuacion}`).join('\n')
+                : 'Sin programación futura.';
+
+            const locSalida = await getGeolocation().catch(() => 'Cierre posterior');
+            const locEntrada = pendingPastDraft.ubicacionEntrada && !String(pendingPastDraft.ubicacionEntrada).includes('Detectando')
+                ? pendingPastDraft.ubicacionEntrada
+                : locSalida;
+
+            const resp = await submitToServer('/rd-intranet/v1/submit', {
+                reporte_hoy: reportText,
+                programacion_manana: progText,
+                hora_entrada: pendingPastDraft.clockIn ? safeFormatTime(pendingPastDraft.clockIn, '08:30 AM') : '08:30 AM',
+                ubicacion_entrada: locEntrada,
+                ubicacion_salida: locSalida,
+                ingresos: pastIngs,
+                actuaciones: finalPastActs,
+                programaciones: pastProgs,
+                attachedFiles: pastFiles,
+                evidences: pastFiles,
+                pdf_base64: '',
+                fecha_reporte: pastDate,
+                cierre_retrasado: '1',
+                draft_id: pendingPastDraft.id
+            });
+
+            if (!resp?.success) {
+                throw new Error(resp?.message || 'No se pudo cerrar la jornada anterior.');
+            }
+
+            const userName = (localStorage.getItem('rd_user_name') || 'unknown').toLowerCase().trim();
+            cacheSubmittedDates([pastDate, ...getCachedSubmittedDates()]);
+            localStorage.removeItem(`rd_cached_user_history_${userName.replace(/[^a-z0-9]/g, '_')}`);
+            setPendingPastDraft(null);
+            setSystemAlert({
+                isOpen: true,
+                type: 'success',
+                title: '¡Jornada Anterior Cerrada!',
+                message: `Tu bitácora pendiente del ${pastDate} quedó guardada en el historial oficial sin afectar tu jornada de hoy.`
+            });
+        } catch (err: any) {
+            setSystemAlert({
+                isOpen: true,
+                type: 'error',
+                title: 'Error al Cerrar Jornada Anterior',
+                message: err?.message || 'No se pudo cerrar la jornada anterior. También puedes pedir a Jefatura que la regularice.'
+            });
+        } finally {
+            setClosingPastDraft(false);
+        }
+    };
+
+    const handleDiscardPendingPastDraft = async () => {
+        if (!pendingPastDraft || closingPastDraft) return;
+        const pastDate = String(pendingPastDraft.fecha || '').slice(0, 10);
+        const userNameKey = (localStorage.getItem('rd_user_name') || 'unknown').toLowerCase().trim();
+        try {
+            localStorage.setItem(`rd_dismissed_past_draft_${userNameKey}_${pastDate}`, 'true');
+            await supabaseDiscardBitacoraDraft({
+                draftId: pendingPastDraft.id,
+                fecha: pastDate,
+                userName: currentUserName
+            });
+        } catch { /* ignore */ }
+        setPendingPastDraft(null);
     };
 
     const totalActuaciones = actuaciones.length;
@@ -2266,6 +2373,45 @@ export default function EmployeeDashboard() {
                         </div>
                     );
                 })()}
+
+                {/* BANNER DE BORRADOR DE DÍA ANTERIOR SIN CERRAR (RECUPERACIÓN AUTOMÁTICA) */}
+                {pendingPastDraft && !isLateClosure && (
+                    <div className="bg-amber-50 border-2 border-amber-300 text-amber-950 p-4 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-start gap-3">
+                            <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                            <div>
+                                <p className="font-extrabold text-xs sm:text-sm">
+                                    Tienes una bitácora pendiente sin cerrar del {pendingPastDraft.fecha}
+                                </p>
+                                <p className="text-xs text-amber-900 mt-0.5">
+                                    Entrada: <strong>{pendingPastDraft.clockIn ? safeFormatTime(pendingPastDraft.clockIn, '08:30 AM') : 'Registrada'}</strong>
+                                    {' • '}
+                                    {Array.isArray(pendingPastDraft.actuaciones) ? pendingPastDraft.actuaciones.length : 0} actuación(es),
+                                    {' '}
+                                    {Array.isArray(pendingPastDraft.ingresos) ? pendingPastDraft.ingresos.length : 0} ingreso(s) guardados en la nube.
+                                </p>
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                                type="button"
+                                onClick={handleDiscardPendingPastDraft}
+                                disabled={closingPastDraft}
+                                className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 font-semibold text-xs cursor-pointer disabled:opacity-50"
+                            >
+                                Descartar
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleClosePendingPastDraft}
+                                disabled={closingPastDraft}
+                                className="px-4 py-1.5 bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs rounded-lg shadow-xs disabled:opacity-60 transition-colors cursor-pointer"
+                            >
+                                {closingPastDraft ? 'Cerrando...' : `Cerrar Bitácora del ${pendingPastDraft.fecha}`}
+                            </button>
+                        </div>
+                    </div>
+                )}
 
                 {/* BANNER DE RETRASO */}
                 {isLateClosure && !reportSubmitted && (

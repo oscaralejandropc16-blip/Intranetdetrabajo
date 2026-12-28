@@ -1160,42 +1160,118 @@ export function getLocalTodayString(): string {
   return getVenezuelaDateTime(getServerDateSync()).dateStr;
 }
 
+function extractBitacoraUserKeyword(userName: string): string {
+  const clean = String(userName || '').toLowerCase().trim();
+  if (clean.includes('mariela')) return 'mariela';
+  if (clean.includes('carmen')) return 'carmen';
+  if (clean.includes('castillo')) return 'castillo';
+  if (clean.includes('hector')) return 'hector';
+  if (clean.includes('oscar')) return 'oscar';
+  if (clean.includes('luis')) return 'luis';
+  if (clean.includes('victor')) return 'victor';
+  return clean;
+}
+
+function getDraftIsoDate(row: any): string {
+  const rawFecha = String(row?.fecha || row?.date || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(rawFecha)) return rawFecha.slice(0, 10);
+  const rawClockIn = row?.draft_data?.clockIn || row?.clockIn;
+  if (rawClockIn) {
+    try {
+      const parsed = new Date(rawClockIn);
+      if (!isNaN(parsed.getTime())) {
+        return getVenezuelaDateTime(parsed).dateStr;
+      }
+    } catch { /* ignore */ }
+  }
+  return '';
+}
+
+function parseBitacoraJsonArray(val: any): any[] {
+  if (!val) return [];
+  if (typeof val === 'string') {
+    try {
+      const parsed = JSON.parse(val);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(val) ? val : [];
+}
+
+function sanitizeCleanEvidences(rawEvs: any[]): any[] {
+  return (Array.isArray(rawEvs) ? rawEvs : [])
+    .filter((ev: any) => ev && (ev.url || ev.name || ev.size))
+    .map((e: any) => ({
+      name: e.name || 'evidencia.pdf',
+      size: e.size || 0,
+      type: e.type || 'application/pdf',
+      url: e.url || '',
+      note: e.note || '',
+      uploaded_at: e.uploaded_at || new Date().toISOString()
+    }));
+}
+
+async function upsertBitacoraIngresosToExpedientes(ingresos: any[], responsable: string): Promise<void> {
+  if (!Array.isArray(ingresos) || ingresos.length === 0) return;
+  for (const ing of ingresos) {
+    if (!ing?.numeroExpediente) continue;
+    await supabase.from('expedientes').upsert({
+      numero: (ing.numeroExpediente || '').trim(),
+      titulo: (ing.partes || ing.titulo || '').trim(),
+      cliente: ing.cliente || '',
+      materia: ing.materia || ing.tipo || 'Judicial',
+      tribunal: (ing.organismoTribunal || ing.tribunal || '').trim(),
+      abogado_responsable: responsable,
+      estado: 'activo'
+    }, { onConflict: 'numero' });
+  }
+}
+
+async function cleanupMatchingDraftsForDate(
+  targetUser: string,
+  targetFecha: string,
+  specificDraftId?: string
+): Promise<void> {
+  const userKeyword = extractBitacoraUserKeyword(targetUser);
+  if (!userKeyword) return;
+
+  try {
+    const { data: userDrafts } = await supabase
+      .from('bitacora_drafts')
+      .select('id, fecha, draft_data')
+      .or(`draft_data->>user.ilike.%${userKeyword}%,draft_data->>user_name.ilike.%${userKeyword}%`);
+
+    const idsToDelete = (userDrafts || [])
+      .filter((r: any) => {
+        if (specificDraftId && String(r.id) === String(specificDraftId)) return true;
+        const dUser = r.draft_data?.user || r.draft_data?.user_name || '';
+        if (!matchesBitacoraUserName(dUser, targetUser)) return false;
+        return getDraftIsoDate(r) === targetFecha;
+      })
+      .map((r: any) => r.id);
+
+    if (idsToDelete.length > 0) {
+      await supabase
+        .from('bitacora_drafts')
+        .delete()
+        .in('id', idsToDelete);
+    }
+  } catch (draftCleanErr) {
+    console.warn('Advertencia al limpiar borrador tras envío:', draftCleanErr);
+  }
+}
+
 export async function supabaseSubmitBitacora(params: Record<string, any>): Promise<any> {
   const currentUser = localStorage.getItem('rd_user_name') || 'Usuario';
 
-  const parseJsonField = (val: any) => {
-    if (!val) return [];
-    if (typeof val === 'string') {
-      try { return JSON.parse(val); } catch { return []; }
-    }
-    return Array.isArray(val) ? val : [];
-  };
+  const actuaciones = parseBitacoraJsonArray(params.actuaciones);
+  const ingresos = parseBitacoraJsonArray(params.ingresos);
+  const programaciones = parseBitacoraJsonArray(params.programaciones);
+  const evidences = sanitizeCleanEvidences(parseBitacoraJsonArray(params.attachedFiles || params.evidences));
 
-  const actuaciones = parseJsonField(params.actuaciones);
-  const ingresos = parseJsonField(params.ingresos);
-  const programaciones = parseJsonField(params.programaciones);
-  let evidences = parseJsonField(params.attachedFiles || params.evidences);
-  // Filtrar adjuntos rotos que no tengan URL válida (nunca vincular a storageList[0] ajeno)
-  if (Array.isArray(evidences)) {
-    evidences = evidences.filter((ev: any) => ev && (ev.url || ev.name || ev.size));
-  }
-
-  // Si se incluyeron ingresos de expedientes, registrarlos en la tabla expedientes
-  if (ingresos.length > 0) {
-    for (const ing of ingresos) {
-      if (ing.numeroExpediente) {
-        await supabase.from('expedientes').upsert({
-          numero: (ing.numeroExpediente || '').trim(),
-          titulo: (ing.partes || ing.titulo || '').trim(),
-          cliente: ing.cliente || '',
-          materia: ing.materia || ing.tipo || 'Judicial',
-          tribunal: (ing.organismoTribunal || ing.tribunal || '').trim(),
-          abogado_responsable: currentUser,
-          estado: 'activo'
-        }, { onConflict: 'numero' });
-      }
-    }
-  }
+  await upsertBitacoraIngresosToExpedientes(ingresos, currentUser);
 
   const serverNow = await getServerDate();
   const venezuela = getVenezuelaDateTime(serverNow);
@@ -1205,15 +1281,6 @@ export async function supabaseSubmitBitacora(params: Record<string, any>): Promi
   const horaSalidaOficial = venezuela.time12;
   const horaEntradaOficial = formatTime12h(params.hora_entrada) || venezuela.time12;
 
-  const cleanEvidences = evidences.map((e: any) => ({
-    name: e.name || 'evidencia.pdf',
-    size: e.size || 0,
-    type: e.type || 'application/pdf',
-    url: e.url || '',
-    note: e.note || '',
-    uploaded_at: e.uploaded_at || new Date().toISOString()
-  }));
-
   const newBitacora = {
     user_name: currentUser,
     fecha,
@@ -1222,11 +1289,11 @@ export async function supabaseSubmitBitacora(params: Record<string, any>): Promi
     resumen: params.reporte_hoy || '',
     ubicacion_entrada: params.ubicacion_entrada || '',
     ubicacion_salida: params.ubicacion_salida || '',
-    cierre_retrasado: params.cierre_retrasado === true || params.cierre_retrasado === 'true',
+    cierre_retrasado: params.cierre_retrasado === true || params.cierre_retrasado === 'true' || params.cierre_retrasado === '1',
     actuaciones,
     ingresos,
     programaciones,
-    evidences: cleanEvidences,
+    evidences,
     pdf_base64: '',
     estado: 'pendiente'
   };
@@ -1299,35 +1366,13 @@ export async function supabaseSubmitBitacora(params: Record<string, any>): Promi
     );
   }
 
-  // Limpiar cualquier borrador del usuario para hoy o remanente (filtrado directo en servidor para evitar timeouts)
-  const cleanCurrent = currentUser.toLowerCase().trim();
-  let userKeyword = cleanCurrent;
-  if (cleanCurrent.includes('mariela')) userKeyword = 'mariela';
-  else if (cleanCurrent.includes('carmen')) userKeyword = 'carmen';
-  else if (cleanCurrent.includes('castillo')) userKeyword = 'castillo';
-  else if (cleanCurrent.includes('hector')) userKeyword = 'hector';
-  else if (cleanCurrent.includes('oscar')) userKeyword = 'oscar';
-  else if (cleanCurrent.includes('luis')) userKeyword = 'luis';
-  else if (cleanCurrent.includes('victor')) userKeyword = 'victor';
-
-  try {
-    const { data: userDrafts } = await supabase
-      .from('bitacora_drafts')
-      .select('id')
-      .or(`draft_data->>user.ilike.%${userKeyword}%,draft_data->>user_name.ilike.%${userKeyword}%`);
-
-    if (userDrafts && userDrafts.length > 0) {
-      await supabase
-        .from('bitacora_drafts')
-        .delete()
-        .in('id', userDrafts.map(r => r.id));
-    }
-  } catch (draftCleanErr) {
-    console.warn('Advertencia al limpiar borrador tras envío:', draftCleanErr);
-  }
+  // Limpiar solo el borrador correspondiente a la fecha cerrada (sin borrar otros días activos)
+  await cleanupMatchingDraftsForDate(currentUser, fecha, params.draft_id);
 
   invalidateMemCache('bitacoras:');
+  invalidateMemCache('all_drafts:');
   invalidateMemCache('expedientes:');
+  invalidateMemCache('draft:');
 
   return {
     success: true,
@@ -1337,6 +1382,130 @@ export async function supabaseSubmitBitacora(params: Record<string, any>): Promi
     fecha,
     message: 'Bitácora guardada y verificada en la base de datos.'
   };
+}
+
+/**
+ * Permite a Jefatura regularizar y cerrar oficialmente una bitácora olvidada de un colaborador
+ * (recuperando su borrador si existe o creando el registro del día pasado).
+ */
+export async function supabaseAdminRegularizarBitacora(params: {
+  targetUser: string;
+  fecha: string;
+  horaEntrada?: string;
+  horaSalida?: string;
+  actuaciones?: any[];
+  ingresos?: any[];
+  programaciones?: any[];
+  evidences?: any[];
+  ubicacionEntrada?: string;
+  ubicacionSalida?: string;
+  comentarioAdmin?: string;
+  supervisadoPor?: string;
+  aprobar?: boolean;
+  draftId?: string;
+}): Promise<{ success: boolean; bitacoraId: string; fecha: string }> {
+  const targetUser = String(params.targetUser || '').trim();
+  const fecha = String(params.fecha || '').trim().slice(0, 10);
+  if (!targetUser || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+    throw new Error('Debes indicar el colaborador y una fecha válida (YYYY-MM-DD).');
+  }
+
+  const actuaciones = parseBitacoraJsonArray(params.actuaciones);
+  const ingresos = parseBitacoraJsonArray(params.ingresos);
+  const programaciones = parseBitacoraJsonArray(params.programaciones);
+  const evidences = sanitizeCleanEvidences(parseBitacoraJsonArray(params.evidences));
+
+  await upsertBitacoraIngresosToExpedientes(ingresos, targetUser);
+
+  const horaEntradaOficial = formatTime12h(params.horaEntrada || '08:30 AM') || '08:30 AM';
+  const horaSalidaOficial = formatTime12h(params.horaSalida || '05:00 PM') || '05:00 PM';
+  const supervisadoPor = params.aprobar !== false
+    ? normalizeSupervisorName(params.supervisadoPor || localStorage.getItem('rd_user_name') || 'Jefatura', fecha)
+    : '';
+  const comentarioAdmin = String(params.comentarioAdmin || '').trim() || 'Cierre regularizado por Jefatura (olvido de cierre del día).';
+
+  const reportText = actuaciones.length > 0
+    ? actuaciones.map(a => `[${a.hora || horaEntradaOficial}] ${a.actuacion || ''}${a.numeroAsunto ? ` (${a.numeroAsunto})` : ''}`).join('\n')
+    : 'Jornada regularizada por Jefatura.';
+
+  const bitacoraPayload = {
+    user_name: targetUser,
+    fecha,
+    hora_entrada: horaEntradaOficial,
+    hora_salida: horaSalidaOficial,
+    resumen: reportText,
+    ubicacion_entrada: params.ubicacionEntrada || 'Regularizada por Jefatura',
+    ubicacion_salida: params.ubicacionSalida || 'Regularizada por Jefatura',
+    cierre_retrasado: true,
+    actuaciones,
+    ingresos,
+    programaciones,
+    evidences,
+    pdf_base64: '',
+    comentario_admin: comentarioAdmin,
+    supervisado_por: supervisadoPor,
+    estado: params.aprobar !== false ? 'aprobado' : 'pendiente',
+    updated_at: new Date().toISOString()
+  };
+
+  const { data: sameDayRows } = await supabase
+    .from('bitacoras')
+    .select('id, user_name, fecha')
+    .eq('fecha', fecha)
+    .order('created_at', { ascending: false });
+
+  const existingSameDay = (sameDayRows || []).find((b: any) =>
+    matchesBitacoraUserName(b.user_name, targetUser)
+  );
+
+  let targetBitacoraId: string | number | null = null;
+  if (existingSameDay?.id) {
+    const { error: updErr } = await supabase
+      .from('bitacoras')
+      .update(bitacoraPayload)
+      .eq('id', existingSameDay.id);
+    if (updErr) {
+      throw new Error(updErr.message || 'No se pudo actualizar la bitácora regularizada.');
+    }
+    targetBitacoraId = existingSameDay.id;
+  } else {
+    const { data: insData, error: insErr } = await supabase
+      .from('bitacoras')
+      .insert(bitacoraPayload)
+      .select('id')
+      .single();
+    if (insErr || !insData?.id) {
+      throw new Error(insErr?.message || 'No se pudo registrar la bitácora regularizada.');
+    }
+    targetBitacoraId = insData.id;
+  }
+
+  await cleanupMatchingDraftsForDate(targetUser, fecha, params.draftId);
+  invalidateMemCache('bitacoras:');
+  invalidateMemCache('all_drafts:');
+  invalidateMemCache('expedientes:');
+  invalidateMemCache('draft:');
+
+  return {
+    success: true,
+    bitacoraId: String(targetBitacoraId),
+    fecha
+  };
+}
+
+export async function supabaseDiscardBitacoraDraft(params: {
+  draftId?: string;
+  fecha?: string;
+  userName?: string;
+}): Promise<boolean> {
+  if (params.draftId) {
+    await supabase.from('bitacora_drafts').delete().eq('id', params.draftId);
+  } else if (params.userName && params.fecha) {
+    await cleanupMatchingDraftsForDate(params.userName, params.fecha);
+  }
+  invalidateMemCache('all_drafts:');
+  invalidateMemCache('draft:');
+  return true;
 }
 
 export async function supabaseAdminUpdateBitacora(params: Record<string, any>): Promise<any> {
@@ -1454,6 +1623,40 @@ export async function supabaseGetDraft(): Promise<any> {
     const submittedDates = Array.from(new Set(userBitacoras.map(b => b.fecha).filter(Boolean)));
     const existingBitacora = userBitacoras.find(b => candidateDates.includes(b.fecha));
 
+    const userKeyword = extractBitacoraUserKeyword(currentUser);
+
+    // 2. Consultar borradores de los últimos 14 días (hoy + posibles jornadas olvidadas sin cerrar)
+    const { data: recentRows, error } = await supabase
+      .from('bitacora_drafts')
+      .select('id, draft_data, updated_at, fecha')
+      .gte('fecha', twoWeeksAgoStr)
+      .or(`draft_data->>user.ilike.%${userKeyword}%,draft_data->>user_name.ilike.%${userKeyword}%`)
+      .order('updated_at', { ascending: false })
+      .limit(15);
+
+    const matchingUserRows = !error && Array.isArray(recentRows)
+      ? recentRows.filter(r => matchesBitacoraUserName(r.draft_data?.user || r.draft_data?.user_name, currentUser))
+      : [];
+
+    const pastOpenRow = matchingUserRows.find(r => {
+      const rFecha = getDraftIsoDate(r);
+      if (!rFecha || rFecha >= localToday || candidateDates.includes(rFecha)) return false;
+      if (submittedDates.includes(rFecha)) return false;
+      const d = r.draft_data || {};
+      const hasActs = Array.isArray(d.actuaciones) && d.actuaciones.length > 0;
+      const hasIngs = Array.isArray(d.ingresos) && d.ingresos.length > 0;
+      const hasProgs = Array.isArray(d.programaciones) && d.programaciones.length > 0;
+      return Boolean(d.clockIn || hasActs || hasIngs || hasProgs);
+    });
+
+    const pendingPreviousDraft = pastOpenRow
+      ? {
+          id: pastOpenRow.id,
+          fecha: getDraftIsoDate(pastOpenRow),
+          ...(pastOpenRow.draft_data || {}),
+        }
+      : null;
+
     if (existingBitacora) {
       const inDate = parseDateAndTime(existingBitacora.fecha, existingBitacora.hora_entrada);
       const outDate = parseDateAndTime(existingBitacora.fecha, existingBitacora.hora_salida);
@@ -1463,38 +1666,18 @@ export async function supabaseGetDraft(): Promise<any> {
         clockIn: inDate ? inDate.toISOString() : null,
         clockOut: outDate ? outDate.toISOString() : new Date().toISOString(),
         submittedDates,
+        pendingPreviousDraft,
         draft: null
       };
     }
 
-    let userKeyword = cleanCur;
-    if (cleanCur.includes('mariela')) userKeyword = 'mariela';
-    else if (cleanCur.includes('carmen')) userKeyword = 'carmen';
-    else if (cleanCur.includes('castillo')) userKeyword = 'castillo';
-    else if (cleanCur.includes('hector')) userKeyword = 'hector';
-    else if (cleanCur.includes('oscar')) userKeyword = 'oscar';
-    else if (cleanCur.includes('luis')) userKeyword = 'luis';
-    else if (cleanCur.includes('victor')) userKeyword = 'victor';
-
-    // 2. Si no ha cerrado, buscar el borrador activo (filtrado en servidor para máxima velocidad)
-    const { data: rows, error } = await supabase
-      .from('bitacora_drafts')
-      .select('id, draft_data, updated_at, fecha')
-      .in('fecha', candidateDates)
-      .or(`draft_data->>user.ilike.%${userKeyword}%,draft_data->>user_name.ilike.%${userKeyword}%`)
-      .order('updated_at', { ascending: false });
-
-    if (error || !rows || rows.length === 0) {
-      return { draft: null, submittedDates };
-    }
-
-    const userRow = rows.find(r => matchesBitacoraUserName(r.draft_data?.user || r.draft_data?.user_name, currentUser));
+    const userRow = matchingUserRows.find(r => candidateDates.includes(r.fecha));
 
     if (!userRow || !userRow.draft_data) {
-      return { draft: null, submittedDates };
+      return { draft: null, submittedDates, pendingPreviousDraft };
     }
 
-    return { draft: userRow.draft_data, ...userRow.draft_data, submittedDates };
+    return { draft: userRow.draft_data, ...userRow.draft_data, submittedDates, pendingPreviousDraft };
   });
 }
 
@@ -1547,14 +1730,7 @@ export async function supabaseSaveDraft(draftData: any): Promise<any> {
     lastUpdated: draftData.lastUpdated || Date.now()
   };
 
-  let userKeyword = cleanCur;
-  if (cleanCur.includes('mariela')) userKeyword = 'mariela';
-  else if (cleanCur.includes('carmen')) userKeyword = 'carmen';
-  else if (cleanCur.includes('castillo')) userKeyword = 'castillo';
-  else if (cleanCur.includes('hector')) userKeyword = 'hector';
-  else if (cleanCur.includes('oscar')) userKeyword = 'oscar';
-  else if (cleanCur.includes('luis')) userKeyword = 'luis';
-  else if (cleanCur.includes('victor')) userKeyword = 'victor';
+  const userKeyword = extractBitacoraUserKeyword(currentUser);
 
   // 2. Buscar si ya existe un borrador de hoy para este empleado (filtrado en el servidor)
   const { data: rows } = await supabase
@@ -1563,17 +1739,7 @@ export async function supabaseSaveDraft(draftData: any): Promise<any> {
     .in('fecha', candidateDates)
     .or(`draft_data->>user.ilike.%${userKeyword}%,draft_data->>user_name.ilike.%${userKeyword}%`);
 
-  const existingRow = (rows || []).find(r => {
-    const u = (r.draft_data?.user || r.draft_data?.user_name || '').toLowerCase().trim();
-    if (cleanCur.includes('carmen')) return u.includes('carmen');
-    if (cleanCur.includes('castillo')) return u.includes('castillo');
-    if (cleanCur.includes('mariela')) return u.includes('mariela');
-    if (cleanCur.includes('hector')) return u.includes('hector');
-    if (cleanCur.includes('oscar')) return u.includes('oscar');
-    if (cleanCur.includes('luis')) return u.includes('luis') && !u.includes('carmen') && !u.includes('castillo');
-    if (cleanCur.includes('victor')) return u.includes('victor');
-    return u === cleanCur;
-  });
+  const existingRow = (rows || []).find(r => matchesBitacoraUserName(r.draft_data?.user || r.draft_data?.user_name, currentUser));
 
   if (existingRow) {
     // 3. Si ya existe, actualizarlo con los nuevos datos preservando la ubicación si no viene en el nuevo draft
@@ -1621,10 +1787,12 @@ export async function supabaseSaveDraft(draftData: any): Promise<any> {
 
 function mapAllDraftsRows(rows: any[]): any[] {
   return (rows || []).map((d: any) => ({
+    draftId: d.id,
     user: d.draft_data?.user || d.draft_data?.user_name || 'Desconocido',
     date: d.fecha,
     updated_at: d.updated_at,
-    ...(d.draft_data || {})
+    ...(d.draft_data || {}),
+    id: d.id || d.draft_data?.id
   }));
 }
 
@@ -1635,7 +1803,7 @@ export async function supabaseGetAllDrafts(): Promise<any[]> {
   return runDeduplicated('all_drafts:50', async () => {
     const { data } = await supabase
       .from('bitacora_drafts')
-      .select('fecha, draft_data, updated_at')
+      .select('id, fecha, draft_data, updated_at')
       .order('updated_at', { ascending: false })
       .limit(50);
 
@@ -5051,7 +5219,7 @@ export async function supabaseBootstrapAdmin(isSistemas = false, includeStatic =
     {
       key: 'all_drafts',
       table: 'bitacora_drafts',
-      columns: 'fecha, draft_data, updated_at',
+      columns: 'id, fecha, draft_data, updated_at',
       order: [{ col: 'updated_at', ascending: false }],
       limit: 50,
       noStore: true,

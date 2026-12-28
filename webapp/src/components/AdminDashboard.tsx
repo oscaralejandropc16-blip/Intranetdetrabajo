@@ -28,7 +28,8 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import LiveChatModule, { playNotificationSound } from './chat/LiveChatModule';
 import AttendanceReportModal from './common/AttendanceReportModal';
-import { normalizeSupervisorName, formatTime12h, checkIsSistemas, sortHistoryDesc, supabaseBootstrapAdmin, supabaseUploadFile, splitAndNormalizeBitacoraBooks, supabaseConfirmNotifRead } from '../lib/supabaseAdapter';
+import RegularizarBitacoraModal from './admin/RegularizarBitacoraModal';
+import { normalizeSupervisorName, formatTime12h, checkIsSistemas, sortHistoryDesc, supabaseBootstrapAdmin, supabaseUploadFile, splitAndNormalizeBitacoraBooks, supabaseConfirmNotifRead, getCanonicalBitacoraUserKey, getLocalTodayString, supabaseDiscardBitacoraDraft } from '../lib/supabaseAdapter';
 import { ensureAttachedFilesUploaded } from '../lib/fileUploadUtils';
 import { cleanLocationForPdf } from '../lib/locationUtils';
 import { AppShell, type NavGroup } from './ui/AppShell';
@@ -58,6 +59,67 @@ const isJefaturaUser = (userName: string) => {
   return jefaturaExact.some(j => lower === j || lower.startsWith('luis delgado') || lower.startsWith('victor roman') || lower.startsWith('romanydelgado'));
 };
 
+const formatAdminBitacorasPayload = (rawList: any[]) => {
+  const parseJson = (val: any) => {
+    if (Array.isArray(val)) return val;
+    if (typeof val === 'string') {
+      try { return JSON.parse(val); } catch { return []; }
+    }
+    return [];
+  };
+
+  const parsedData = (rawList || []).map((r: any) => {
+    const acts = parseJson(r.actuaciones);
+    const progs = parseJson(r.programaciones);
+    const totalActs = acts.length;
+    const completedActs = acts.filter((a: any) => !a.estado || a.estado === 'Completada' || a.completado || a.completed).length;
+    const totalProgs = progs.length;
+    const completedProgs = progs.filter((p: any) => p.completado || p.completed || p.status === 'completado').length;
+    const totalItems = totalActs + totalProgs;
+    const totalCompleted = completedActs + completedProgs;
+
+    let computedProgress = 0;
+    if (totalItems > 0) {
+      computedProgress = Math.round((totalCompleted / totalItems) * 100);
+    } else if (r.status === 'Enviado' || r.status === 'Revisado') {
+      computedProgress = 100;
+    }
+
+    const isJefatura = isJefaturaUser(r.user || r.author_name || r.usuario || r.post_title || '');
+    const isLate = !isJefatura && (r.cierreRetrasado === true || r.cierre_retrasado === '1');
+    let clockInVal = r.clockIn || r.hora_entrada || 'N/A';
+    let clockOutVal = r.clockOut || r.hora_salida || 'Pendiente';
+
+    if (isJefatura) {
+      clockInVal = 'N/A (Jefatura)';
+      if (!clockOutVal || clockOutVal === '00:00' || clockOutVal === 'Pendiente' || clockOutVal === 'N/A (Jefatura)') {
+        clockOutVal = r.hora_salida && r.hora_salida !== '00:00' && r.hora_salida !== 'N/A (Jefatura)' ? r.hora_salida : 'Registrada';
+      }
+    }
+
+    return {
+      ...r,
+      actuaciones: acts,
+      ingresos: parseJson(r.ingresos),
+      programaciones: progs,
+      evidences: parseJson(r.evidences),
+      respuestas_hilo: parseJson(r.respuestas_hilo),
+      progress: computedProgress,
+      cierreRetrasado: isLate,
+      clockIn: clockInVal,
+      clockOut: clockOutVal,
+      isJefatura
+    };
+  });
+
+  const dedupedData = parsedData.filter((item, index, self) => {
+    const key = ((item.user || item.author_name || item.usuario || '').toLowerCase().trim()) + '_' + item.date;
+    return index === self.findIndex(t => (((t.user || t.author_name || t.usuario || '').toLowerCase().trim()) + '_' + t.date) === key);
+  });
+
+  return dedupedData.sort(sortHistoryDesc);
+};
+
 export default function AdminDashboard() {
   const [reports, setReports] = useState<any[]>(() => {
     try {
@@ -74,6 +136,8 @@ export default function AdminDashboard() {
     }
   });
   const [allDrafts, setAllDrafts] = useState<any[]>([]);
+  const [showRegularizarModal, setShowRegularizarModal] = useState(false);
+  const [regularizarTargetDraft, setRegularizarTargetDraft] = useState<any | null>(null);
   const [allInvestigaciones, setAllInvestigaciones] = useState<any[]>([]);
   const [selectedReport, setSelectedReport] = useState<any>(null);
   const isReportApproved = Boolean(
@@ -794,67 +858,7 @@ export default function AdminDashboard() {
     let retryTimer: any;
 
     const applyBitacorasPayload = (rawList: any[]) => {
-      const parsedData = rawList.map((r: any) => {
-        const parseJson = (val: any) => {
-          if (Array.isArray(val)) return val;
-          if (typeof val === 'string') {
-            try { return JSON.parse(val); } catch (e) { return []; }
-          }
-          return [];
-        };
-        const acts = parseJson(r.actuaciones);
-        const progs = parseJson(r.programaciones);
-
-        const totalActs = acts.length;
-        const completedActs = acts.filter((a: any) => !a.estado || a.estado === 'Completada' || a.completado || a.completed).length;
-
-        const totalProgs = progs.length;
-        const completedProgs = progs.filter((p: any) => p.completado || p.completed || p.status === 'completado').length;
-
-        const totalItems = totalActs + totalProgs;
-        const totalCompleted = completedActs + completedProgs;
-
-        let computedProgress = 0;
-        if (totalItems > 0) {
-          computedProgress = Math.round((totalCompleted / totalItems) * 100);
-        } else if (r.status === 'Enviado' || r.status === 'Revisado') {
-          computedProgress = 100;
-        }
-
-        const isJefatura = isJefaturaUser(r.user || r.author_name || r.usuario || r.post_title || '');
-        const isLate = !isJefatura && (r.cierreRetrasado === true || r.cierre_retrasado === '1');
-
-        let clockInVal = r.clockIn || r.hora_entrada || 'N/A';
-        let clockOutVal = r.clockOut || r.hora_salida || 'Pendiente';
-
-        if (isJefatura) {
-          clockInVal = 'N/A (Jefatura)';
-          if (!clockOutVal || clockOutVal === '00:00' || clockOutVal === 'Pendiente' || clockOutVal === 'N/A (Jefatura)') {
-            clockOutVal = r.hora_salida && r.hora_salida !== '00:00' && r.hora_salida !== 'N/A (Jefatura)' ? r.hora_salida : 'Registrada';
-          }
-        }
-
-        return {
-          ...r,
-          actuaciones: acts,
-          ingresos: parseJson(r.ingresos),
-          programaciones: progs,
-          evidences: parseJson(r.evidences),
-          respuestas_hilo: parseJson(r.respuestas_hilo),
-          progress: computedProgress,
-          cierreRetrasado: isLate,
-          clockIn: clockInVal,
-          clockOut: clockOutVal,
-          isJefatura
-        };
-      });
-
-      const dedupedData = parsedData.filter((item, index, self) => {
-        const key = ((item.user || item.author_name || item.usuario || '').toLowerCase().trim()) + '_' + item.date;
-        return index === self.findIndex(t => (((t.user || t.author_name || t.usuario || '').toLowerCase().trim()) + '_' + t.date) === key);
-      });
-
-      dedupedData.sort(sortHistoryDesc);
+      const dedupedData = formatAdminBitacorasPayload(rawList);
 
       if (dedupedData.length > 0) {
         setReports(dedupedData);
@@ -873,7 +877,7 @@ export default function AdminDashboard() {
       const currentLoggedUser = (localStorage.getItem('rd_user_name') || '').toLowerCase().trim();
       const isReopenedToday = localStorage.getItem('rd_jefe_reopened_' + todayStr) === 'true';
 
-      const todayReport = parsedData.find(r => {
+      const todayReport = dedupedData.find(r => {
         if (r.date !== todayStr) return false;
         const reportUser = (r.user || r.usuario || r.author_name || '').toLowerCase().trim();
         if (reportUser.includes('carmen') || reportUser.includes('castillo') || reportUser.includes('mariela') || reportUser.includes('hector') || reportUser.includes('oscar')) {
@@ -1765,6 +1769,17 @@ export default function AdminDashboard() {
               </div>
               <button
                 type="button"
+                onClick={() => {
+                  setRegularizarTargetDraft(null);
+                  setShowRegularizarModal(true);
+                }}
+                className="w-full sm:w-auto bg-amber-600 hover:bg-amber-700 text-white font-black px-3.5 py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer whitespace-nowrap"
+                title="Cerrar o regularizar la bitácora olvidada de un colaborador en una fecha pasada"
+              >
+                <FileCheck2 className="w-4 h-4 shrink-0" /> Regularizar Día Olvidado
+              </button>
+              <button
+                type="button"
                 onClick={() => setShowAttendanceModal(true)}
                 className="w-full sm:w-auto bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black px-3.5 py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer whitespace-nowrap"
                 title="Generar reporte consolidado de horas de entrada y salida (PDF)"
@@ -1773,6 +1788,95 @@ export default function AdminDashboard() {
               </button>
             </div>
           </div>
+
+          {/* Jornadas pasadas abiertas detectadas automáticamente en bitacora_drafts */}
+          {(() => {
+            const todayLocal = getLocalTodayString();
+            const unclosedPast = (allDrafts || []).filter((d: any) => {
+              const dDate = String(d.date || d.fecha || '').slice(0, 10);
+              if (!dDate || dDate >= todayLocal) return false;
+              const uName = String(d.user || d.user_name || '').trim();
+              if (!uName || isJefaturaUser(uName)) return false;
+              const uKey = getCanonicalBitacoraUserKey(uName);
+              const alreadyClosed = reports.some(
+                (r: any) =>
+                  getCanonicalBitacoraUserKey(r.user || r.user_name || r.author_name) === uKey &&
+                  String(r.date || r.fecha || '').slice(0, 10) === dDate
+              );
+              if (alreadyClosed) return false;
+              return Boolean(
+                d.clockIn ||
+                (Array.isArray(d.actuaciones) && d.actuaciones.length > 0) ||
+                (Array.isArray(d.ingresos) && d.ingresos.length > 0) ||
+                (Array.isArray(d.programaciones) && d.programaciones.length > 0)
+              );
+            });
+
+            if (unclosedPast.length === 0) return null;
+
+            return (
+              <div className="mx-3.5 sm:mx-4 mt-3.5 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 space-y-2.5">
+                <div className="flex items-center gap-2 text-amber-950 font-extrabold text-xs sm:text-sm">
+                  <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>Jornadas anteriores sin cerrar ({unclosedPast.length})</span>
+                </div>
+                <div className="space-y-2">
+                  {unclosedPast.map((d: any, idx: number) => {
+                    const dDate = String(d.date || d.fecha || '').slice(0, 10);
+                    const actsCount = Array.isArray(d.actuaciones) ? d.actuaciones.length : 0;
+                    const ingsCount = Array.isArray(d.ingresos) ? d.ingresos.length : 0;
+                    return (
+                      <div
+                        key={d.draftId || d.id || `${d.user}_${dDate}_${idx}`}
+                        className="bg-white border border-amber-200 rounded-xl p-2.5 sm:px-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="text-xs text-slate-800">
+                          <span className="font-extrabold capitalize">{d.user}</span>
+                          {' • '}
+                          <span className="font-bold text-amber-800">{dDate}</span>
+                          {' • '}
+                          <span className="text-slate-600">
+                            {actsCount} actuación(es), {ingsCount} ingreso(s) en borrador
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await supabaseDiscardBitacoraDraft({
+                                draftId: d.draftId || d.id,
+                                fecha: dDate,
+                                userName: d.user,
+                              });
+                              setAllDrafts(prev =>
+                                prev.filter(
+                                  item =>
+                                    String(item.draftId || item.id) !== String(d.draftId || d.id)
+                                )
+                              );
+                            }}
+                            className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
+                          >
+                            Descartar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRegularizarTargetDraft(d);
+                              setShowRegularizarModal(true);
+                            }}
+                            className="px-3 py-1 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold cursor-pointer"
+                          >
+                            Revisar y Cerrar
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Vista Móvil (Tarjetas Responsivas para Teléfonos) */}
           <div className="md:hidden p-3.5 space-y-3">
@@ -3720,6 +3824,38 @@ export default function AdminDashboard() {
       <AttendanceReportModal
         isOpen={showAttendanceModal}
         onClose={() => setShowAttendanceModal(false)}
+      />
+
+      <RegularizarBitacoraModal
+        isOpen={showRegularizarModal}
+        initialDraft={regularizarTargetDraft}
+        allDrafts={allDrafts}
+        existingReports={reports}
+        currentBossName={currentBossName}
+        onClose={() => {
+          setShowRegularizarModal(false);
+          setRegularizarTargetDraft(null);
+        }}
+        onSaved={async ({ user, fecha }) => {
+          try {
+            const boot = await supabaseBootstrapAdmin(isSistemas, false);
+            const deduped = formatAdminBitacorasPayload(boot.bitacoras || []);
+            setReports(deduped);
+            const parsedDrafts = (boot.allDrafts || []).map((d: any) => ({
+              ...d,
+              actuaciones: ensureArray(d.actuaciones),
+              ingresos: ensureArray(d.ingresos),
+              programaciones: ensureArray(d.programaciones),
+            }));
+            setAllDrafts(parsedDrafts);
+          } catch { /* fallback state refresh handled cleanly */ }
+          setSystemAlert({
+            isOpen: true,
+            type: 'success',
+            title: 'Bitácora Regularizada',
+            message: `La bitácora de ${user} correspondiente al ${fecha} quedó guardada y cerrada en el historial oficial.`,
+          });
+        }}
       />
 
       {/* NOTIFICACIÓN FLOTANTE DE MENSAJE NUEVO DE CHAT */}
